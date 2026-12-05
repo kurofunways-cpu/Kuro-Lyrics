@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.3**.
-Último commit funcional revisado para este resumo: `1e2d17ba084e51bf198da84c6c9aed0870cb0449`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.3.1**.
+Último commit funcional revisado para este resumo: `4cf1d97416460491253ca6d8bddd60eb02378175`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -69,7 +69,7 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 - videos/.kuro_index/: registros de origem/saída, hash de letra, ID do YouTube e data, a partir da versão 1.4.
 - client_secret.json, token.json e token_replace.json são privados, permanecem locais. A autorização de teste OAuth pode expirar após sete dias.
 - Substituição local compara hashes de origem/saída ou nome + letra normalizados, confere integridade e só apaga arquivos registrados após gerar o novo e, se solicitado, concluir upload.
-- Exclusão remota é opcional, requer OAuth adicional, limita-se aos vídeos próprios registrados privados/não listados do mesmo canal, e deve aguardar confirmação de processamento do novo. Nunca apagar vídeos sem registro, públicos, ou de outro canal. A confirmação de processamento não garante ausência de bloqueio autoral. Se houver erro, preservar anteriores. A remoção no YouTube é definitiva.
+- Exclusão remota é opcional, requer OAuth adicional, limita-se aos vídeos próprios registrados privados/não listados do mesmo canal, e deve aguardar confirmação de processamento do novo. Nunca apagar vídeos sem registro ou de outro canal. A partir da 2.3.1, públicos somente com autorização específica e substituto público processado. A confirmação de processamento não garante ausência de bloqueio autoral. Se houver erro, preservar anteriores. A remoção no YouTube é definitiva.
 - Não apagar ou substituir vídeos do usuário durante tarefas de diagnóstico, testes ou monitoramento; use mocks/arquivos temporários.
 
 ## Histórico resumido
@@ -102,3 +102,6 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 Leia este documento e os arquivos relevantes do repositório conectado. Confirme a versão real na branch main e no log/título do programa. Continue da solicitação atual do usuário; não reinstale ou recrie tudo. Se faltar algum diagnóstico indispensável, peça apenas o log ou exemplo necessário. Ao concluir uma mudança importante, atualize este documento com versão, commit funcional, alterações, testes reais e pendências. Não registre informações pessoais ou credenciais neste documento público.
 
 2.3: perfis AMV automático, romântico e ação; pesquisa de referências brasileiras; análise aproximada de acentos e movimento visual.
+
+## Duplicados públicos (2.3.1)
+Feedback: três vídeos duplicados estavam públicos e eram preservados pela regra anterior. Nova opção Incluir vídeos públicos duplicados, desativada inicialmente e com consentimento explícito, salva em videos/.replace_youtube_public. Só permite apagar públicos se o substituto público estiver processado, no mesmo canal e corresponder aos registros locais. O botão Limpar duplicados existentes permite selecionar o MP4 local já enviado que será mantido, sem novo upload. Não apaga por título apenas, não apaga vídeos sem registro. Logs mostram impedimentos. Não foi testada exclusão real nem houve exclusão de vídeos durante a publicação da atualização.
