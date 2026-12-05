@@ -140,6 +140,34 @@ def lyric_queries(audio,tags,override_title='',override_artist=''):
     expanded=list(dict.fromkeys((t,a) for pt,a in pairs for t in lyric_title_variants(pt) if a))
     return expanded,titles,name,artist
 
+def validate_online_lrc(row,duration):
+    """Keep actual lyrics intact; only ignore explicit non-lyric end markers."""
+    try: diff=abs(float(row.get('duration'))-duration)
+    except (TypeError,ValueError): return None,'duração da fonte indisponível'
+    if not math.isfinite(diff): return None,'duração inválida'
+    if diff>3.0: return None,f'duração difere {diff:.2f}s (limite 3s)'
+    lrc=row.get('syncedLyrics')
+    if not isinstance(lrc,str) or not lrc.strip(): return None,'sem letra sincronizada'
+    cues=parse_lrc(lrc)
+    if not cues: return None,'LRC sem versos válidos'
+    # Some sources put a musical-note or explicit end-of-track marker after
+    # the final sung verse. It is not a lyric and may be beyond the media.
+    def end_marker(c):
+        value=c.text.strip()
+        return (bool(re.fullmatch(r'[♪♫♬♩🎵🎶\s]+',value))
+                or bool(re.fullmatch(r'(?i)[\[(]\s*(?:end|fim|outro|instrumental|end of song|fim da música)\s*[\])]',value)))
+    removed=0
+    while cues and end_marker(cues[-1]):
+        cues.pop(); removed+=1
+    if not cues: return None,'LRC contém apenas marcadores'
+    if any(c.start>=duration for c in cues):
+        return None,f'verso real após o fim: {max(c.start for c in cues):.2f}s (arquivo {duration:.2f}s)'
+    if any(b.start<=a.start for a,b in zip(cues,cues[1:])):
+        return None,'versos com tempos coincidentes; revisão necessária'
+    # Bound inferred and explicit ends to actual media, without moving onsets.
+    cues=[Cue(c.start,min(c.end,duration),c.text,c.word_times,c.end_known,c.start_known) for c in cues]
+    return (diff,cues,removed),''
+
 def online_cues(audio,log,override_title='',override_artist=''):
     """Only use published LRC timings for a matching recording; never transcribe."""
     from urllib.error import HTTPError
@@ -160,7 +188,7 @@ def online_cues(audio,log,override_title='',override_artist=''):
         key=endpoint+'?'+urlencode(params)
         if key in seen: return
         seen.add(key)
-        req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.6.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.8.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -172,16 +200,13 @@ def online_cues(audio,log,override_title='',override_artist=''):
                 failures+=1; log('Consulta LRCLIB: HTTP '+str(exc.code))
         except Exception as exc:
             failures+=1; log('Consulta LRCLIB indisponível: '+str(exc)[:100])
-    def matched():
+    def matched(strict=True):
         ranked=[]
         for row in records.values():
-            try: diff=abs(float(row.get('duration'))-duration)
-            except (TypeError,ValueError): continue
-            if not math.isfinite(diff) or diff>2.0: continue
-            lrc=row.get('syncedLyrics')
-            if not isinstance(lrc,str): continue
-            cues=parse_lrc(lrc)
-            if not cues or any(c.start>=duration for c in cues): continue
+            checked,reason=validate_online_lrc(row,duration)
+            if checked is None: continue
+            diff,cues,removed=checked
+            if strict and diff>2.0: continue
             ranked.append((identity(row),diff,row,cues))
         ranked.sort(key=lambda v:(-v[0],v[1]))
         if ranked and ranked[0][0]==1:
@@ -197,7 +222,7 @@ def online_cues(audio,log,override_title='',override_artist=''):
         if hit and hit[0]>=3:
             _,diff,row,cues=hit
             log(f"Letra original LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s).")
-            return cues,row['syncedLyrics']
+            return cues,cues_to_manual_lrc(cues)
     for t,a in pairs[:10]:
         query('search',{'track_name':t,'artist_name':a})
         query('search',{'q':t+' '+a})
@@ -205,19 +230,24 @@ def online_cues(audio,log,override_title='',override_artist=''):
         if hit and hit[0]>=3:
             _,diff,row,cues=hit
             log(f"Letra original LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s).")
-            return cues,row['syncedLyrics']
+            return cues,cues_to_manual_lrc(cues)
     for t in titles[:3]:
         query('search',{'track_name':t,**({'artist_name':artist} if artist else {})})
     if not (override_title or override_artist) and name: query('search',{'q':name})
-    hit=matched()
+    hit=matched() or matched(strict=False)
     if hit:
         _,diff,row,cues=hit
         log(f"Letra original LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s).")
-        return cues,row['syncedLyrics']
+        if diff>2.0: log('Atenção: duração próxima (até 3s); confira os tempos em Revisar tempos antes de publicar.')
+        return cues,cues_to_manual_lrc(cues)
     if any(row.get('plainLyrics') or row.get('syncedLyrics') for row in records.values()):
-        for row in list(records.values())[:6]:
-            log(f"Candidato: {row.get('trackName')} — {row.get('artistName')} | {row.get('duration')}s | {'LRC' if row.get('syncedLyrics') else 'sem tempos'}")
-        log('Foram encontradas letras, mas sem sincronização compatível com esta gravação (tolerância de 2 segundos).')
+        def duration_distance(row):
+            try: return abs(float(row.get('duration'))-duration)
+            except (TypeError,ValueError): return float('inf')
+        for row in sorted(records.values(),key=duration_distance)[:10]:
+            checked,reason=validate_online_lrc(row,duration)
+            log(f"Candidato: {row.get('trackName')} — {row.get('artistName')} | {row.get('duration')}s | {reason or 'compatível; identidade ambígua'}")
+        log('Foram encontradas letras, mas nenhuma passou nas verificações de identidade, duração e tempos.')
     else: log('Nenhuma letra correspondente encontrada'+('; houve falhas de conexão.' if failures else '.'))
     return [],''
 
