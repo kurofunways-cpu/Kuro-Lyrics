@@ -20,6 +20,7 @@ class Cue:
     text: str
     word_times: tuple = ()
     end_known: bool = True
+    start_known: bool = True
 
 def ffmpeg_path():
     import imageio_ffmpeg
@@ -120,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/1.6 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/1.8 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -130,15 +131,6 @@ def online_cues(audio, log):
         except Exception as exc:
             failures+=1
             log('Consulta de letras indisponível: '+str(exc)[:100])
-        # Exact identity plus matching recording duration needs no further requests.
-        for row in records.values():
-            try: diff=abs(float(row.get('duration'))-float(duration))
-            except (TypeError,ValueError): continue
-            if identity(row)==3 and diff<=3 and row.get('syncedLyrics'):
-                cues=parse_lrc(row['syncedLyrics'])
-                if cues and cues[-1].start<=duration+1:
-                    log('Letra sincronizada encontrada: '+str(row.get('trackName'))+' — '+str(row.get('artistName')))
-                    return cues,[]
     ranked=[]
     for row in records.values():
         score=identity(row)
@@ -149,16 +141,6 @@ def online_cues(audio, log):
     if not ranked:
         log('Nenhuma letra compatível encontrada'+(' (houve falhas de conexão).' if failures else '.'))
         return [],[]
-    # A title alone cannot distinguish different songs sharing the same name.
-    if ranked[0][0]==1 and len({norm(row.get('artistName')) for _,_,row in ranked})>1:
-        log('Título encontrado para vários artistas; usando o áudio para verificar a letra.')
-    else:
-        for score,diff,row in ranked:
-            if diff<=3 and row.get('syncedLyrics'):
-                cues=parse_lrc(row['syncedLyrics'])
-                if cues and duration and cues[-1].start<=duration+1:
-                    log('Letra sincronizada encontrada: '+str(row.get('trackName'))+' — '+str(row.get('artistName')))
-                    return cues,[]
     candidates=[]; texts=set()
     for score,diff,row in ranked:
         plain=row.get('plainLyrics')
@@ -170,7 +152,7 @@ def online_cues(audio, log):
         texts.add(key)
         candidates.append((plain,str(row.get('trackName',''))+' — '+str(row.get('artistName',''))))
         if len(candidates)>=8: break
-    if candidates: log(f'Encontradas {len(candidates)} letras online sem tempos compatíveis. IA será usada para localizar os versos no áudio.')
+    if candidates: log(f'Encontradas {len(candidates)} letras online. Os tempos serão recalculados com o áudio selecionado, sem usar os tempos de outra gravação.')
     return [],candidates
 
 def align_online_text(candidates, recognized, log):
@@ -201,7 +183,7 @@ def align_online_text(candidates, recognized, log):
             for n in range(block.size): mapping[block.a+n]=block.b+n
         cover=len(mapping)/len(tokens)
         heard=len(mapping)/len(spoken)
-        if cover<.65 or heard<.60: continue
+        if cover<.70 or heard<.65: continue
         aligned=[]; invalid=False
         for a,b,line in ranges:
             hits=[(i,mapping[i]) for i in range(a,b) if i in mapping]
@@ -218,8 +200,25 @@ def align_online_text(candidates, recognized, log):
                 begin=max(begin,aligned[-1].end)
             if finish<=begin or (aligned and begin-aligned[-1].start<.15):
                 invalid=True; break
-            # Keep full original line; do not claim word timings for guessed words.
-            aligned.append(Cue(begin,finish,line))
+            # Preserve the original spelling, but only use word-level timing
+            # when each printed word has an exact, monotonic acoustic match.
+            per_word=[]
+            cursor=a
+            for word in line.split():
+                count=len(norm(word).split())
+                indices=list(range(cursor,cursor+count))
+                cursor+=count
+                if not count or any(i not in mapping for i in indices):
+                    per_word=[]; break
+                x,y=mapping[indices[0]],mapping[indices[-1]]
+                per_word.append((timings[x][0],timings[y][1]))
+            if len(per_word)!=len(line.split()) or any(x[0]<begin-.01 or x[1]>finish+.01 for x in per_word):
+                per_word=[]
+            # Repeated words may be ambiguous. Do not start a countdown at
+            # a boundary that was estimated rather than matched.
+            aligned.append(Cue(begin,finish,line,tuple(per_word),
+                               end_known=(b-1 in mapping),
+                               start_known=(a in mapping and begin==timings[first][0])))
         if invalid or not aligned: continue
         score=2*cover*heard/(cover+heard)
         if best is None or score>best[0]: best=(score,aligned,label)
@@ -239,7 +238,6 @@ def get_cues(audio, model_size, language, log):
     candidates=[]
     try:
         cues,candidates=online_cues(audio,log)
-        if cues: return cues
         if not candidates: log('Sem letra online com correspondência segura. Usando IA.')
     except Exception as exc:
         log('Busca online indisponível. Usando IA: '+str(exc)[:180])
@@ -297,7 +295,7 @@ def join_fragments(cues):
                 norm(prev.text)!=norm(c.text) and
                 (prev.word_times or len(c.text.split())==1)):
                 times=prev.word_times+c.word_times if prev.word_times and c.word_times else ()
-                result[-1]=Cue(prev.start,max(prev.end,c.end),prev.text.rstrip()+' '+c.text.lstrip(),times,c.end_known if c.end>=prev.end else prev.end_known)
+                result[-1]=Cue(prev.start,max(prev.end,c.end),prev.text.rstrip()+' '+c.text.lstrip(),times,c.end_known if c.end>=prev.end else prev.end_known,prev.start_known)
                 continue
         result.append(c)
     return result
@@ -345,7 +343,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines=[]
     times=[]
     for c in cues:
-        t=max(0,c.start-0.18)
+        t=max(0,c.start)
         times.append(max(t,times[-1]+.02) if times else t)
     def word_times(c):
         return c.word_times if len(c.word_times)==len(c.text.split()) else ()
@@ -385,7 +383,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             lines.append(f'Dialogue: 1,{ass_time(begin)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}{number}')
     if times[0]>0:
         visible(0,times[0],-1)
-        pause_indicator(0,cues[0].start)
+        if cues[0].start_known: pause_indicator(0,cues[0].start)
     for i,start in enumerate(times):
         c=cues[i]
         end=times[i+1] if i+1<len(times) else max(c.end+3,start+6,duration or 0)
@@ -403,7 +401,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 pause_indicator(max(steady,prev_end),next_start)
         # No countdown after the final verse; only when another verse follows.
         # With LRC, only an explicit empty timestamp establishes a pause.
-        if i+1<len(cues) and c.end_known:
+        if i+1<len(cues) and c.end_known and cues[i+1].start_known:
             pause_indicator(c.end,cues[i+1].start)
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
