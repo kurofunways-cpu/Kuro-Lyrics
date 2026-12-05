@@ -321,7 +321,26 @@ def countdown_intervals(pause_start, resume):
         if b-a>=.01: result.append((a,b,number))
     return result
 
-def write_ass(path, cues, duration=None):
+READING_MODES=('Automático','Normal','Leitura rápida')
+
+def reading_profile(cues,mode='Automático'):
+    if mode=='Leitura rápida': return True
+    if mode=='Normal': return False
+    rows=sorted(cues,key=lambda c:c.start)
+    intervals=[(b.start-a.start,a) for a,b in zip(rows,rows[1:]) if b.start>a.start]
+    if not intervals: return False
+    fast=sum(dt<1.6 or len(c.text.split())/dt>=3.5 for dt,c in intervals)
+    return fast/len(intervals)>=.25
+
+def shift_lyric_cues(cues,delay=0.0):
+    delay=float(delay)
+    if not math.isfinite(delay) or abs(delay)>10:
+        raise ValueError('Ajuste da letra deve estar entre -10 e +10 segundos.')
+    return [Cue(max(0,c.start+delay),max(0,c.end+delay),c.text,
+                tuple((max(0,a+delay),max(0,b+delay)) for a,b in c.word_times),
+                c.end_known,c.start_known) for c in cues]
+
+def write_ass(path, cues, duration=None, reading_mode='Automático'):
     header='''[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
@@ -331,26 +350,28 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Lyrics,Arial,62,&H00FFFFFF,&H0000FFFF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,4,2,5,100,100,60,1
+Style: Lyrics,Arial,62,&H00FFFFFF,&H0000FFFF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,5,2,5,100,100,60,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 '''
     cues=[c for c in sorted(cues,key=lambda x:x.start) if c.text.strip() and math.isfinite(c.start) and math.isfinite(c.end)]
     if not cues: raise RuntimeError('Não há letras válidas para renderizar.')
-    # Five complete lines, with the current verse in yellow and later verses below.
-    # Transitions move the visible list up one row while the reading order is top to bottom.
+    fast=reading_profile(cues,reading_mode)
     lines=[]
     times=[]
     for c in cues:
         t=max(0,c.start)
         times.append(max(t,times[-1]+.02) if times else t)
+    # Keep one or two preceding verses and two or three upcoming verses.
+    # No scrolling animation: all rows are stationary during each interval.
+    before,after=(1,3) if fast else (2,2)
+    top,step=200,170
     def word_times(c):
         return c.word_times if len(c.word_times)==len(c.text.split()) else ()
-    def row_text(c, sung=None):
-        # Wrap complete words only; identical wrapping for every highlight state.
-        parts=textwrap.wrap(c.text,width=52,break_long_words=False,break_on_hyphens=False) or ['']
-        fs=min(62,max(1,int(124/max(1,len(parts)))),max(1,int(1580/(max(1,max(map(len,parts)))*0.82))))
+    def row_text(c,sung=None,base=62):
+        parts=textwrap.wrap(c.text,width=48 if fast else 52,break_long_words=False,break_on_hyphens=False) or ['']
+        fs=min(base,max(1,int(143/max(1,len(parts)))),max(1,int(1580/(max(1,max(map(len,parts)))*.82))))
         if sung is None: return r'\N'.join(ass_text(x) for x in parts),fs
         rows=[]; n=0
         for part in parts:
@@ -361,46 +382,51 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 n+=1
             rows.append(' '.join(words))
         return r'\N'.join(rows),fs
-    def event(start,end,j,active,y0,y1=None):
+    def event(start,end,j,active,y):
         if end-start<.009: return
-        c=cues[j]; wt=word_times(c) if j==active else ()
+        c=cues[j]
+        current=j==active and not (c.end_known and start>=c.end)
+        overlap=j==active-1 and c.end_known and start<c.end and start>=c.start
+        wt=word_times(c) if current or overlap else ()
         sung=sum(1 for a,b in wt if a<=start+.005) if wt else None
-        text,fs=row_text(c,sung)
-        if j==active: color,alpha='&H58E8FF&','&H00&'
-        elif j<active: color,alpha='&HFFFFFF&','&H65&'
-        else: color,alpha='&HFFFFFF&','&H25&'
-        pos=rf'\pos(960,{y0})' if y1 is None else rf'\move(960,{y0},960,{y1})'
-        tags=rf'{{\an5{pos}\clip(80,115,1840,965)\fs{fs}\1c{color}\1a{alpha}}}'
-        lines.append(f'Dialogue: 0,{ass_time(start)},{ass_time(end)},Lyrics,,0,0,0,,{tags}{text}')
-    def visible(start,end,active,animate=False):
-        for j in range(max(0,active-3 if animate else active-2),min(len(cues),active+3)):
-            y=540+(j-active)*164
-            event(start,end,j,active,y+164 if animate else y,y if animate else None)
+        text,fs=row_text(c,sung,64 if current else 57 if fast else 59)
+        if current or overlap: color,alpha='&H58E8FF&','&H00&'
+        elif j>=active: color,alpha='&HFFFFFF&','&H00&'
+        elif j==active-1: color,alpha='&HFFFFFF&','&H00&'
+        else: color,alpha='&HFFFFFF&','&H58&'
+        tags=rf'{{\an5\pos(960,{y})\clip(70,115,1850,1010)\fs{fs}\1c{color}\1a{alpha}}}'
+        lines.append(f'Dialogue: 1,{ass_time(start)},{ass_time(end)},Lyrics,,0,0,0,,{tags}{text}')
+    def visible(start,end,active):
+        if end-start<.009: return
+        for j in range(max(0,active-before),min(len(cues),active+after+1)):
+            y=top+(j-active+before)*step
+            event(start,end,j,active,y)
     def pause_indicator(a,b):
-        # Top margin is outside the scrolling lyric area.
         tags=r'{\an5\pos(960,63)\fs60\1c&H58E8FF&\1a&H00&}'
         for begin,finish,number in countdown_intervals(a,b):
-            lines.append(f'Dialogue: 1,{ass_time(begin)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}{number}')
+            lines.append(f'Dialogue: 2,{ass_time(begin)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}{number}')
+    finish=max(times[-1]+.02,duration or max(cues[-1].end+3,times[-1]+6))
+    if fast:
+        # A translucent dark panel behind the lyrics improves contrast on busy AMVs.
+        tags=r'{\an7\pos(0,0)\bord0\shad0\1c&H101010&\1a&H88&\p1}'
+        lines.append(f'Dialogue: 0,{ass_time(0)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}m 55 110 l 1865 110 1865 975 55 975')
     if times[0]>0:
-        visible(0,times[0],-1)
+        # Before singing starts, show the first verses in their normal reading positions.
+        for j in range(min(len(cues),after+1)):
+            event(0,times[0],j,-1,top+(j+before)*step)
         if cues[0].start_known: pause_indicator(0,cues[0].start)
     for i,start in enumerate(times):
+        if start>=finish: break
         c=cues[i]
-        end=times[i+1] if i+1<len(times) else max(c.end+3,start+6,duration or 0)
-        slide=min(.24,(end-start)*.40) if i else 0
-        if slide>=.02: visible(start,start+slide,i,True)
-        steady=start+slide
-        wt=word_times(c)
-        points=sorted({steady,end,*(a for a,b in wt if steady<a<end)})
-        for a,b in zip(points,points[1:]):
-            visible(a,b,i)
-        # Word timestamps are genuine when obtained from Whisper. LRC-only
-        # lyrics have line timing, so do not invent word-by-word timing.
-        for (_,prev_end),(next_start,_) in zip(wt,wt[1:]):
-            if next_start<=end:
-                pause_indicator(max(steady,prev_end),next_start)
-        # No countdown after the final verse; only when another verse follows.
-        # With LRC, only an explicit empty timestamp establishes a pause.
+        end=min(finish,times[i+1]) if i+1<len(times) else finish
+        # The source controls the highlight. Keep overlapping, explicitly timed
+        # previous verses highlighted until their real end; otherwise keep them white.
+        points={start,end}
+        for item in cues[max(0,i-1):i+1]:
+            if item.end_known and start<item.end<end: points.add(item.end)
+            points.update(a for a,b in word_times(item) if start<a<end)
+        points=sorted(points)
+        for a,b in zip(points,points[1:]): visible(a,b,i)
         if i+1<len(cues) and c.end_known and cues[i+1].start_known:
             pause_indicator(c.end,cues[i+1].start)
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
@@ -1106,21 +1132,23 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         credits.append({'title':AMV_CREDIT,'license':'CC BY 4.0','source':AMV_OPEN_SOURCE,'amv_open':True})
     return output
 
-def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None):
+def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None, reading_mode='Automático', lyric_delay=0.0):
     audio=Path(audio).resolve(); dest=Path(dest).resolve(); dest.parent.mkdir(parents=True,exist_ok=True)
     w,h=size
     with tempfile.TemporaryDirectory(prefix='kuro_lyrics_') as folder:
         temp=Path(folder)
         try: _, duration=audio_details(audio)
         except Exception: duration=None
-        write_ass(temp/'lyrics.ass', cues, duration)
+        display_cues=shift_lyric_cues(cues,lyric_delay)
+        log('Leitura: '+('rápida' if reading_profile(display_cues,reading_mode) else 'normal')+f'; ajuste da letra {lyric_delay:+.2f}s.')
+        write_ass(temp/'lyrics.ass',display_cues,duration,reading_mode)
         smart=None; credits=[]
         if background_mode in BACKGROUND_MODES[1:]:
             try:
                 smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits,audio=audio)
             except Exception as exc:
                 log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear(); smart=None
-                write_ass(temp/'lyrics.ass',cues,duration)
+                write_ass(temp/'lyrics.ass',display_cues,duration,reading_mode)
         if smart:
             visual=['-i',smart]
         elif background:
