@@ -111,7 +111,7 @@ Use Abrir fundos para criar/abrir as pastas temáticas. Coloque mídias
 que você tem direito de usar nessas pastas. O modo e a biblioteca
 escolhida são salvos localmente. Se houver erro de montagem, usa fundo estático.
 
-7. MODO AMV (2.2)
+7. MODO AMV (2.2.1)
 Escolha AMV (anime) no menu Modo de fundo. Cenas duram aproximadamente
 3 a 6 segundos; cortes são ajustados a acentos de energia do áudio,
 não a uma detecção musical perfeita. Letras continuam legíveis.
@@ -122,8 +122,9 @@ Akira Saitoh; encode Alexis Lours), licenciado CC BY 4.0, da Wikimedia
 Commons. Cache local em fundos/.amv_cache; download limitado a 85 MB.
 https://commons.wikimedia.org/wiki/File:Sol_Levante.webm
 https://creativecommons.org/licenses/by/4.0/
-Trechos distintos, áudio original removido e créditos no próprio vídeo,
-no arquivo de fontes e na descrição do upload quando disponível.
+Trechos distintos, áudio original removido. Créditos na descrição do
+YouTube e no arquivo de fontes local, sem texto sobreposto à imagem.
+Ao enviar manualmente, copie os créditos do arquivo .fontes.txt.
 O programa alterna clipes e busca de artes anime de domínio público/CC0
 por tema. Sem material autorizado disponível, usa fundo abstrato.
 Não baixa episódios comerciais nem gera novos animes por IA. A seleção
