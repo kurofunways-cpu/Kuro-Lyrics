@@ -91,20 +91,22 @@ A exclusão no YouTube é definitiva: URLs, comentários e visualizações
 não são transferidos. O token adicional token_replace.json também
 é privado. Nunca publique a pasta videos nem os tokens.
 
-6. FUNDOS INTELIGENTES (2.0)
+6. FUNDOS INTELIGENTES (2.1)
 Escolha Estático, Inteligente (fotos), Inteligente (animação) ou Misto.
 Os modos inteligentes escolhem temas por palavras-chave da letra em
-blocos de aproximadamente 12 segundos, escurecem o fundo e aplicam
-zoom suave nas imagens e transições por escurecimento. A legenda permanece
-visível. Não é necessário baixar mídias: ilustrações temáticas originais
-são geradas localmente quando não houver arquivos na biblioteca.
-Fotos reais e clipes de animação vêm da biblioteca local opcional;
-não há busca de fotos na internet nem geração de vídeo por IA.
+blocos de aproximadamente 5 segundos, com zoom suave alternado,
+transições breves e menor repetição de imagens. A legenda permanece visível.
+A biblioteca local tem prioridade. Na falta de fotos/clipes inéditos,
+o programa consulta Wikimedia Commons por termos temáticos genéricos
+(não envia letras ou títulos das músicas para essa busca) e tenta baixar
+fotografias marcadas como domínio público ou CC0, sem restrições declaradas.
+As fontes são salvas junto ao vídeo em .fontes.txt; confira as permissões
+das mídias antes de publicar. As fotos baixadas ficam em fundos/.commons_cache.
+Não é necessário cadastro ou chave de API para essa consulta.
+Se não houver fotos adequadas ou a rede falhar, usa fundos abstratos
+cinematográficos gerados localmente. Não são fotos reais.
+O modo Animação prefere clipes locais e, na ausência deles, fotos com
+movimento de câmera; não gera novos clipes realistas por IA.
 Use Abrir fundos para criar/abrir as pastas temáticas. Coloque mídias
-que você tem direito de usar nessas pastas, como amor, chuva, noite,
-sonho, infancia, natureza, mar, cidade, estrada, tristeza, festa e abstrato.
-O modo Misto usa fotos e clipes conforme disponibilidade. O modo Animação
-prefere clipes e, na ausência deles, ilustrações com movimento de câmera.
-A opção de fundo e a biblioteca escolhida são salvas localmente.
-A geração de fundos inteligentes pode demorar mais que o fundo estático.
-Se houver erro na montagem do fundo, o programa usa o fundo estático.
+que você tem direito de usar nessas pastas. O modo e a biblioteca
+escolhida são salvos localmente. Se houver erro de montagem, usa fundo estático.
