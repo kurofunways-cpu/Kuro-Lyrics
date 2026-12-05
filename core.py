@@ -1932,19 +1932,77 @@ def tag_cost(tags):
     return sum(len(t)+(2 if ' ' in t else 0) for t in tags)+max(0,len(tags)-1)
 
 
+def tidy_music_title(base):
+    base=credit_clean(base)
+    base=re.sub(r'(?i)\bdublad[oa]\s+pt\s*[-_]?\s*br\b','Dublado PT-BR',base)
+    base=re.sub(r'(?i)\(fansing[_ ]cover\)?\s*$','(Fansing Cover)',base)
+    if base.count('(')==base.count(')')+1: base+=')'
+    return base
+
+
+def music_hashtags(base,is_lyric):
+    parts=re.split(r'\s+[–—-]\s+',base,maxsplit=1)
+    first=parts[0]
+    # Separate song/series/version rather than concatenating an entire title.
+    subtitles=re.findall(r'\(([^()]*)\)',first)
+    song=re.sub(r'\([^()]*\)',' ',first)
+    song=re.sub(r'(?i)\b(?:dublad[oa]|pt\s*[-_]?\s*br|versão em português)\b',' ',song).strip()
+    values=[song]
+    for sub in subtitles:
+        sub=re.sub(r'(?i)^a\s+|\s+song$','',sub).strip()
+        if sub: values.append(sub)
+    if len(parts)==2:
+        other=re.sub(r'\([^()]*\)',' ',parts[1])
+        values.extend(re.split(r'\s*&\s*|\s+feat\.?\s+|\s+ft\.?\s+',other,flags=re.I))
+    if is_translated_cover(base): values.append('PTBR')
+    if is_lyric: values.append('Letra')
+    hashtags=[]
+    for value in values:
+        words=re.findall(r'[^\W_]+',value,flags=re.UNICODE)
+        token=''.join(w[:1].upper()+w[1:] for w in words)
+        if 2<=len(token)<=32 and len(words)<=5:
+            hashtags.append('#'+token)
+    return list(dict.fromkeys(hashtags))[:7]
+
+
 def natural_video_description(description,base,is_lyric):
     """Short, informal structure; retain personal comments and actual credits."""
     original=description
-    base=credit_clean(base)
+    raw_base=credit_clean(base)
+    base=tidy_music_title(raw_base)
     if not base: return original
     display=re.sub(r'\s+[–—-]\s+',' — ',base)
-    base_key=norm(base)
+    def key(value):
+        return norm(tidy_music_title(value)).replace('pt br','ptbr')
+    base_key=key(base)
     generic={norm('Acompanhe a letra de '+base+' e cante junto.'),
              norm('Confira '+base+'.')}
     rows=[]
     has_song=False
     for line in description.splitlines():
         stripped=line.strip()
+        if stripped.startswith('Identificação pelo nome do arquivo (não verificada): '):
+            identified=stripped.split(': ',1)[1]
+            if key(identified)==base_key:
+                continue
+            # A different filename can contain real additional identification.
+            line='Nome do arquivo: '+identified
+        elif stripped in ('Fonte da letra: Letra sincronizada salva localmente; origem original não verificada.',
+                          'Fonte da letra: não identificada automaticamente.'):
+            continue
+        elif stripped.startswith('Clipes/imagens da biblioteca local — grupos: ') and stripped.endswith(' — Autoria e licença não verificadas automaticamente — Material fornecido pelo usuário'):
+            groups=stripped[len('Clipes/imagens da biblioteca local — grupos: '):-len(' — Autoria e licença não verificadas automaticamente — Material fornecido pelo usuário')]
+            line='Clipes: '+groups+' (autoria e licença não confirmadas).'
+        elif stripped=='Os direitos das obras pertencem aos respectivos titulares. A atribuição não substitui autorização de uso.':
+            line='Direitos reservados aos titulares das obras. Créditos não substituem autorização.'
+        # Replace only the old automatic, oversized title-derived hashtags.
+        elif re.fullmatch(r'(?:#[\w]+\s*)+',stripped):
+            legacy=[]
+            for piece in re.split(r'\s+[–—-]\s+',raw_base):
+                token=''.join(w[:1].upper()+w[1:] for w in re.findall(r'[^\W_]+',piece))
+                if len(token)>25: legacy.append(('#'+token).casefold())
+            line=' '.join(t for t in stripped.split() if t.casefold() not in legacy)
+            if not line: continue
         if stripped in ('Lyric video gerado para prática de canto.',
                         'Lyric video para prática de canto.'):
             continue
@@ -1963,16 +2021,17 @@ def natural_video_description(description,base,is_lyric):
         if stripped=='CRÉDITOS DA MÚSICA': line='Créditos da música:'
         elif stripped=='CRÉDITOS VISUAIS': line='Créditos dos clipes e imagens:'
         elif stripped=='CRÉDITOS ADICIONAIS INFORMADOS PELO USUÁRIO': line='Créditos adicionais:'
-        if norm(line)==base_key or (norm(line).startswith('musica ') and norm(line)==('musica '+base_key)):
+        if key(line)==base_key or key(line)==('musica '+base_key):
             if has_song: continue
             has_song=True
+            if key(line)==base_key: line=display
         rows.append(line)
     # Remove empty automatic credit headings, not actual credit entries.
     cleaned=[]
     for i,line in enumerate(rows):
         if line.strip()=='Créditos da música:':
             following=next((v.strip() for v in rows[i+1:] if v.strip()),'')
-            if not following or following.startswith(('Créditos dos clipes','Créditos adicionais','Os direitos','Edição e sincronização','#')):
+            if not following or following.startswith(('Créditos dos clipes','Créditos adicionais','Os direitos','Direitos reservados','Edição e sincronização','#')):
                 continue
         cleaned.append(line)
     text=re.sub(r'\n{3,}','\n\n','\n'.join(cleaned)).strip()
@@ -1984,15 +2043,7 @@ def natural_video_description(description,base,is_lyric):
             text='\n\n'.join(v for v in (first,display,rest) if v)
         else:
             text='\n\n'.join(v for v in (text,display) if v)
-    parts=[v.strip() for v in re.split(r'\s+[–—-]\s+',base) if v.strip()]
-    hashtag_parts=parts if len(parts)==2 else [base]
-    hashtags=[]
-    for part in hashtag_parts:
-        # Avoid guessing who is artist or song; use only terms in the title.
-        words=re.findall(r'[^\W_]+',part,flags=re.UNICODE)
-        token=''.join(w[:1].upper()+w[1:] for w in words)
-        if 2<=len(token)<=45: hashtags.append('#'+token)
-    if is_lyric: hashtags.append('#Letra')
+    hashtags=music_hashtags(base,is_lyric)
     existing={m.casefold() for m in re.findall(r'#[\w]+',text)}
     added=[]
     for tag in hashtags:
@@ -2015,7 +2066,8 @@ def suggest_video_metadata(snippet,force_lyric=False,registered=False):
     is_music=str(snippet.get('categoryId',''))=='10' or is_lyric
     if not is_music: return {'title':title,'description':description,'tags':tags}
     base=re.sub(suffix,'',title).strip() or title
-    new_title=base+' (Letra)' if is_lyric and len(base)+8<=100 else title
+    natural_title=tidy_music_title(base)
+    new_title=natural_title+' (Letra)' if is_lyric and len(natural_title)+8<=100 else natural_title if len(natural_title)<=100 and not is_lyric else title
     description=natural_video_description(description,base,is_lyric)
     candidates=[base]
     parts=[v.strip() for v in re.split(r'\s+[–—-]\s+',base) if v.strip()]
