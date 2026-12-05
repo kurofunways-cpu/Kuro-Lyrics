@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.2
+KURO LYRICS — versão 3.3
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -383,3 +383,13 @@ somente os intervalos faltantes. Pode colar uma letra parcialmente
 sincronizada no editor, escolher o modelo Medium e usar esse botão.
 Confira os novos tempos: o método é estimativo e pode deixar versos
 pendentes. Não altera palavras nem inventa marcas por interpolação.
+
+27. WHISPER LARGE-V3 (3.3)
+O modelo padrão agora é Large-v3 completo, escolhido para priorizar
+precisão potencial, mesmo com maior consumo de recursos. A primeira
+sincronização com ele baixa os pesos adicionais (cerca de 3 GB).
+As instalações antigas passam ao novo padrão uma vez; escolhas futuras
+são salvas. Base, Small, Medium e Large-v3-turbo continuam disponíveis.
+O reconhecimento usa CPU int8 local, sem enviar áudio. A letra original
+continua protegida. A precisão em músicas depende da gravação; revise
+os versos pendentes. Não foi realizado teste real desta versão no Windows.
