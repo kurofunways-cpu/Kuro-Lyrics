@@ -47,7 +47,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.9 — Sincronização automática'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 2.9.1 — Sincronização automática'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -444,7 +444,7 @@ class ManualLyrics(tk.Toplevel):
         self.duration=0.; self.position=0.; self.playing=False; self.started=0.; self.base=0.
         self.mixer=None; self.temp=tempfile.TemporaryDirectory(prefix='kuro_manual_')
         self.preview=Path(self.temp.name)/'preview.ogg'
-        self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align
+        self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align; self.align_started=0.; self.align_message=''
         self.timer=None
         frame=ttk.Frame(self,padding=14); frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='Cole a letra, um verso por linha. Ou carregue a letra encontrada para editar.',wraplength=790).pack(anchor='w')
@@ -555,7 +555,7 @@ class ManualLyrics(tk.Toplevel):
             self.status.set('Cole a letra correta antes de sincronizar.'); return
         if self.playing: self.toggle_play()
         language={'Português':'pt','Inglês':'en','Espanhol':'es','Automático':None}[self.align_language.get()]
-        self.aligning=True
+        self.aligning=True; self.align_started=time.monotonic(); self.align_message='Preparando sincronização local...'
         self.align_btn.configure(state='disabled'); self.fetch_btn.configure(state='disabled')
         self.text.configure(state='disabled')
         self.status.set('Preparando sincronização local...')
@@ -711,7 +711,7 @@ class ManualLyrics(tk.Toplevel):
                         if core.alignment_lines(self.text.get('1.0','end-1c')): self.after_idle(self.align_automatic)
                         else: self.status.set('Cole a letra e clique em Sincronizar automaticamente.')
                 elif kind=='align_progress':
-                    self.status.set(payload[:140])
+                    self.align_message=payload[:140]
                 elif kind=='aligned':
                     value,count,total,error=payload
                     self.aligning=False; self.text.configure(state='normal')
@@ -736,6 +736,9 @@ class ManualLyrics(tk.Toplevel):
                     elif not self.dirty or self.replace_allowed():
                         self.set_text(value); self.dirty=True; self.status.set('Letra carregada. Edite o texto ou os tempos.')
         except queue.Empty: pass
+        if self.aligning:
+            elapsed=int(time.monotonic()-self.align_started)
+            self.status.set(f'{self.align_message} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
         if self.playing and self.mixer:
             self.position=self.current_time()
             if not self.mixer.music.get_busy():
