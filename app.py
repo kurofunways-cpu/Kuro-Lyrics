@@ -44,7 +44,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 1.8 — Gerador automático'); self.geometry('820x650'); self.minsize(680,580)
+        super().__init__(); self.title('Kuro Lyrics 1.9 — Gerador automático'); self.geometry('820x650'); self.minsize(680,580)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
