@@ -444,3 +444,13 @@ Os grupos de clipes locais continuam identificados como não verificados.
 Hashtags são separadas em termos curtos da música, artistas/nomes e versão.
 Corrige parênteses incompletos e evita cortar títulos no meio de palavras.
 Use Editar publicados... para revisar descrições anteriores.
+
+33. BUSCA DE LETRAS (3.9)
+A busca LRCLIB registra cada consulta e os candidatos descartados.
+Baile de Favela sem artista recebe as variantes MC João e DJ R7.
+Quando IA nos tempos estiver ativa, uma letra de identidade forte
+pode ser carregada para revisão e sincronização mesmo se a duração
+não corresponder. Nenhum tempo incompatível é reaproveitado. Confira
+se a letra corresponde à gravação antes de salvar. O editor também
+pode carregar letras sem tempos pelo botão Carregar letra encontrada.
+Se LRCLIB falhar, Buscar LRC na web continua disponível para outras fontes.
