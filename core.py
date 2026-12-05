@@ -305,6 +305,68 @@ def prepare_lyric_preview(audio,dest):
     run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','2','-ar','44100',
                 '-c:a','libvorbis','-q:a','4',dest])
 
+def match_pasted_lyrics(text,reference):
+    """Reuse existing verse timestamps via deterministic text matching, never AI.
+
+    A pasted verse may combine adjacent reference verses (or vice versa).
+    No new timestamp is estimated, and every pasted word is retained.
+    """
+    from difflib import SequenceMatcher
+    pasted=[line.strip() for line in text.splitlines() if line.strip()]
+    source=sorted((c for c in reference if c.text.strip()),key=lambda c:c.start)
+    if not pasted or not source or max(len(pasted),len(source))>600:
+        raise ValueError('Letra vazia ou longa demais para reaproveitar os tempos.')
+    a=[norm(line) for line in pasted]; b=[norm(c.text) for c in source]
+    overall=SequenceMatcher(None,' '.join(a),' '.join(b),autojunk=False).ratio()
+    if overall<.85:
+        raise ValueError('A letra colada difere muito do LRC encontrado. Use Letra manual para marcar os tempos sem inventá-los.')
+    # Bounded dynamic programming: match complete neighboring verse groups,
+    # penalize unnecessary merges and refuse to join across known pauses.
+    n,m=len(a),len(b)
+    rows=[{} for _ in range(n+1)]
+    rows[0][0]=(0.,None)
+    shapes=((1,1),(1,2),(1,3),(1,4),(2,1),(3,1),(4,1))
+    for i in range(n):
+        for j,(cost,_) in sorted(rows[i].items(),key=lambda item:item[1][0])[:40]:
+            for p,q in shapes:
+                if i+p>n or j+q>m: continue
+                if any(c.end_known and source[k+1].start-c.end>.5
+                       for k,c in enumerate(source[j:j+q-1],j)): continue
+                left=' '.join(a[i:i+p]); right=' '.join(b[j:j+q])
+                if not left or not right: continue
+                ratio=SequenceMatcher(None,left,right,autojunk=False).ratio()
+                if ratio<.67: continue
+                next_cost=cost+(1-ratio)*(1+max(len(left),len(right))/40)+.16*(p+q-2)
+                old=rows[i+p].get(j+q)
+                if old is None or next_cost<old[0]:
+                    rows[i+p][j+q]=(next_cost,(i,j))
+    if m not in rows[n]:
+        raise ValueError('Não foi possível associar todos os versos aos tempos do LRC. O texto foi preservado; use Letra manual para marcar os trechos.')
+    result=[]; i,j=n,m
+    while i or j:
+        pi,pj=rows[i][j][1]
+        first,last=source[pj],source[j-1]
+        result.append(Cue(first.start,last.end,' '.join(pasted[pi:i]),
+                          (),last.end_known,first.start_known))
+        i,j=pi,pj
+    result.reverse()
+    if any(b.start<=a.start for a,b in zip(result,result[1:])):
+        raise ValueError('O LRC contém tempos coincidentes. Revise no editor manual.')
+    return result
+
+def resolve_pasted_lyrics(audio,text,log=print,*,lyric_file=None,search_title='',search_artist=''):
+    text=text.strip()
+    if len(text)>500000: raise ValueError('Letra muito longa.')
+    if re.search(r'(?m)^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]',text):
+        path=save_manual_lyrics(audio,text)
+        log('Usando os tempos informados no texto colado.')
+        return read_lrc(path)
+    reference=get_cues(audio,log=log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
+    cues=match_pasted_lyrics(text,reference)
+    path=save_manual_lyrics(audio,cues_to_manual_lrc(cues))
+    log(f'Letra colada aplicada: {len(cues)} versos, tempos reaproveitados do LRC; nenhuma IA.')
+    return read_lrc(path)
+
 def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,search_title='',search_artist=''):
     audio=Path(audio)
     # Explicitly selected local file takes priority; never modify its text.
