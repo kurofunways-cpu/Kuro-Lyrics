@@ -87,12 +87,16 @@ def audio_details(audio):
     tags = {}
     for key in ('title','artist','genre','album','composer','lyricist','copyright','performer'):
         m = re.search(r'^\s*'+key+r'\s*:\s*(.+)$', info, re.M | re.I)
-        if m: tags[key] = clean_name(m[1].strip())
+        if m: tags[key] = m[1].strip()
     return tags, duration
 
 def lyric_search_name(value):
     # Strip upload/production credits before clean_name strips punctuation.
     value=str(value or '')
+    # Music-video publisher labels are not part of the track title.
+    # Accept a missing closing bracket from older metadata normalization.
+    value=re.sub(r'(?i)\s*[\[(]\s*kond\s*zilla\s*[\])]?\s*$','',value)
+    value=re.sub(r'(?i)\s+[-–—]\s+kond\s*zilla\s*$','',value)
     value=re.sub(r'(?i)\s*[\[(]\s*(?:prod(?:uced by|utor|ução|ucao)?\.?|beat(?: by)?|dir\.?|official|vídeo oficial|video oficial|lyric video)\b[^)\]]*[\])]?','',value)
     value=re.sub(r'(?i)\s+[-–—]\s+prod\.?\s+.+$','',value)
     return clean_name(value)
@@ -147,8 +151,12 @@ def lyric_queries(audio,tags,override_title='',override_artist=''):
             pairs.extend((t,a+' & '+producer) for t,a in list(pairs) if norm(producer)!=norm(a))
     # Known title/artist alias for files named only after the track.
     # Do not override a user-selected artist or a known different version.
-    if not artist and not override_artist and not is_translated_cover(raw_name) and lyric_title_key(override_title or name)==lyric_title_key('Baile de Favela'):
-        pairs.extend(('Baile de Favela',a) for a in ('MC João','MC João & DJ R7','MC João e DJ R7','MC João • DJ R7'))
+    if not override_artist and not is_translated_cover(raw_name):
+        aliases=('MC João','MC João & DJ R7','MC João e DJ R7','MC João • DJ R7')
+        known_pair=any(lyric_title_key(t)==lyric_title_key('Baile de Favela') and norm(a) in {norm(v) for v in aliases} for t,a in pairs)
+        title_only=not artist and lyric_title_key(override_title or name)==lyric_title_key('Baile de Favela')
+        if known_pair or title_only:
+            pairs=[('Baile de Favela',a) for a in aliases]+pairs
     expanded=list(dict.fromkeys((t,a) for pt,a in pairs for t in lyric_title_variants(pt) if a))
     return expanded,titles,name,artist
 
@@ -183,6 +191,8 @@ def validate_online_lrc(row,duration):
 def online_cues(audio,log,override_title='',override_artist='',allow_plain=False):
     """Only use published LRC timings for a matching recording; never transcribe."""
     from urllib.error import HTTPError
+    if not Path(audio).is_file():
+        raise FileNotFoundError('Arquivo de áudio não encontrado: '+str(audio))
     tags,duration=audio_details(audio)
     if not duration or not math.isfinite(duration):
         raise RuntimeError('Não foi possível verificar a duração da gravação. Escolha um LRC local.')
