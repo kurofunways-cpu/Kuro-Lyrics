@@ -95,7 +95,7 @@ class App(tk.Tk):
             store_preferences({'background':self.background.get(),'model':self.model.get(),
                                'language':self.language.get(),'privacy':self.privacy.get(),
                                'auto':self.auto.get(),'replace_local':self.replace_local.get(),
-                               'music_folder':self.music_folder,'background_mode':self.background_mode.get(),'background_library':self.background_library.get(),'playlist_mode':self.playlist_mode.get(),'playlist_manual':self.playlist_manual.get()[:150]})
+                               'music_folder':self.music_folder,'background_mode':self.background_mode.get(),'background_library':self.background_library.get(),'playlist_mode':self.playlist_mode.get(),'playlist_manual':('ID:'+self.playlist_choices[self.playlist_manual.get()] if self.playlist_manual.get() in self.playlist_choices else self.playlist_manual.get())[:150]})
             self.pref_warning=False
         except (OSError,ValueError) as exc:
             if not self.pref_warning:
