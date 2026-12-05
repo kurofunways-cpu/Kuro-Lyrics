@@ -109,8 +109,16 @@ def lyric_title_variants(value):
     joined=re.sub(r'(?i)\bna\s+moral\b','Namoral',value)
     return list(dict.fromkeys(v for v in (value,spaced,joined) if v))
 
+def is_translated_cover(value):
+    return bool(re.search(r'\b(?:dublad[oa]|fandub|fansing|ptbr|pt br|versao em portugues|versao brasileira)\b',norm(value)))
+
 def lyric_queries(audio,tags,override_title='',override_artist=''):
     name=lyric_search_name(audio.stem)
+    raw_name=norm(audio.stem)
+    if not (override_title or override_artist) and all(v in raw_name for v in ('insane','hazbin hotel','black gryph0n','baasik','fansing')) and is_translated_cover(raw_name):
+        return [('Insane (A Hazbin Hotel Song) (Versão Em Português)','Fandub Xtreme'),
+                ('Insane (Versão Em Português)','Fandub Xtreme'),
+                ('Insane','Fandub Xtreme')],['Insane (Versão Em Português)','Insane'],name,'Fandub Xtreme'
     title=lyric_search_name(override_title.strip() or tags.get('title',''))
     artist=lyric_search_name(override_artist.strip() or tags.get('artist',''))
     parts=[p.strip() for p in re.split(r'\s+[-–—]\s*|\s*[-–—]\s+',name,maxsplit=1) if p.strip()]
@@ -175,12 +183,14 @@ def online_cues(audio,log,override_title='',override_artist=''):
     if not duration or not math.isfinite(duration):
         raise RuntimeError('Não foi possível verificar a duração da gravação. Escolha um LRC local.')
     pairs,titles,name,artist=lyric_queries(audio,tags,override_title,override_artist)
+    translated=is_translated_cover(audio.stem)
+    if translated: log('Versão dublada/cover: preservando a identidade da versão, sem substituir pela original.')
     def identity(row):
         t,a=lyric_title_key(row.get('trackName')),norm(row.get('artistName'))
         if not t or not a: return 0
         if any(lyric_title_key(pt)==t and norm(pa)==a for pt,pa in pairs): return 3
         if not (override_title or override_artist) and lyric_title_key(name) in (t+a.replace(' ',''),a.replace(' ','')+t): return 3
-        if not pairs and t in {lyric_title_key(v) for v in titles} and (not artist or norm(artist)==a): return 1
+        if not translated and not pairs and t in {lyric_title_key(v) for v in titles} and (not artist or norm(artist)==a): return 1
         return 0
     records={}; seen=set(); failures=0
     def query(endpoint,params):
@@ -188,7 +198,7 @@ def online_cues(audio,log,override_title='',override_artist=''):
         key=endpoint+'?'+urlencode(params)
         if key in seen: return
         seen.add(key)
-        req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.8.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.8.6 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -384,6 +394,10 @@ def match_pasted_lyrics(text,reference):
         raise ValueError('O LRC contém tempos coincidentes. Revise no editor manual.')
     return result
 
+class LyricsNeedTiming(RuntimeError):
+    """The source has no usable timing; the UI can offer manual synchronization."""
+
+
 def resolve_pasted_lyrics(audio,text,log=print,*,lyric_file=None,search_title='',search_artist=''):
     text=text.strip()
     if len(text)>500000: raise ValueError('Letra muito longa.')
@@ -392,7 +406,8 @@ def resolve_pasted_lyrics(audio,text,log=print,*,lyric_file=None,search_title=''
         log('Usando os tempos informados no texto colado.')
         return read_lrc(path)
     reference=get_cues(audio,log=log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
-    cues=match_pasted_lyrics(text,reference)
+    try: cues=match_pasted_lyrics(text,reference)
+    except ValueError as exc: raise LyricsNeedTiming(str(exc)) from exc
     path=save_manual_lyrics(audio,cues_to_manual_lrc(cues))
     log(f'Letra colada aplicada: {len(cues)} versos, tempos reaproveitados do LRC; nenhuma IA.')
     return read_lrc(path)
@@ -435,7 +450,7 @@ def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,sea
                 cache.write_text(original,encoding='utf-8')
             except OSError as exc: log('Cache de letra indisponível: '+str(exc)[:100])
         return cues
-    raise RuntimeError('Não encontrei letra sincronizada compatível na LRCLIB. Use Letra manual para colar e sincronizar a letra, ou Buscar LRC na web para procurar em outras fontes. Nenhuma IA será usada.')
+    raise LyricsNeedTiming('Não encontrei letra sincronizada compatível na LRCLIB. Use Letra manual para colar e sincronizar a letra, ou Buscar LRC na web para procurar em outras fontes. Nenhuma IA será usada.')
 
 def join_fragments(cues):
     """Keep short continuations attached, without changing their word timestamps."""
