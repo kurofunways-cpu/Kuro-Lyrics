@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.8.6
+KURO LYRICS — versão 2.9
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -318,3 +318,21 @@ editor de sincronização com a mesma música e texto colado, sem traceback.
 F8 marca o início dos versos; F9 marca pausa/fim. Salvar e gerar usa a
 letra manual salva. Não usa IA nem inventa tempos. Não foi confirmada a
 existência de LRC para essa versão; teste real no Windows pendente.
+
+22. SINCRONIZAR COM IA (SÓ TEMPOS) — 2.9
+Cole a letra correta na tela principal e clique Sincronizar com IA
+(só tempos). Escolha a música. Também há o botão Sincronizar
+ automaticamente (IA) no editor de letra. Português é o padrão;
+ outras opções de idioma podem ser escolhidas no editor.
+A primeira utilização instala faster-whisper e baixa o modelo small
+multilíngue; requer internet e espaço em disco. Depois o áudio é
+ analisado localmente em CPU. Nenhum áudio é enviado a um serviço.
+A IA reconhece palavras internamente para estimar seus tempos; somente
+ os tempos são associados à letra fornecida, nunca a transcrição.
+O método é correspondência de palavras com timestamps, não alinhamento
+fonético forçado. Versos sem correspondência suficiente ficam sem marca.
+Confira os tempos no editor, complete os pendentes e clique Salvar e
+ gerar vídeo. Texto com timestamps válidos é necessário para salvar.
+A busca normal de LRC continua sem IA e não instala o modelo.
+Teste isolado da lógica de correspondência: cinco casos simulados
+ passaram. Não testado o modelo com canto real nem a interface Windows.
