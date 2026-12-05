@@ -228,7 +228,7 @@ class App(tk.Tk):
         if self.busy: return
         editor=ManualLyrics(self,audio,initial_text=pasted if pasted else None)
         if pasted: editor.dirty=True
-        editor.status.set('Sem tempos compatíveis. Cole a letra e marque os versos com F8.')
+        editor.status.set('Sem tempos compatíveis. Cole a letra e use Sincronizar automaticamente (IA) ou F8.')
         self.wait_window(editor)
         if editor.saved:
             self.clear_lyric()
