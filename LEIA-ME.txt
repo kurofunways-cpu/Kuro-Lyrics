@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.7
+KURO LYRICS — versão 2.8
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -232,3 +232,19 @@ O ajuste vale para a próxima geração e retorna a zero; o modo de leitura
 é salvo. Use 0 quando os tempos estiverem corretos. Se o desvio variar
 pela música, procure um LRC da gravação correta. Não há IA nem correção
 ou sincronização inventada. Teste visual e auditivo no Windows pendente.
+
+15. LETRA MANUAL (2.8)
+Clique Letra manual e escolha o arquivo da música. Cole o texto, com um
+verso por linha, ou abra TXT/LRC. Carregar letra encontrada permite
+editar uma versão já sincronizada. Reproduza a música e pressione F8
+no início de cada verso, com o cursor na linha correspondente. F9 insere
+um marcador explícito de fim/pausa antes da linha atual. Os botões de
+reprodução e salto permitem ouvir novamente e corrigir tempos; também
+é possível digitar os tempos diretamente no formato [mm:ss.xx].
+Salvar letra ou Salvar e gerar vídeo exige tempos válidos e crescentes
+em todos os versos. O LRC manual é guardado localmente em letras/manuais,
+associado ao hash do áudio. Tem prioridade sobre a busca automática,
+exceto quando outro LRC é explicitamente selecionado. O texto não é
+corrigido, completado ou sincronizado por IA. A prévia usa pygame e
+um áudio temporário decodificado por FFmpeg, sem envio à internet.
+O editor ainda não foi testado no Windows com músicas reais.
