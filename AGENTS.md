@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.9.2**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.0**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -147,3 +147,6 @@ ATUALIZAÇÃO DE PREFERÊNCIA: usuário autorizou explicitamente IA exclusivamen
 
 ## Compatibilidade do sincronizador (2.9.1–2.9.2)
 2.9.1 adicionou lock por processo, cache em memória do reconhecimento por hash/idioma/modelo e contador de tempo no editor. Usuário confirmou mensagem de erro open() got an unexpected keyword argument 'metadata_errors' em 2.9.1. Problema conhecido do Faster Whisper com PyAV 19 (SYSTRAN/faster-whisper issue #1589). Em 2.9.2, usa wave e NumPy para ler WAV PCM mono signed 16-bit little-endian 16kHz criado pelo FFmpeg, normaliza para float32 e passa ndarray diretamente a model.transcribe, evitando decode_audio/av.open. Mantém modelo Small existente e preservação do texto. Commit funcional 52667274f2ac9132c764c7e69c14566e1e17a859. Teste real no Windows pendente.
+
+## Letra protegida e sincronização integrada (3.0)
+Usuário esclareceu que a proibição de IA era sobre alterar a letra, não analisar áudio. Integra a opção persistente IA nos tempos ao gerar (default true), e seleção Base/Small/Medium (small padrão). Texto colado sem tempos segue diretamente ao editor automático, sem depender de LRCLIB. Sem texto, get_cues(allow_plain=True) permite letra simples LRCLIB apenas com identidade forte, duração até 3s e sem conflito de texto entre candidatos mais próximos, via LyricsNeedTiming.text. Letras online sincronizadas entram no editor para análise do áudio; LRC local explícito, LRC de mesmo nome e manual já salvo continuam prioritários e não são reanalisados automaticamente. Preserva ajustes de busca/delay no cancelamento; confirma salvamento antes de renderizar, sem loop de realinhamento. Matcher faz segunda passagem fuzzy limitada entre âncoras reconhecidas, com similaridade de palavras iniciais/finais, limiares e rejeição de candidatos temporalmente ambíguos; mantém linhas incertas sem tempo, não interpola nem usa transcrição como texto. Modelos locais CPU int8; cache da última análise inclui modelo. Não é forced alignment fonético. Commit funcional 0cdbc69c879420c611d1df6a7367113665d17972. Conferência estática do fluxo; download do código para compilar falhou por DNS, sem teste integral, modelo real ou Windows. Não declarar testes não realizados.
