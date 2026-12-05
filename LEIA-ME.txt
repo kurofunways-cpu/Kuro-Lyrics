@@ -466,3 +466,14 @@ Se o arquivo não existir, a mensagem indica o caminho indisponível.
 A janela se adapta ao tamanho da tela. Os botões de salvar e os
 controles de reprodução e ajuste ficam em um rodapé reservado;
 a caixa de letras ocupa o espaço restante e pode diminuir.
+
+36. REFINAMENTO LRC (3.10)
+Quando a letra já possui todos os tempos válidos, Sincronizar (IA)
+usa os horários como referência. Procura cada verso em uma janela
+local de até 1,5 s de cada lado do início, limitada pelos vizinhos.
+Só modifica inícios com correspondência acústica suficiente; mantém
+os horários da fonte quando não há confirmação. Adiciona fins estimados
+quando reconhecidos e preserva as pausas já marcadas. O log distingue
+versos confirmados, inícios ajustados e versos mantidos da fonte.
+Letras sem tempos continuam usando a sincronização normal. Confira
+os tempos ouvindo antes de salvar: confirmação não é garantia de precisão.
