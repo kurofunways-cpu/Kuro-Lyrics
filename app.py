@@ -47,7 +47,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.1 — Créditos no YouTube'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.2 — Sincronização por trechos'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -509,7 +509,7 @@ class ManualLyrics(tk.Toplevel):
         self.align_language=tk.StringVar(value='Português'); self.align_model=tk.StringVar(value=parent.align_model.get())
         ttk.Combobox(alignment,textvariable=self.align_language,values=('Português','Automático','Inglês','Espanhol'),state='readonly',width=12).pack(side='left',padx=5)
         ttk.Combobox(alignment,textvariable=self.align_model,values=('base','small','medium'),state='readonly',width=8).pack(side='left',padx=4)
-        ttk.Label(alignment,text='Só tempos.').pack(side='left')
+        self.pending_btn=ttk.Button(alignment,text='Completar pendentes',command=lambda:self.align_automatic(pending_only=True),state='disabled'); self.pending_btn.pack(side='left',padx=4)
         area=ttk.Frame(frame); area.pack(fill='both',expand=True,pady=8)
         self.text=tk.Text(area,wrap='word',undo=True,font=('Consolas',12),bg='#0e1422',fg='#f2f4fa',insertbackground='white')
         scroll=ttk.Scrollbar(area,command=self.text.yview); self.text.configure(yscrollcommand=scroll.set)
@@ -599,7 +599,7 @@ class ManualLyrics(tk.Toplevel):
             except Exception as exc: self.jobs.put(('lyrics',('',str(exc))))
         threading.Thread(target=worker,daemon=True).start()
 
-    def align_automatic(self):
+    def align_automatic(self,pending_only=False):
         if self.loading or self.fetching or self.aligning: return
         original=self.text.get('1.0','end-1c')
         if not core.alignment_lines(original):
@@ -608,14 +608,14 @@ class ManualLyrics(tk.Toplevel):
         language={'Português':'pt','Inglês':'en','Espanhol':'es','Automático':None}[self.align_language.get()]
         model_size=self.align_model.get()
         self.aligning=True; self.align_started=time.monotonic(); self.align_message='Preparando sincronização local...'
-        self.align_btn.configure(state='disabled'); self.fetch_btn.configure(state='disabled')
+        self.align_btn.configure(state='disabled'); self.pending_btn.configure(state='disabled'); self.fetch_btn.configure(state='disabled')
         self.text.configure(state='disabled')
         self.status.set('Preparando sincronização local...')
         def progress(message):
             self.parent.log(message); self.jobs.put(('align_progress',message))
         def worker():
             try:
-                value,count,total=core.align_lyrics_local(self.audio,original,progress,language,model_size)
+                value,count,total=core.align_lyrics_local(self.audio,original,progress,language,model_size,pending_only=pending_only)
                 self.jobs.put(('aligned',(value,count,total,'')))
             except Exception as exc:
                 self.jobs.put(('aligned',('',0,0,str(exc))))
@@ -746,7 +746,7 @@ class ManualLyrics(tk.Toplevel):
                 if kind=='ready':
                     initial,duration,error=payload; self.loading=False; self.duration=duration or 0.
                     if initial and not self.text.get('1.0','end-1c').strip(): self.set_text(initial)
-                    self.fetch_btn.configure(state='normal'); self.align_btn.configure(state='normal')
+                    self.fetch_btn.configure(state='normal'); self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal')
                     if error: self.status.set('Prévia indisponível: '+error)
                     else:
                         try:
@@ -767,7 +767,7 @@ class ManualLyrics(tk.Toplevel):
                 elif kind=='aligned':
                     value,count,total,error=payload
                     self.aligning=False; self.text.configure(state='normal')
-                    self.align_btn.configure(state='normal'); self.fetch_btn.configure(state='normal')
+                    self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal'); self.fetch_btn.configure(state='normal')
                     if error:
                         self.status.set('Sincronização indisponível; texto preservado.')
                         messagebox.showerror('Sincronização',error[:1000],parent=self)
