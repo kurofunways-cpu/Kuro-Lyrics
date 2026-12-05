@@ -121,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.4 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -579,7 +579,7 @@ PHOTO_SEARCHES={
     'abstrato':('nebula space','aurora night sky','mountain fog landscape')
 }
 COMMONS_CACHE=ROOT/'fundos'/'.commons_cache'
-COMMONS_AGENT='KuroLyrics/2.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
+COMMONS_AGENT='KuroLyrics/2.4 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
 
 def commons_photos(query,log,anime=False):
     """Only CC0 / explicitly public-domain photographs; no account or API key."""
@@ -717,8 +717,158 @@ AMV_ART_SEARCHES={
 
 def prepare_amv_library(root):
     root=Path(root)/'anime'
-    for theme in (*THEMES,'romance'): (root/theme).mkdir(parents=True,exist_ok=True)
+    for theme in (*THEMES,'romance','importados'): (root/theme).mkdir(parents=True,exist_ok=True)
     return root
+
+def anime_clip_info(path,temp):
+    """Measure visible movement and duration; no semantic character recognition."""
+    import numpy as np
+    _,duration=audio_details(path)
+    if not duration or not math.isfinite(duration) or duration<.5:
+        raise ValueError('Clipe muito curto ou sem duração.')
+    raw=temp/'clip_motion.gray'
+    try:
+        # Sample at most 18 seconds at low resolution, without loading the clip in RAM.
+        start=max(0,(duration-18)/2)
+        run_ffmpeg(['-ss',str(start),'-i',path,'-map','0:v:0','-an','-sn',
+                    '-t','18','-vf','fps=3,scale=96:54,format=gray','-f','rawvideo',raw])
+        data=np.fromfile(raw,dtype=np.uint8)
+        frames=data[:len(data)//5184*5184].reshape(-1,5184).astype(np.int16)
+        if len(frames)<2: raise ValueError('Poucos quadros de vídeo.')
+        motion=float(np.mean(np.abs(np.diff(frames,axis=0))))
+        return {'motion':round(motion,3),'duration':round(duration,3)}
+    finally:
+        raw.unlink(missing_ok=True)
+
+def anime_index_path(root):
+    return Path(root)/'importados'/'.kuro_clips.json'
+
+def read_anime_index(root):
+    try:
+        data=json.loads(anime_index_path(root).read_text(encoding='utf-8'))
+        return data if isinstance(data,dict) else {}
+    except (OSError,ValueError): return {}
+
+def save_anime_index(root,data):
+    path=anime_index_path(root)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
+        os.replace(tmp,path)
+    finally: tmp.unlink(missing_ok=True)
+
+def import_anime_clips(sources,library,log):
+    """Import ZIPs or folders without trusting archive paths or deleting originals."""
+    import zipfile
+    root=prepare_amv_library(Path(library) if library else BACKGROUND_ROOT)
+    store=root/'importados'
+    index=read_anime_index(root)
+    known={row.get('sha256') for rel,row in index.items()
+           if isinstance(row,dict) and (store/rel).is_file() and (store/rel).resolve().is_relative_to(store.resolve())}
+    counts={'added':0,'duplicate':0,'skipped':0}
+    max_clip=512*1024*1024
+    def clean_part(value):
+        return re.sub(r'[^\w .-]+','_',str(value),flags=re.UNICODE).strip(' .')[:55] or 'Clipes'
+    def add(stream,name,group,size,temp):
+        if not 0<size<=max_clip:
+            counts['skipped']+=1; return
+        ext=Path(name).suffix.lower()
+        if ext not in VIDEO_EXT: return
+        work=temp/('import_'+uuid.uuid4().hex+ext)
+        try:
+            digest=hashlib.sha256(); total=0
+            with work.open('wb') as out:
+                while True:
+                    chunk=stream.read(1024*1024)
+                    if not chunk: break
+                    total+=len(chunk)
+                    if total>max_clip or total>size: raise ValueError('Tamanho do clipe inválido.')
+                    digest.update(chunk); out.write(chunk)
+            if total!=size: raise ValueError('Clipe incompleto.')
+            sha=digest.hexdigest()
+            if sha in known:
+                counts['duplicate']+=1; return
+            info=anime_clip_info(work,temp)
+            folder=store/('anime_'+clean_part(group))
+            folder.mkdir(parents=True,exist_ok=True)
+            if not folder.resolve().is_relative_to(store.resolve()):
+                raise ValueError('Pasta de destino inválida.')
+            dest=folder/(clean_part(Path(name).stem)+'_'+sha[:16]+ext)
+            if dest.exists() and file_digest(dest)!=sha:
+                dest=folder/(sha+ext)
+            shutil.copyfile(work,dest)
+            rel=dest.relative_to(store).as_posix()
+            index[rel]={**info,'sha256':sha,'anime':group[:150]}
+            save_anime_index(root,index)
+            known.add(sha); counts['added']+=1
+            log(f"Clipe {counts['added']}: {group} | {info['duration']:.1f}s | movimento {info['motion']:.1f}")
+        except Exception as exc:
+            counts['skipped']+=1
+            log('Clipe ignorado: '+str(name)[:80]+' — '+str(exc)[:100])
+        finally: work.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix='kuro_import_') as folder:
+        temp=Path(folder)
+        for src in map(Path,sources):
+            if src.is_dir():
+                # Do not import the destination into itself, or traverse symlinks.
+                if store.resolve().is_relative_to(src.resolve()):
+                    log('Escolha uma pasta de clipes fora da biblioteca de destino.'); continue
+                for path in sorted(src.rglob('*')):
+                    if not path.is_file() or path.is_symlink() or path.suffix.lower() not in VIDEO_EXT: continue
+                    if not path.resolve().is_relative_to(src.resolve()): continue
+                    try:
+                        rel=path.relative_to(src)
+                        group=rel.parts[0] if len(rel.parts)>1 else src.name
+                        with path.open('rb') as f: add(f,path.name,group,path.stat().st_size,temp)
+                    except OSError as exc: log('Arquivo ignorado: '+str(exc)[:100])
+            elif src.suffix.lower()=='.zip':
+                try:
+                    with zipfile.ZipFile(src) as z:
+                        budget=0
+                        for item in z.infolist():
+                            if item.is_dir() or item.flag_bits&1: continue
+                            parts=item.filename.replace('\\','/').split('/')
+                            if any(p in ('','..','.') for p in parts) or ':' in parts[0]: continue
+                            if Path(parts[-1]).suffix.lower() not in VIDEO_EXT: continue
+                            if item.file_size>max_clip or budget+item.file_size>20*1024**3:
+                                counts['skipped']+=1; continue
+                            budget+=item.file_size
+                            group=parts[-2] if len(parts)>1 else src.stem
+                            try:
+                                with z.open(item) as f: add(f,parts[-1],group,item.file_size,temp)
+                            except Exception as exc: log('Entrada ZIP ignorada: '+str(exc)[:100])
+                except (OSError,zipfile.BadZipFile) as exc: log('ZIP inválido: '+str(exc)[:120])
+    log(f"Importação concluída: {counts['added']} novos, {counts['duplicate']} repetidos, {counts['skipped']} ignorados.")
+    return counts
+
+def imported_anime_pool(root):
+    store=Path(root)/'importados'
+    result=[]
+    for rel,info in read_anime_index(root).items():
+        if not isinstance(info,dict): continue
+        path=store/rel
+        try:
+            motion=float(info['motion']); duration=float(info['duration'])
+            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(store.resolve()) and path.suffix.lower() in VIDEO_EXT and math.isfinite(motion) and math.isfinite(duration) and duration>=.5:
+                result.append((path,motion,duration,str(info.get('anime',''))))
+        except (OSError,ValueError,TypeError,KeyError): continue
+    return result
+
+def choose_imported_clip(pool,profile,seconds,used,last_anime,index):
+    # Reuse only after the available clips have been exhausted. Prefer clips
+    # long enough for the planned scene, then match the amount of motion.
+    fresh=[row for row in pool if str(row[0].resolve()) not in used]
+    rows=fresh or pool
+    if not rows: return None
+    enough=[row for row in rows if row[2]>=seconds-.05]
+    if enough: rows=enough
+    varied=[row for row in rows if row[3]!=last_anime]
+    if varied: rows=varied
+    if profile=='acao': rows=sorted(rows,key=lambda row:-row[1])
+    elif profile=='romance': rows=sorted(rows,key=lambda row:row[1])
+    else: rows=sorted(rows,key=lambda row:str(row[0]))
+    return rows[index%min(len(rows),max(1,min(12,math.ceil(len(rows)*.3))))]
 
 def amv_profile(cues,mode):
     if mode==AMV_ROMANCE: return 'romance'
@@ -863,6 +1013,8 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     scenes=amv_scenes(audio,temp,cues,duration,log,profile) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
     anime_video=None; anime_tried=False; anime_segments=set(); open_used=False; motion_slots=[]
+    imported=imported_anime_pool(root) if amv else []; last_anime=''; imported_used=set(); failed_imports=set()
+    if imported: log(f'AMV: {len(imported)} clipes importados disponíveis; prioridade para vídeos locais.')
     def anime_asset(index):
         nonlocal anime_video,anime_tried,motion_slots
         if not anime_tried:
@@ -897,7 +1049,14 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         clip=temp/f'scene_{index:05d}.mp4'
         fresh=[p for p in pool if str(p.resolve()) not in used]
         asset=fresh[index%len(fresh)] if fresh else None
-        online_row=None; offset=0; licensed_clip=False
+        online_row=None; offset=0; licensed_clip=False; imported_row=None
+        # Imported real clips take precedence over still images and online sources.
+        if amv and (asset is None or asset.suffix.lower() not in VIDEO_EXT):
+            available=[row for row in imported if row[0] not in failed_imports]
+            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index)
+            if imported_row:
+                asset=imported_row[0]
+                offset=max(0,imported_row[2]-seconds)*((index%5)/5)
         if asset is None and amv and (profile=='acao' or index%3!=1):
             asset,offset=anime_asset(index)
             licensed_clip=asset is not None
@@ -932,7 +1091,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
                     f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
             else:
-                inp=['-stream_loop','-1']+(['-ss',str(offset)] if licensed_clip else [])+['-i',asset]
+                inp=['-stream_loop','-1']+(['-ss',str(offset)] if licensed_clip or imported_row else [])+['-i',asset]
                 vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
             fade=min(.10,seconds/4) if not amv else min(.16,seconds/5) if profile=='romance' else 0 if profile=='acao' else (.10 if seconds>=4.5 else 0)
             saturation=1.04 if profile=='acao' else .86 if profile=='romance' else .95 if amv else .82
@@ -947,11 +1106,14 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             try:
                 encode(asset)
                 used.add(str(asset.resolve()))
+                if imported_row:
+                    imported_used.add(str(asset.resolve())); last_anime=imported_row[3]
                 if licensed_clip: open_used=True
                 if online_row and credits is not None: credits.append(online_row)
             except Exception:
                 log('Mídia inválida; usando fundo abstrato.')
-                asset=None; licensed_clip=False; offset=0
+                if imported_row: failed_imports.add(imported_row[0])
+                asset=None; licensed_clip=False; offset=0; imported_row=None
         if asset is None:
             art=temp/f'art_{index:05d}.ppm'
             cinematic_background(art,theme,index+1)
