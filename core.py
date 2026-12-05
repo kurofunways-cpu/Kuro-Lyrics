@@ -630,6 +630,75 @@ def align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_ALI
     finally:
         _alignment_lock.release()
 
+def refine_reference_times(text,recognized,duration,log=print):
+    """Refine a complete LRC around each original onset, never erase anchors.
+    An unconfirmed verse keeps its source timing; only verified matches
+    contribute new estimated ends. No recognized words become lyric text.
+    """
+    from difflib import SequenceMatcher
+    from bisect import bisect_left
+    cues=validate_manual_lrc(text,duration)
+    heard=[]
+    for word,a,b,p in recognized:
+        if not all(math.isfinite(v) for v in (a,b,p)) or not 0<=a<b<=duration+.05 or p<.25:
+            continue
+        for token in norm(word).split():
+            heard.append((token,a,min(b,duration),p))
+    heard.sort(key=lambda v:v[1])
+    starts=[v[1] for v in heard]
+    refined=[]; confirmed=0; changed=0; used_until=-1
+    for i,c in enumerate(cues):
+        target=norm(c.text).split(); n=len(target)
+        next_start=cues[i+1].start if i+1<len(cues) else duration
+        # A local search prevents matching a repeated chorus many seconds away.
+        prev_start=cues[i-1].start if i else -1.
+        left=max(0.,c.start-1.5,(prev_start+c.start)/2 if i else 0.)
+        right=min(c.start+1.5,(c.start+next_start)/2)
+        candidates=[]
+        if n and n<=60:
+            for j in range(bisect_left(starts,left),bisect_left(starts,right+.001)):
+                if j<=used_until or heard[j][0]!=target[0] or heard[j][3]<.4: continue
+                for length in range(max(1,math.ceil(.75*n)),min(len(heard)-j,math.ceil(1.25*n))+1):
+                    k=j+length-1
+                    a,b=heard[j][1],heard[k][2]
+                    if heard[k][0]!=target[-1] or heard[k][3]<.4: continue
+                    if n==1 and heard[j][3]<.65: continue
+                    if b>next_start or b-a>max(5.,n*2.5): continue
+                    if c.end_known and (a>=c.end or b>c.end+.5): continue
+                    if any(heard[z+1][1]-heard[z][2]>2.5 for z in range(j,k)): continue
+                    tokens=[v[0] for v in heard[j:k+1]]
+                    ratio=SequenceMatcher(None,target,tokens,autojunk=False).ratio()
+                    if ratio<.8: continue
+                    score=ratio-.08*abs(a-c.start)
+                    candidates.append((score,a,b,j,k))
+        candidates.sort(reverse=True)
+        a=c.start; b=c.end; known=c.end_known
+        if candidates:
+            score,begin,finish,j,k=candidates[0]
+            ambiguous=any(abs(v[1]-begin)>.35 and score-v[0]<.08 for v in candidates[1:])
+            begin,finish=round(begin,2),round(finish,2)
+            previous=refined[-1] if refined else None
+            previous_limit=max(previous.start,previous.end if previous.end_known else previous.start) if previous else -1.
+            if not ambiguous and previous_limit<begin<finish<=next_start and (not c.end_known or begin<c.end):
+                a=begin; confirmed+=1; used_until=k
+                if abs(a-c.start)>=.01: changed+=1
+                # Preserve explicit source pause markers (including manual ones).
+                if not known and (next_start-finish>=.15 or i+1==len(cues)):
+                    b=finish; known=True
+        # Unknown ends are display estimates only, never pause indicators.
+        if not known: b=max(a,min(a+10,next_start))
+        refined.append(Cue(a,b,c.text,end_known=known))
+    result=cues_to_manual_lrc(refined)
+    # No partially refined result may invalidate the original LRC.
+    try:
+        validate_manual_lrc(result,duration)
+    except ValueError:
+        log('Refinamento descartado: conflito entre marcas; LRC original preservado.')
+        return text,len(cues),len(cues)
+    log(f'Refinamento LRC: {confirmed}/{len(cues)} versos confirmados pelo áudio; {changed} inícios ajustados; {len(cues)-confirmed} mantidos da fonte.')
+    return result,len(cues),len(cues)
+
+
 def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_ALIGN_MODEL,pending_only=False):
     """Opt-in local acoustic timing. No transcription is saved or displayed."""
     import sys
@@ -643,9 +712,20 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
     if not duration or not math.isfinite(duration) or duration>1800:
         raise ValueError('Selecione uma música de até 30 minutos com duração válida.')
     if model_size not in ALIGN_MODELS: raise ValueError('Modelo de sincronização inválido.')
+    # A complete, valid LRC is an anchor, not a transcription prompt.
+    reference=False
+    try:
+        validate_manual_lrc(text,duration)
+        reference=True
+    except ValueError:
+        pass
+    if reference and not pending_only:
+        log('LRC completo encontrado: refinando tempos existentes sem apagar versos.')
     cache_key=(file_digest(audio),language,model_size)
     if not pending_only and _alignment_cache is not None and _alignment_cache[0]==cache_key:
         log('Reaproveitando os tempos reconhecidos nesta sessão; não é necessário analisar o áudio novamente.')
+        if reference:
+            return refine_reference_times(text,_alignment_cache[1],duration,log)
         result,count,total=match_audio_word_times(lines,_alignment_cache[1],duration)
         log(f'Sincronização: {count}/{total} versos com tempos estimados; texto original preservado.')
         return result,count,total
@@ -704,6 +784,8 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
                 last_percent=percent
         log('Análise acústica concluída. Comparando os tempos com a letra colada...')
         _alignment_cache=(cache_key,tuple(recognized))
+        if reference:
+            return refine_reference_times(text,recognized,duration,log)
         result,count,total=match_audio_word_times(lines,recognized,duration)
         if 0<count<total:
             log('Segunda passagem: analisando apenas os versos pendentes.')
