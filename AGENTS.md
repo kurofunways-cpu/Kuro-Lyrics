@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.5**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.6**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -138,3 +138,6 @@ Usuário relatou sumiço dos botões de abrir pasta e publicar. Código ainda os
 
 ## Rotação persistente de clipes (2.8.5)
 Usuário possui cerca de 20 GB ou mais de clipes e relatou repetição entre gerações. Causa: escolha anterior ordenada por movimento/nome e limitada ao grupo de topo, com histórico reiniciado por render. Agora imported_anime_pool inclui arquivos válidos nas subpastas da raiz anime além do índice. Seleção ponderada aleatória entre clipes menos usados (histórico .kuro_usage.json por caminho relativo, salvo atomicamente após concatenação); preferência de movimento/tema/duração e anime diferente sem excluir permanentemente outras mídias. Evita repetir na mesma montagem até esgotar clipes disponíveis. Até três alternativas locais após falha de decodificação. Log de total, inéditos e distintos usados. Sem necessidade de reimportar. Histórico começa nesta versão; clipes não indexados têm movimento/duração desconhecidos. Teste isolado da função de seleção com 500 clipes simulados e cinco músicas de 100 cenas, sem repetições; não testada renderização Windows nem biblioteca real. Commit funcional 536394ab9ed7894d1c32a69da52c7453b37632f0.
+
+## Covers dublados e ausência de LRC (2.8.6)
+Usuário relatou falha com INSANE (A Hazbin Hotel Song) DUBLADO PTBR - Black Gryph0n & Baasik (Fansing_Cover).mp4, duração 180,3 s, com e sem texto colado. Pesquisa externa identificou a versão Fandub Xtreme (https://www.youtube.com/watch?v=uVqDZ48HbxE e https://www.cifraclub.com.br/fandub-xtreme/insane-a-hazbin-hotel-song-versao-em-portugues/letra/), sem confirmar LRC. Alias específico de busca para esse nome, preserva marcadores de dublagem e evita versão original quando não identificada a versão (exceto escolha manual explícita). LyricsNeedTiming diferencia falta de tempos de falha de render; a UI abre ManualLyrics com áudio selecionado e texto colado, sem traceback, e suprime evento done prematuro. Cancelar mantém texto e restaura campos de busca. Não há IA nem tempos inventados. Commit funcional 6473fdbbd4caee4334a08c22e7958b370433558d. Sem teste real de LRCLIB, áudio ou interface Windows.
