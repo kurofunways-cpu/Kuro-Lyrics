@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.5**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.6**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -165,3 +165,6 @@ Usuário quer títulos/descrições naturais e tags nos vídeos publicados. Não
 
 ## Contagem regressiva completa (3.5)
 Usuário quer contagem desde o fim real do canto, inclusive palavra prolongada, até o verso seguinte, sem limite de 5 s; não mostrar pausas menores que 1 s. countdown_intervals passa a gerar todos os segundos da pausa conhecida, quantização em centésimos ASS; write_ass mostra Próximo verso em N s no topo e evita contagem durante outros versos com fim explícito sobreposto. Apenas fins conhecidos (estimados pela IA ou marcas de pausa), sem inventar fim para LRC com início apenas. complete_pending_times conserva novas marcas de fim válidas, além de inícios. Editor mostra contagem na prévia, F9 e ajustes permitem revisar fins. Teste isolado da função de contagem: 3/15/40/1800 s, fracionário, 1 s, pausa <1 s, intervalo invertido e NaN passaram. Não testado render integral ou Windows; reconhecimento vocal pode errar fim de nota sustentada. Commit funcional 62cf5a21c87b4a06ca4fcfc8ccf06f519b53ae1c.
+
+## Sugestões ampliadas (3.6)
+Screenshot real mostra Tavin - Namoral Cansei sem sugestões porque não tinha sufixo Lyrics nem introdução padrão. suggest_video_metadata agora reconhece categoriaId 10, uploads registrados no INDEX e opção force_lyric. Categoria Música sem confirmação de lyric video recebe descrição/tags sem afirmar ser lyric video. Editor oferece Gerar como letra e Gerar todos como letra (confirmação local), marca sugestões para revisão; preserva descrição pessoal, créditos, avisos, tags; acrescenta identificação pelo título (não comprova autoria). Novos uploads recebem sugestões de título/descrição/tags automaticamente. Sem identificação externa de autores, sem IA generativa, sem teste real Windows ou YouTube. Commit funcional 09352d6c3bd7913f2f3cbd691d26bbe32bef7a71.
