@@ -1319,7 +1319,8 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
         source='Sol Levante (CC BY 4.0)' if licensed_clip else ('arte anime Wikimedia Commons' if amv else 'foto Wikimedia Commons') if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
         log(f'Fundo {index+1}/{len(scenes)} — {theme} ({source})')
-        if asset:
+        for attempt in range(4):
+            if asset is None: break
             try:
                 encode(asset)
                 used.add(str(asset.resolve()))
@@ -1331,10 +1332,19 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     log(f'Clipe: {path.name} | uso registrado {usage[key]}')
                 if licensed_clip: open_used=True
                 if online_row and credits is not None: credits.append(online_row)
-            except Exception:
-                log('Mídia inválida; usando fundo abstrato.')
+                break
+            except Exception as exc:
+                log('Mídia inválida: '+asset.name+' — '+str(exc)[:100])
                 if imported_row: failed_imports.add(imported_row[0])
-                asset=None; licensed_clip=False; offset=0; imported_row=None
+                asset=None; licensed_clip=False; online_row=None; offset=0; imported_row=None
+                if amv and attempt<3:
+                    available=[row for row in imported if row[0] not in failed_imports]
+                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path)
+                    if imported_row:
+                        import random
+                        asset=imported_row[0]
+                        offset=random.uniform(0,max(0,imported_row[2]-seconds)) if imported_row[2] is not None else 0
+                        log('Tentando outro clipe local: '+asset.name)
         if asset is None:
             art=temp/f'art_{index:05d}.ppm'
             cinematic_background(art,theme,index+1)
