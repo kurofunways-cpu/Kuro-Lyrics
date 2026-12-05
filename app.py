@@ -46,12 +46,12 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.3 — AMV romântico e ação'); self.geometry('870x720'); self.minsize(750,640)
+        super().__init__(); self.title('Kuro Lyrics 2.3.1 — AMV romântico e ação'); self.geometry('870x720'); self.minsize(750,640)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
         self.background_mode=tk.StringVar(value=prefs['background_mode']); self.background_library=tk.StringVar(value=prefs['background_library'])
-        self.background=tk.StringVar(value=prefs['background']); self.model=tk.StringVar(value=prefs['model']); self.language=tk.StringVar(value=prefs['language']); self.privacy=tk.StringVar(value=prefs['privacy']); self.auto=tk.BooleanVar(value=prefs['auto']); self.replace_local=tk.BooleanVar(value=prefs['replace_local']); self.replace_remote=tk.BooleanVar(value=core.remote_enabled())
+        self.background=tk.StringVar(value=prefs['background']); self.model=tk.StringVar(value=prefs['model']); self.language=tk.StringVar(value=prefs['language']); self.privacy=tk.StringVar(value=prefs['privacy']); self.auto=tk.BooleanVar(value=prefs['auto']); self.replace_local=tk.BooleanVar(value=prefs['replace_local']); self.replace_remote=tk.BooleanVar(value=core.remote_enabled()); self.replace_public=tk.BooleanVar(value=core.public_replace_enabled())
         self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo: '+Path(self.background.get()).name[:38] if self.background.get() else 'Fundo padrão: azul escuro'); self.account=tk.StringVar()
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
@@ -61,6 +61,9 @@ class App(tk.Tk):
         row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
         self.local_check=ttk.Checkbutton(row,text='Substituir cópias locais duplicadas',variable=self.replace_local); self.local_check.pack(side='left')
         self.remote_check=ttk.Checkbutton(row,text='Excluir duplicados do YouTube',variable=self.replace_remote,command=self.toggle_remote); self.remote_check.pack(side='left',padx=12)
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(4,0))
+        self.public_check=ttk.Checkbutton(row,text='Incluir vídeos públicos duplicados',variable=self.replace_public,command=self.toggle_public); self.public_check.pack(side='left')
+        self.cleanup_btn=ttk.Button(row,text='Limpar duplicados existentes...',command=self.cleanup_existing); self.cleanup_btn.pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=6); ttk.Label(row,text='Modelo IA: ').pack(side='left'); self.model_box=ttk.Combobox(row,textvariable=self.model,values=('base','small','medium'),state='readonly',width=9); self.model_box.pack(side='left'); ttk.Label(row,text='   Idioma: ').pack(side='left'); self.lang_box=ttk.Combobox(row,textvariable=self.language,values=('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),state='readonly',width=14); self.lang_box.pack(side='left')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(4,4))
         ttk.Label(row,text='Modo de fundo: ').pack(side='left')
@@ -72,7 +75,7 @@ class App(tk.Tk):
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.model,self.language,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library):
             variable.trace_add('write',self.save_preferences)
@@ -91,9 +94,37 @@ class App(tk.Tk):
         enabled=self.replace_remote.get()
         if enabled and not messagebox.askyesno('Substituição no YouTube','Autoriza excluir permanentemente versões anteriores privadas ou não listadas, identificadas pelo Kuro Lyrics, após o novo vídeo ser processado? Será pedida uma permissão adicional do Google.'):
             self.replace_remote.set(False); return
-        try: core.set_remote_enabled(enabled)
+        try:
+            core.set_remote_enabled(enabled)
+            self.replace_public.set(core.public_replace_enabled())
         except OSError as exc:
-            self.replace_remote.set(core.remote_enabled()); messagebox.showerror('Configuração',str(exc))
+            self.replace_remote.set(core.remote_enabled()); self.replace_public.set(core.public_replace_enabled()); messagebox.showerror('Configuração',str(exc))
+    def toggle_public(self):
+        enabled=self.replace_public.get()
+        if enabled and not core.remote_enabled():
+            self.replace_public.set(False)
+            messagebox.showinfo('Exclusão de duplicados','Ative primeiro Excluir duplicados do YouTube.')
+            return
+        if enabled and not messagebox.askyesno('Excluir duplicados públicos','Autoriza a exclusão permanente de versões públicas anteriores, identificadas pelo Kuro Lyrics, somente quando existir um substituto público processado no mesmo canal? Comentários, visualizações e URLs serão perdidos.'):
+            self.replace_public.set(False); return
+        try: core.set_public_replace_enabled(enabled)
+        except (OSError,ValueError) as exc:
+            self.replace_public.set(core.public_replace_enabled()); messagebox.showerror('Configuração',str(exc))
+    def cleanup_existing(self):
+        if not core.remote_enabled():
+            messagebox.showinfo('Duplicados','Ative Excluir duplicados do YouTube primeiro.')
+            return
+        p=filedialog.askopenfilename(title='Escolha o vídeo local mais recente já enviado que deseja manter',initialdir=str(core.OUTPUT),filetypes=[('Vídeo MP4','*.mp4')])
+        if not p: return
+        try: record=core.read_record(Path(p))
+        except (OSError,ValueError) as exc:
+            messagebox.showerror('Duplicados',str(exc)); return
+        if not record or not record.get('youtube_id'):
+            messagebox.showinfo('Duplicados','Esse arquivo não possui um envio registrado pelo programa. Nenhum vídeo será excluído.')
+            return
+        if not messagebox.askyesno('Limpar versões anteriores',f"Manter {Path(p).name} no YouTube e excluir permanentemente apenas duplicados anteriores registrados, se o vídeo escolhido estiver processado? Nenhum novo upload será feito."): return
+        self.status.set('Verificando duplicados no YouTube...')
+        self.launch(lambda:core.replace_youtube(record,self.log))
     def account_status(self):
         self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
     def log(self,msg): self.events.put(('log',str(msg)))
