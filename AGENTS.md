@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.6.1**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.7**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -117,3 +117,6 @@ Não usar IA para corrigir, completar, transcrever, traduzir ou substituir letra
 
 ## Busca de letras 2.6.1
 Caso relatado: Tavin - Namoral Cansei (Prod. Ciro Daniel).mp4. A busca incluía créditos de produção e não reconhecia a grafia Na Moral Cansei. Corrigido: normalização do título antes da limpeza, variantes de grafia, tentativa de crédito colaborador explícito, comparação sem espaços no título, logs de duração/candidatos. Botão Buscar LRC na web abre navegador com busca alternativa; não raspa sites de letras. LyricDown possui uma página LRC para Na Moral Cansei (Tavin), mas a compatibilidade com o arquivo do usuário não foi verificada. LRCLIB API não acessível pela ferramenta de pesquisa; não afirmar que a música foi encontrada nela. Sem IA, preserva a letra e a exigência de sincronização. Teste Windows pendente. Commit funcional: ba67c1cf3330e8138aa18b48f8983f48444fe349.
+
+## Leitura rápida e ajuste de sincronização (2.7)
+Usuário relatou avanço de frase antes do fim do canto e dificuldade de ler letras rápidas. Novos modos Automático (heurística de densidade de versos e palavras por segundo, sem IA), Normal e Leitura rápida. ASS sem animação de rolagem; verso anterior imediato branco legível; atual amarelo; próximos versos antecipados (dois no normal, três no rápido); painel translúcido e contornos reforçados no rápido. Se fim explícito da fonte sobrepõe próximo verso, mantém ambos destacados. Sem criar tempos por palavra. Campo Ajuste da letra (s) entre -10 e +10: positivo atrasa, negativo adianta, padrão zero, reinicia por geração. Não altera áudio, LRC, texto ou hashes de origem. Modo leitura persistido. Desvio não constante exige LRC da gravação correta; não afirmar que detecta fim de canto pelo áudio. Commit funcional 3580ad531f5a018a8cad09c6a15481613195b73a; documentação c1c6f3bb56eba6e593ed1f9e1593ab0945e3e570. Não foi possível baixar o código para teste local neste ambiente; renderização Windows e verificação auditiva pendentes.
