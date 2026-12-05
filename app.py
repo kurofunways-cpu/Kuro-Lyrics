@@ -46,7 +46,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.2.1 — Modo AMV'); self.geometry('870x720'); self.minsize(750,640)
+        super().__init__(); self.title('Kuro Lyrics 2.3 — AMV romântico e ação'); self.geometry('870x720'); self.minsize(750,640)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -106,7 +106,7 @@ class App(tk.Tk):
         try:
             root=Path(self.background_library.get()) if self.background_library.get() else core.BACKGROUND_ROOT
             for theme in core.THEMES: (root/theme).mkdir(parents=True,exist_ok=True)
-            if self.background_mode.get()==core.AMV_MODE: root=core.prepare_amv_library(root)
+            if self.background_mode.get() in core.AMV_MODES: root=core.prepare_amv_library(root)
             if os.name=='nt': os.startfile(str(root))
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
@@ -151,8 +151,8 @@ class App(tk.Tk):
         self.music_folder=str(Path(p).parent); self.save_preferences()
         mode=self.background_mode.get(); library=self.background_library.get() or None
         audio=Path(p); background=self.background.get() or None; model=self.model.get(); language={'Automático':None,'Português':'pt','Inglês':'en','Alemão':'de','Espanhol':'es','Japonês':'ja'}[self.language.get()]; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
-        if mode==core.AMV_MODE:
-            self.log('AMV: biblioteca anime local ou curta autorizado online; cortes de 3 a 6 segundos aproximadamente.')
+        if mode in core.AMV_MODES:
+            self.log('AMV: estilo automático, romântico ou ação; cortes adaptados ao áudio e clipes autorizados.')
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
