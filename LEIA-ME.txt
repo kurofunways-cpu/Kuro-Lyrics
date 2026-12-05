@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.8.1
+KURO LYRICS — versão 2.8.2
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -261,3 +261,16 @@ interrompe a geração, mantém o texto e permite abrir Letra manual.
 Se a associação funcionar, salva a letra para o hash da gravação e
 limpa o campo para evitar aplicá-la à próxima música. A associação por
 texto não verifica a voz cantada; revise o resultado antes de publicar.
+
+17. REVISAR SINCRONIZAÇÃO (2.8.2)
+Revisar tempos abre a letra e os tempos usados na última geração desta
+sessão, incluindo eventual ajuste global. Durante a reprodução, o editor
+mostra o verso ativo em amarelo. Se a legenda avançar cedo, selecione o
+verso seguinte e clique +0,25 s ou +0,50 s; −0,25 s adianta a marca.
+Ouvir trecho começa três segundos antes do verso selecionado. Os demais
+tempos e o texto ficam intactos. Salvar letra registra a correção local
+para a mesma gravação; Salvar e gerar vídeo usa as opções atuais, inclusive
+a opção de upload. Se abrir o editor após reiniciar, ele tenta carregar
+letra manual salva, LRC local ou cache LRCLIB; se necessário, clique em
+Carregar letra encontrada. Nenhuma IA identifica o fim da voz. Os tempos
+precisam ser conferidos pelo ouvido; não há garantia de ajuste automático.
