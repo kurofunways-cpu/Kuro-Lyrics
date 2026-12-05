@@ -170,7 +170,7 @@ def join_fragments(cues):
         if not c.text.strip() or not math.isfinite(c.start) or not math.isfinite(c.end): continue
         if result:
             prev=result[-1]
-            short=len(c.text.split())<=2
+            short=len(c.text.split())<=2 and not c.text.lstrip()[0].isupper()
             unfinished=not prev.text.rstrip().endswith(('.', '!', '?', '。', '！', '？'))
             gap=c.start-prev.end
             if (short and unfinished and -0.5<=gap<=3 and
