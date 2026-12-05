@@ -121,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.2 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -426,7 +426,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             pause_indicator(c.end,cues[i+1].start)
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
-BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)')
+AMV_MODE='AMV (anime)'
+BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)',AMV_MODE)
 BACKGROUND_ROOT=ROOT/'fundos'
 THEMES={
     'amor':'amor amar coracao beijo beijar carinho paixao flores love heart kiss romance',
@@ -574,9 +575,9 @@ PHOTO_SEARCHES={
     'abstrato':('nebula space','aurora night sky','mountain fog landscape')
 }
 COMMONS_CACHE=ROOT/'fundos'/'.commons_cache'
-COMMONS_AGENT='KuroLyrics/2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
+COMMONS_AGENT='KuroLyrics/2.2 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
 
-def commons_photos(query,log):
+def commons_photos(query,log,anime=False):
     """Only CC0 / explicitly public-domain photographs; no account or API key."""
     params={'action':'query','format':'json','formatversion':'2','generator':'search',
             'gsrnamespace':'6','gsrlimit':'35','gsrsearch':query+' filetype:bitmap',
@@ -595,13 +596,15 @@ def commons_photos(query,log):
         license_id=val('License').casefold()
         if license_name not in ('cc0','cc0 1.0','public domain','public domain mark','public domain mark 1.0') and license_id not in ('cc-zero','pd','cc-pd-mark'): continue
         if val('Restrictions') or val('AttributionRequired').casefold()=='true': continue
-        if info.get('mime')!='image/jpeg': continue
+        if info.get('mime') not in (('image/jpeg','image/png','image/webp') if anime else ('image/jpeg',)): continue
         width,height=info.get('width',0),info.get('height',0)
         if width<1000 or height<600 or not 1.25<=width/max(1,height)<=3.3: continue
         title=str(page.get('title',''))
-        if re.search(r'\b(map|diagram|logo|flag|poster|drawing|illustration|chart|screenshot|coat of arms)\b',title,re.I): continue
+        if re.search(r'\b(map|diagram|logo|flag|poster|chart|screenshot|coat of arms|nude|nsfw|hentai|ecchi|porn|sexual)\b',title,re.I): continue
+        if not anime and re.search(r'\b(drawing|illustration)\b',title,re.I): continue
+        if anime and not re.search(r'anime|manga|fantastic background illustration|scenic valley',title,re.I): continue
         url=info.get('thumburl') or info.get('url')
-        if not isinstance(url,str) or not url.startswith('https://upload.wikimedia.org/'): continue
+        if not isinstance(url,str) or not url.startswith(('https://upload.wikimedia.org/','https://thumb.wikimedia.org/')): continue
         source=info.get('descriptionurl')
         if not isinstance(source,str) or not source.startswith('https://commons.wikimedia.org/'): continue
         results.append({'id':str(page.get('pageid',title)),'url':url,'source':source,
@@ -611,13 +614,17 @@ def commons_photos(query,log):
 def cached_commons_photo(row):
     key=hashlib.sha256(row['url'].encode()).hexdigest()[:32]
     COMMONS_CACHE.mkdir(parents=True,exist_ok=True)
-    path=COMMONS_CACHE/(key+'.jpg')
-    if path.is_file() and path.stat().st_size>1024: return path
-    req=Request(row['url'],headers={'User-Agent':COMMONS_AGENT,'Accept':'image/jpeg'})
+    for ext in ('.jpg','.png','.webp'):
+        path=COMMONS_CACHE/(key+ext)
+        if path.is_file() and path.stat().st_size>1024: return path
+    req=Request(row['url'],headers={'User-Agent':COMMONS_AGENT,'Accept':'image/jpeg,image/png,image/webp'})
     with urlopen(req,timeout=12) as response:
         raw=response.read(12_000_001)
-    if not 1024<len(raw)<=12_000_000 or raw[:2]!=b'\xff\xd8': raise ValueError('Foto inválida.')
-    temp=path.with_suffix('.tmp')
+    if not 1024<len(raw)<=12_000_000: raise ValueError('Imagem inválida.')
+    ext='.jpg' if raw[:2]==b'\xff\xd8' else '.png' if raw.startswith(b'\x89PNG\r\n\x1a\n') else '.webp' if raw[:4]==b'RIFF' and raw[8:12]==b'WEBP' else ''
+    if not ext: raise ValueError('Formato de imagem inválido.')
+    path=COMMONS_CACHE/(key+ext)
+    temp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
     try:
         temp.write_bytes(raw); os.replace(temp,path)
     finally: temp.unlink(missing_ok=True)
@@ -685,15 +692,135 @@ def cinematic_background(path,theme,seed):
     im=np.clip(im*vignette[...,None],0,255).astype('uint8')
     path.write_bytes(f'P6\n{w} {h}\n255\n'.encode('ascii')+im.tobytes())
 
-def smart_background(temp,cues,duration,size,mode,library,log,credits=None):
+AMV_OPEN_SOURCE='https://commons.wikimedia.org/wiki/File:Sol_Levante.webm'
+AMV_LICENSE='https://creativecommons.org/licenses/by/4.0/'
+AMV_CREDIT='Sol Levante — Netflix / Production I.G / Akira Saitoh; encode: Alexis Lours. CC BY 4.0. Trechos editados, sem áudio original. '+AMV_OPEN_SOURCE+' '+AMV_LICENSE
+AMV_ART_SEARCHES={
+    'amor':('anime illustration sunset','anime illustration flowers'),
+    'tristeza':('anime landscape rain','anime landscape mist'),
+    'chuva':('anime illustration rain','anime night city illustration'),
+    'noite':('anime landscape night','anime starry sky illustration'),
+    'estrada':('anime landscape road','anime scenery railway'),
+    'sonho':('anime fantasy landscape','fantastic background illustration Stable Diffusion'),
+    'infancia':('anime landscape meadow','anime illustration summer'),
+    'cidade':('anime landscape city','anime night city illustration'),
+    'natureza':('anime landscape forest','scenic valley anime'),
+    'mar':('anime landscape ocean','anime illustration sea'),
+    'festa':('anime illustration fireworks','anime city lights'),
+    'abstrato':('anime landscape illustration','fantastic background illustration Stable Diffusion')
+}
+
+def prepare_amv_library(root):
+    root=Path(root)/'anime'
+    for theme in THEMES: (root/theme).mkdir(parents=True,exist_ok=True)
+    return root
+
+def amv_scenes(audio,temp,cues,duration,log):
+    """Approximate beat accents by short-time energy changes; not BPM-perfect."""
+    import numpy as np
+    total=max(1,math.ceil(duration*24))
+    peaks=np.array([],dtype=float); energy=np.array([],dtype=float); median=0.0
+    try:
+        pcm=temp/'amv_rhythm.f32'
+        run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-ac','1','-ar','8000','-f','f32le',pcm])
+        samples=np.fromfile(pcm,dtype='<f4')
+        n=len(samples)//400
+        if n>5:
+            energy=np.sqrt(np.mean(samples[:n*400].reshape(n,400)**2,axis=1))
+            median=float(np.median(energy))
+            change=np.maximum(0,np.diff(np.log(energy+1e-4)))
+            threshold=max(.10,float(np.quantile(change,.83)))
+            peaks=(np.flatnonzero((change[1:-1]>=change[:-2]) & (change[1:-1]>=change[2:]) & (change[1:-1]>=threshold))+2)*.05
+        log('AMV: cortes ajustados aos acentos de energia do áudio.')
+    except Exception as exc:
+        log('AMV: ritmo não identificado; cortes em intervalos regulares. '+str(exc)[:80])
+    scenes=[]; start=0
+    while start<total:
+        i=int(start/24/.05)
+        current=float(np.mean(energy[i:i+100])) if len(energy[i:i+100]) else 0
+        target=3.4 if median>1e-5 and current>median*1.25 else 5.0
+        proposed=min(total,start+round(target*24))
+        if proposed<total and peaks.size:
+            close=peaks[abs(peaks-proposed/24)<=.6]
+            if close.size: proposed=int(round(float(close[np.argmin(abs(close-proposed/24))])*24))
+        end=min(total,max(start+1,proposed))
+        if total-end<48: end=total
+        a,b=start/24,end/24
+        text=' '.join(c.text for c in cues if c.start<b and c.end>a)
+        theme=theme_for(text)
+        if theme=='abstrato' and scenes and text.strip(): theme=scenes[-1][2]
+        scenes.append((start,end,theme)); start=end
+    return scenes
+
+def open_anime_video(log):
+    """Download only the small Commons transcode of the licensed short."""
+    cache=BACKGROUND_ROOT/'.amv_cache'
+    cache.mkdir(parents=True,exist_ok=True)
+    dest=cache/'sol_levante_720p.webm'
+    if dest.is_file():
+        try:
+            if (audio_details(dest)[1] or 0)>220: return dest
+        except Exception: pass
+        dest.unlink(missing_ok=True)
+    params={'action':'query','format':'json','formatversion':'2','prop':'videoinfo',
+            'titles':'File:Sol Levante.webm','viprop':'derivatives'}
+    req=Request('https://commons.wikimedia.org/w/api.php?'+urlencode(params),headers={'User-Agent':COMMONS_AGENT})
+    with urlopen(req,timeout=12) as response:
+        payload=json.loads(response.read(2_000_000))
+    derivatives=[]
+    for page in payload.get('query',{}).get('pages',[]):
+        for info in page.get('videoinfo',[]):
+            derivatives.extend(info.get('derivatives',[]))
+    candidates=[]
+    for row in derivatives:
+        url=row.get('src','')
+        if url.startswith('//'): url='https:'+url
+        if not url.startswith(('https://upload.wikimedia.org/','https://thumb.wikimedia.org/')): continue
+        if not re.search(r'\.(720|480)p\.vp9\.webm$',url): continue
+        candidates.append(url)
+    candidates.sort(key=lambda u:'.720p.' not in u)
+    if not candidates: raise RuntimeError('Nenhuma versão leve do curta está disponível.')
+    log('AMV: baixando uma vez o curta autorizado Sol Levante (até 85 MB; cache local).')
+    last_error=None
+    for url in candidates:
+        partial=cache/('sol_'+uuid.uuid4().hex+'.partial.webm')
+        try:
+            with urlopen(Request(url,headers={'User-Agent':COMMONS_AGENT}),timeout=25) as response, partial.open('wb') as out:
+                received=0; deadline=time.monotonic()+240
+                while True:
+                    data=response.read(1024*1024)
+                    if not data: break
+                    received+=len(data)
+                    if received>85_000_000 or time.monotonic()>deadline: raise RuntimeError('Limite de download atingido.')
+                    out.write(data)
+            if (audio_details(partial)[1] or 0)<220: raise RuntimeError('Curta incompleto.')
+            os.replace(partial,dest)
+            return dest
+        except Exception as exc: last_error=exc
+        finally: partial.unlink(missing_ok=True)
+    raise RuntimeError('Não foi possível baixar o curta: '+str(last_error))
+
+def amv_credit_overlay(path,duration):
+    # Credit remains inside the video even when uploaded independently.
+    end=min(float(duration or 8),8)
+    line=(r'{\an2\pos(960,1060)\fs25\bord2\shad1\1c&HFFFFFF&}'
+          r'Sol Levante — Netflix / Production I.G / Akira Saitoh (encode: Alexis Lours)\N'
+          r'CC BY 4.0 — creativecommons.org/licenses/by/4.0 — opencontent.netflix.com — trechos editados, sem áudio original')
+    with path.open('a',encoding='utf-8') as f:
+        f.write(f'Dialogue: 2,0:00:00.00,{ass_time(end)},Lyrics,,0,0,0,,{line}\n')
+
+def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None):
     """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
         raise ValueError('Não foi possível determinar a duração do áudio.')
     w,h=size
     root=Path(library) if library else BACKGROUND_ROOT
     if root==BACKGROUND_ROOT: prepare_background_library()
-    scenes=background_scenes(cues,duration)
+    amv=mode==AMV_MODE
+    if amv: root=prepare_amv_library(root)
+    scenes=amv_scenes(audio,temp,cues,duration,log) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
+    anime_video=None; anime_tried=False; anime_segments=set(); open_used=False
     for index,(start,end,theme) in enumerate(scenes):
         frames=end-start; seconds=frames/24
         photos=[]; videos=[]
@@ -702,23 +829,36 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None):
             files=sorted(p for p in folder.iterdir() if p.is_file())
             photos.extend(p for p in files if p.suffix.lower() in PHOTO_EXT)
             videos.extend(p for p in files if p.suffix.lower() in VIDEO_EXT)
-            if (mode=='Inteligente (fotos)' and photos) or (mode=='Inteligente (animação)' and videos) or (mode=='Inteligente (misto)' and (photos or videos)):
+            if (amv and (photos or videos)) or (mode=='Inteligente (fotos)' and photos) or (mode=='Inteligente (animação)' and videos) or (mode=='Inteligente (misto)' and (photos or videos)):
                 break
         pool=(photos if mode=='Inteligente (fotos)' else videos if mode=='Inteligente (animação)' else
               ((videos+photos) if index%3==2 else (photos+videos)))
         # In mixed mode prefer photos in two scenes out of three, then clips.
         if mode=='Inteligente (misto)':
             pool=(videos or photos) if index%3==2 else (photos or videos)
+        if amv: pool=videos+photos
         clip=temp/f'scene_{index:05d}.mp4'
         fresh=[p for p in pool if str(p.resolve()) not in used]
         asset=fresh[index%len(fresh)] if fresh else None
-        online_row=None
+        online_row=None; offset=0; licensed_clip=False
+        if asset is None and amv and index%3!=1:
+            if not anime_tried:
+                anime_tried=True
+                try: anime_video=open_anime_video(log)
+                except Exception as exc: log('Curta anime indisponível: '+str(exc)[:130])
+            if anime_video:
+                # Spread excerpts through the film; avoid intro/outro and repeated offsets.
+                slots=list(range(12,219,7)); choice=(index*11)%len(slots)
+                for n in range(len(slots)):
+                    candidate=slots[(choice+n)%len(slots)]
+                    if candidate not in anime_segments:
+                        offset=candidate; anime_segments.add(candidate); asset=anime_video; licensed_clip=True; break
         if asset is None and network_failures<2:
-            queries=PHOTO_SEARCHES.get(theme,PHOTO_SEARCHES['abstrato'])
+            queries=(AMV_ART_SEARCHES.get(theme,AMV_ART_SEARCHES['abstrato']) if amv else PHOTO_SEARCHES.get(theme,PHOTO_SEARCHES['abstrato']))
             for query in (*queries[index%len(queries):],*queries[:index%len(queries)]):
                 if query not in searches:
                     try:
-                        searches[query]=commons_photos(query,log)
+                        searches[query]=commons_photos(query,log,anime=amv)
                     except Exception as exc:
                         searches[query]=[]; network_failures+=1
                         log('Fotos online indisponíveis: '+str(exc)[:100])
@@ -732,6 +872,17 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None):
                         used_online.add(row['id']); network_failures+=1
                         if network_failures>=2: break
                 if asset or network_failures>=2: break
+        if asset is None and amv:
+            if not anime_tried:
+                anime_tried=True
+                try: anime_video=open_anime_video(log)
+                except Exception as exc: log('Curta anime indisponível: '+str(exc)[:130])
+            if anime_video:
+                slots=list(range(12,219,7)); choice=(index*11)%len(slots)
+                for n in range(len(slots)):
+                    candidate=slots[(choice+n)%len(slots)]
+                    if candidate not in anime_segments:
+                        offset=candidate; anime_segments.add(candidate); asset=anime_video; licensed_clip=True; break
         def encode(asset):
             photo=asset.suffix.lower() not in VIDEO_EXT
             if photo:
@@ -741,21 +892,24 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None):
                 vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
                     f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
             else:
-                inp=['-stream_loop','-1','-i',asset]
+                inp=['-stream_loop','-1']+(['-ss',str(offset)] if licensed_clip else [])+['-i',asset]
                 vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
-            fade=min(.10,seconds/4)
-            vf+=f',setsar=1,eq=brightness=-0.16:saturation=0.82,fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f},format=yuv420p'
+            fade=min(.10,seconds/4) if not amv else (.12 if seconds>=4.5 else 0)
+            vf+=f',setsar=1,eq=brightness=-0.13:saturation={0.95 if amv else 0.82}'
+            if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
+            vf+=',format=yuv420p'
             run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
-        source='foto Wikimedia Commons' if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
+        source='Sol Levante (CC BY 4.0)' if licensed_clip else ('arte anime Wikimedia Commons' if amv else 'foto Wikimedia Commons') if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
         log(f'Fundo {index+1}/{len(scenes)} — {theme} ({source})')
         if asset:
             try:
                 encode(asset)
                 used.add(str(asset.resolve()))
+                if licensed_clip: open_used=True
                 if online_row and credits is not None: credits.append(online_row)
             except Exception:
                 log('Mídia inválida; usando fundo abstrato.')
-                asset=None
+                asset=None; licensed_clip=False; offset=0
         if asset is None:
             art=temp/f'art_{index:05d}.ppm'
             cinematic_background(art,theme,index+1)
@@ -765,6 +919,8 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None):
     listing.write_text(''.join(f"file '{p.name}'\n" for p in clips),encoding='ascii')
     output=temp/'smart_background.mp4'
     run_ffmpeg(['-f','concat','-safe','1','-i',listing.name,'-c','copy',output],cwd=temp)
+    if open_used and credits is not None:
+        credits.append({'title':AMV_CREDIT,'license':'CC BY 4.0','source':AMV_OPEN_SOURCE,'amv_open':True})
     return output
 
 def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None):
@@ -778,9 +934,11 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         smart=None; credits=[]
         if background_mode in BACKGROUND_MODES[1:]:
             try:
-                smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits)
+                smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits,audio=audio)
+                if any(row.get('amv_open') for row in credits): amv_credit_overlay(temp/'lyrics.ass',duration)
             except Exception as exc:
-                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear()
+                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear(); smart=None
+                write_ass(temp/'lyrics.ass',cues,duration)
         if smart:
             visual=['-i',smart]
         elif background:
@@ -842,7 +1000,12 @@ def upload_video(video, title, privacy, log):
     from googleapiclient.errors import HttpError
     if privacy not in ('private','unlisted','public'): raise ValueError('Visibilidade inválida.')
     service=build('youtube','v3',credentials=credentials(log),cache_discovery=False)
-    body={'snippet':{'title':title,'description':'Lyric video gerado para prática de canto.','categoryId':'10'},'status':{'privacyStatus':privacy}}
+    description='Lyric video gerado para prática de canto.'
+    try:
+        if AMV_CREDIT in Path(video).with_suffix('.fontes.txt').read_text(encoding='utf-8'):
+            description+='\n\n'+AMV_CREDIT
+    except (OSError,ValueError): pass
+    body={'snippet':{'title':title,'description':description,'categoryId':'10'},'status':{'privacyStatus':privacy}}
     request=service.videos().insert(part='snippet,status',body=body,media_body=MediaFileUpload(str(video),mimetype='video/mp4',chunksize=8*1024*1024,resumable=True),notifySubscribers=False)
     response=None; retries=0
     log('Enviando vídeo ao YouTube...')
