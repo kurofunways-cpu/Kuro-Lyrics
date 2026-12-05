@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.1**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.2**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -126,3 +126,6 @@ Usuário pediu opção de colar a letra manualmente. Botão Letra manual selecio
 
 ## Campo de letra na tela principal (2.8.1)
 Usuário prefere colar a letra diretamente no HUD, sem abrir editor. Campo ao lado do log, opcional, aceita texto simples ou LRC. Texto simples usa comparação determinística difflib e programação dinâmica limitada para reaproveitar tempos existentes: similaridade global >=85%, grupos locais >=67%, permite agrupamento de até quatro versos adjacentes sem atravessar pausas explícitas maiores que 0,5 s. Preserva palavras fornecidas e não inventa tempos nem usa IA. Em incompatibilidade, mantém texto e interrompe geração; editor manual recebe texto colado. Em sucesso salva LRC manual por hash e limpa campo. Não comprova correspondência acústica, nem garante alinhamento perfeito. Commit funcional e932e4da1d0823907c2d6ac91debd321e690285f. Sem testes no Windows ou com o LRC real do usuário.
+
+## Revisão de sincronização (2.8.2)
+Usuário relatou que destaque passa ao verso seguinte antes de terminar o canto. Em vídeo anexado de 21,43 s, quadros mostram troca do verso longo sobre o tempo da maldade para Agora era fatal; não foi possível confirmar o instante acústico de término do canto. Adicionado botão Revisar tempos: usa tempos da última geração da sessão, inclusive deslocamento global; editor colore verso ativo durante reprodução, permite ouvir desde 3 s antes da linha e alterar um timestamp por vez em passos -0,25/+0,25/+0,50 s, sem ultrapassar vizinhos. Salva por hash e permite gerar novamente. Editor também tenta carregar cache LRCLIB existente. Sem IA, não detecta automaticamente o fim do canto. Alteração não corrige LRC automaticamente; exige conferência auditiva. Commit funcional 99f6fc0566bec037c31f9d1075d948c577b6c76e. Teste Windows e prévia de áudio pendentes.
