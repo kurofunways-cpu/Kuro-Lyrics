@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.0
+KURO LYRICS — versão 2.6
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -12,8 +12,8 @@ Mac/Linux: instale Python 3.11 ou 3.12, com Tk e venv.
   No terminal, dentro da pasta extraída, execute: bash ABRIR_MAC_LINUX.sh
   No Linux, talvez seja preciso instalar python3-tk e python3-venv (ou
   os equivalentes da sua distribuição e versão Python).
-A primeira abertura instala as dependências. A primeira transcrição
-baixa o modelo de IA (small por padrão; pode ocupar centenas de MB).
+A primeira abertura instala as dependências. Não há transcrição por IA
+nem download de modelos para letras.
 Não é necessário instalar FFmpeg à parte na maioria dos computadores.
 
 2. CONECTAR O YOUTUBE (uma configuração inicial, feita por você)
@@ -43,27 +43,26 @@ Guia oficial: https://developers.google.com/youtube/data/guides/authentication
 - Deixe marcada a opção Enviar automaticamente ao YouTube (privado por
   padrão), ou desmarque para gerar somente o MP4 local.
 - Clique Escolher música e gerar e selecione o MP3, WAV, M4A, etc.
-- O programa procura letras sincronizadas na LRCLIB pelo título/artista e duração. Se não encontrar uma versão compatível, usa IA para transcrever e sincronizar as letras,
-  cria o vídeo e envia automaticamente, se a opção estiver ligada.
+- O programa procura letras LRC locais, letras sincronizadas embutidas
+  e LRCLIB por título, artista, álbum e duração. Se não encontrar uma
+  versão compatível, interrompe a geração sem inventar palavras ou tempos.
 - O título é extraído do nome do arquivo. O resultado fica em videos/.
 - Se o upload falhar, o MP4 continua salvo. Confira o YouTube Studio
   (https://studio.youtube.com/) antes de reenviar, para evitar duplicatas.
 - Se houver um arquivo .lrc sincronizado com o mesmo nome do áudio na
   mesma pasta (ex.: musica.mp3 e musica.lrc), ele é usado automaticamente
-  em vez da IA. Isso é opcional e melhora a fidelidade quando correto.
-- Você pode trocar o fundo e o modelo. medium tende a ser mais pesado;
-  base é mais leve. A IA funciona no processador, sem GPU obrigatória.
+  automaticamente. Você também pode selecionar outro LRC pela interface.
+- Título e Artista são campos opcionais de busca para a próxima música.
 
 LIMITAÇÕES
-Whisper é voltado a voz falada, não garante letras exatas em músicas.
-Pode errar versos, confundir instrumentos ou perder palavras. Os vídeos
+O programa não transcreve, corrige nem completa letras com IA. Os vídeos
 mostram linhas completas, com o verso atual destacado e os próximos abaixo. Não há destaque por sílaba. A LRCLIB pode conter erros ou não ter a versão correspondente. A busca envia apenas título/artista (ou nome do arquivo), não o áudio. Use apenas letras que tem autorização para utilizar. Não busca nem baixa músicas
 por título ou link do YouTube. Você seleciona um arquivo local autorizado.
 Vídeos privados ainda podem receber reivindicação, bloqueio ou remoção.
 A API não garante que um vídeo esteja liberado; consulte o YouTube Studio.
 Este pacote é código-fonte Python, não um instalador EXE. Teste de geração
-local foi feito com áudio sintético; a transcrição IA, a interface gráfica
-em seu computador e o upload real não foram testados neste ambiente.
+local foi feito em versões anteriores com áudio sintético; a interface
+atual em seu computador e o upload real não foram testados neste ambiente.
 
 4. ATUALIZACAO AUTOMATICA (Windows)
 ABRIR_WINDOWS.bat executa atualizador.py antes de abrir o programa.
@@ -196,3 +195,16 @@ Antes de excluir um duplicado remoto, procura playlists do mesmo canal
 que contenham a versão antiga e adiciona o substituto. Se houver erro,
 preserva a versão antiga. Playlists de terceiros não são alteradas.
 Não há garantia de manter a posição exata do vídeo nas playlists.
+
+12. LETRAS SEM IA (2.6)
+Whisper removido do código de letras e das novas dependências. Mantém
+as palavras, pontuação e ordem dos versos da fonte; o layout pode quebrar
+linhas para caber na tela. Prioridade: LRC selecionado, LRC de mesmo nome,
+letra sincronizada embutida, cache por hash do áudio, busca LRCLIB.
+Consulta /api/get e /api/search com título/artista, variações de nome,
+álbum e duração. Só aceita LRC online com diferença de duração de até
+2 segundos e identidade compatível. Isso reduz, mas não elimina, versões
+erradas. Letras sem tempos não geram karaokê automaticamente. Se não
+houver letra compatível, tente os campos Título/Artista ou escolha LRC.
+Não há transcrição de fallback, correção, complemento ou tradução por IA.
+Documentação: https://lrclib.net/docs
