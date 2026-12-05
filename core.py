@@ -85,44 +85,149 @@ def audio_details(audio):
     return tags, duration
 
 def online_cues(audio, log):
-    # Only track metadata and duration leave the computer, never audio or credentials.
+    """Return timed lyrics and verified text candidates for local alignment."""
     tags, duration = audio_details(audio)
-    if not duration or not 1 <= duration <= 3600: return []
-    title, artist = tags.get('title',''), tags.get('artist','')
-    name = clean_name(audio.stem)
-    query = clean_name(' '.join([title, artist])) if title else name
-    if not query: return []
-    log('Procurando letra sincronizada na LRCLIB: '+query)
-    params = {'track_name':title,'artist_name':artist} if title and artist else {'q':re.sub(r'\s*[-–—]\s*',' ',query)}
-    req = Request('https://lrclib.net/api/search?'+urlencode(params), headers={'User-Agent':'KuroLyrics/1.5 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
-    with urlopen(req, timeout=12) as res:
-        records = json.loads(res.read(2_000_000))
-    matches=[]
-    for row in records if isinstance(records,list) else []:
-        if not isinstance(row,dict) or not row.get('syncedLyrics') or row.get('instrumental'): continue
-        try: diff=abs(float(row.get('duration'))-duration)
-        except (ValueError,TypeError): continue
-        if diff>3: continue
-        rt, ra = norm(row.get('trackName')), norm(row.get('artistName'))
-        if not rt or not ra: continue
-        q=norm(query)
-        if title and artist:
-            if norm(title)!=rt or norm(artist)!=ra: continue
-            score=3
-        elif q in (rt+' '+ra, ra+' '+rt): score=3
-        elif q==rt: score=1
-        else: continue
-        cues=parse_lrc(row['syncedLyrics'])
-        if not cues or cues[-1].start>duration+1: continue
-        matches.append((score,diff,rt,ra,cues,row))
-    if not matches: return []
-    matches.sort(key=lambda x:(-x[0],x[1]))
-    best=matches[0]
-    if best[0]==1 and any(x[3]!=best[3] for x in matches):
-        log('Mais de um artista encontrado; usando IA para evitar letra errada.')
-        return []
-    log('Letra sincronizada encontrada: '+str(best[5].get('trackName'))+' — '+str(best[5].get('artistName')))
-    return best[4]
+    title,artist=tags.get('title',''),tags.get('artist','')
+    name=clean_name(audio.stem)
+    # Both filename orders are common, including "Title -Artist".
+    parts=[p.strip() for p in re.split(r'\s+[-–—]\s*|\s*[-–—]\s+',name,maxsplit=1) if p.strip()]
+    pairs=[]
+    if title and artist: pairs.append((title,artist))
+    if len(parts)==2: pairs.extend([(parts[0],parts[1]),(parts[1],parts[0])])
+    full=norm(' '.join([title,artist])) if title else norm(name)
+    queries=[]
+    for t,a in pairs:
+        queries.append({'track_name':t,'artist_name':a})
+    if full: queries.append({'q':full})
+    for t in [title,*parts]:
+        if t and len(norm(t))>=3: queries.append({'track_name':t})
+    if not queries: return [],[]
+    def artist_match(a,b):
+        if a==b: return True
+        # Allow collaborators listed in metadata, but never arbitrary substring matches.
+        return len(a.split())>=2 and (' '+a+' ') in (' '+b+' ')
+    def identity(row):
+        t,a=norm(row.get('trackName')),norm(row.get('artistName'))
+        if not t or not a: return 0
+        if any(norm(pt)==t and artist_match(norm(pa),a) for pt,pa in pairs): return 3
+        if full in (t+' '+a,a+' '+t): return 3
+        if title and not artist and norm(title)==t: return 1
+        if not pairs and full==t: return 1
+        return 0
+    log('Procurando letras na LRCLIB: '+(title or name))
+    records={}; seen=set(); failures=0
+    for params in queries[:7]:
+        query=urlencode(params)
+        if query in seen: continue
+        seen.add(query)
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/1.6 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        try:
+            with urlopen(req,timeout=8) as response:
+                data=json.loads(response.read(4_000_000))
+            for row in data if isinstance(data,list) else []:
+                if isinstance(row,dict) and not row.get('instrumental') and identity(row):
+                    records[str(row.get('id',row.get('trackName','')+row.get('artistName','')))]=row
+        except Exception as exc:
+            failures+=1
+            log('Consulta de letras indisponível: '+str(exc)[:100])
+        # Exact identity plus matching recording duration needs no further requests.
+        for row in records.values():
+            try: diff=abs(float(row.get('duration'))-float(duration))
+            except (TypeError,ValueError): continue
+            if identity(row)==3 and diff<=3 and row.get('syncedLyrics'):
+                cues=parse_lrc(row['syncedLyrics'])
+                if cues and cues[-1].start<=duration+1:
+                    log('Letra sincronizada encontrada: '+str(row.get('trackName'))+' — '+str(row.get('artistName')))
+                    return cues,[]
+    ranked=[]
+    for row in records.values():
+        score=identity(row)
+        try: diff=abs(float(row.get('duration'))-float(duration))
+        except (TypeError,ValueError): diff=9999
+        ranked.append((score,diff,row))
+    ranked.sort(key=lambda v:(-v[0],v[1]))
+    if not ranked:
+        log('Nenhuma letra compatível encontrada'+(' (houve falhas de conexão).' if failures else '.'))
+        return [],[]
+    # A title alone cannot distinguish different songs sharing the same name.
+    if ranked[0][0]==1 and len({norm(row.get('artistName')) for _,_,row in ranked})>1:
+        log('Título encontrado para vários artistas; usando o áudio para verificar a letra.')
+    else:
+        for score,diff,row in ranked:
+            if diff<=3 and row.get('syncedLyrics'):
+                cues=parse_lrc(row['syncedLyrics'])
+                if cues and duration and cues[-1].start<=duration+1:
+                    log('Letra sincronizada encontrada: '+str(row.get('trackName'))+' — '+str(row.get('artistName')))
+                    return cues,[]
+    candidates=[]; texts=set()
+    for score,diff,row in ranked:
+        plain=row.get('plainLyrics')
+        if not plain and row.get('syncedLyrics'):
+            plain='\n'.join(c.text for c in parse_lrc(row['syncedLyrics']))
+        if not isinstance(plain,str) or not plain.strip(): continue
+        key=norm(plain)
+        if not key or key in texts: continue
+        texts.add(key)
+        candidates.append((plain,str(row.get('trackName',''))+' — '+str(row.get('artistName',''))))
+        if len(candidates)>=8: break
+    if candidates: log(f'Encontradas {len(candidates)} letras online sem tempos compatíveis. IA será usada para localizar os versos no áudio.')
+    return [],candidates
+
+def align_online_text(candidates, recognized, log):
+    """Align the provider's original spelling to recognized word timestamps."""
+    from difflib import SequenceMatcher
+    spoken=[]; timings=[]
+    for c in recognized:
+        words=c.text.split()
+        if len(words)!=len(c.word_times): continue
+        for word,(a,b) in zip(words,c.word_times):
+            tokens=norm(word).split()
+            for token in tokens:
+                spoken.append(token); timings.append((a,b))
+    if len(spoken)<8: return []
+    best=None
+    for plain,label in candidates:
+        rows=[line.strip() for line in plain.splitlines()
+              if line.strip() and not re.fullmatch(r'\[[^\]]+\]',line.strip())]
+        tokens=[]; ranges=[]
+        for line in rows:
+            w=norm(line).split()
+            if not w: continue
+            a=len(tokens); tokens.extend(w); ranges.append((a,len(tokens),line))
+        if len(tokens)<8 or len(tokens)>10000: continue
+        matcher=SequenceMatcher(None,tokens,spoken,autojunk=False)
+        mapping={}
+        for block in matcher.get_matching_blocks():
+            for n in range(block.size): mapping[block.a+n]=block.b+n
+        cover=len(mapping)/len(tokens)
+        heard=len(mapping)/len(spoken)
+        if cover<.65 or heard<.60: continue
+        aligned=[]; invalid=False
+        for a,b,line in ranges:
+            hits=[(i,mapping[i]) for i in range(a,b) if i in mapping]
+            if not hits or len(hits)/max(1,b-a)<.35:
+                invalid=True; break
+            first,last=hits[0][1],hits[-1][1]
+            # Limit extension around matched words; never stretch across long breaks.
+            lead=min(hits[0][0]-a,2); tail=min(b-1-hits[-1][0],2)
+            lo=max(0,first-lead); hi=min(len(timings)-1,last+tail)
+            if timings[first][0]-timings[lo][0]>1.4: lo=first
+            if timings[hi][1]-timings[last][1]>1.4: hi=last
+            begin,finish=timings[lo][0],timings[hi][1]
+            if aligned:
+                begin=max(begin,aligned[-1].end)
+            if finish<=begin or (aligned and begin-aligned[-1].start<.15):
+                invalid=True; break
+            # Keep full original line; do not claim word timings for guessed words.
+            aligned.append(Cue(begin,finish,line))
+        if invalid or not aligned: continue
+        score=2*cover*heard/(cover+heard)
+        if best is None or score>best[0]: best=(score,aligned,label)
+    if best:
+        log('Letra online aplicada e sincronizada com o áudio: '+best[2])
+        return best[1]
+    if candidates: log('Não foi possível alinhar a letra online com segurança. Mantendo transcrição da IA.')
+    return []
 
 def get_cues(audio, model_size, language, log):
     lrc = audio.with_suffix('.lrc')
@@ -131,10 +236,11 @@ def get_cues(audio, model_size, language, log):
         cues = read_lrc(lrc)
         if not cues: raise RuntimeError('O arquivo LRC não contém letras com tempos válidos.')
         return cues
+    candidates=[]
     try:
-        cues=online_cues(audio,log)
+        cues,candidates=online_cues(audio,log)
         if cues: return cues
-        log('Sem letra online com correspondência segura. Usando IA.')
+        if not candidates: log('Sem letra online com correspondência segura. Usando IA.')
     except Exception as exc:
         log('Busca online indisponível. Usando IA: '+str(exc)[:180])
     from faster_whisper import WhisperModel
@@ -171,6 +277,9 @@ def get_cues(audio, model_size, language, log):
         flush()
         log(f'Letra reconhecida até {int(seg.end)//60:02d}:{int(seg.end)%60:02d}')
     if not cues: raise RuntimeError('Não foi possível reconhecer a letra. Você pode usar um arquivo .lrc sincronizado ao lado do áudio.')
+    if candidates:
+        aligned=align_online_text(candidates,cues,log)
+        if aligned: return aligned
     return cues
 
 def join_fragments(cues):
