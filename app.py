@@ -227,17 +227,22 @@ class App(tk.Tk):
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
         except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
-    def review_auto_alignment(self,audio,source):
+    def review_auto_alignment(self,audio,source,search_title,search_artist,lyric_file,delay):
         if self.busy: return
         editor=ManualLyrics(self,audio,initial_text=source,auto_align=True)
+        editor.dirty=True
         self.wait_window(editor)
         if editor.saved:
             self.clear_lyric()
             self.pasted_lyrics.delete('1.0','end')
-            self.lyric_delay.set('0.0')
+            self.lyric_delay.set(str(delay))
             self.last_timing=(audio,editor.saved_text)
             if editor.generate: self.start(selected_audio=str(audio),skip_alignment=True)
         else:
+            self.lyric_title.set(search_title); self.lyric_artist.set(search_artist)
+            self.lyric_file.set(lyric_file or '')
+            if lyric_file: self.lyric_label.set('LRC: '+Path(lyric_file).name[:80])
+            self.lyric_delay.set(str(delay))
             self.status.set('Sincronização não salva. Nenhum vídeo gerado.')
 
     def resume_manual_timing(self,audio,pasted,search_title,search_artist,lyric_file,delay):
@@ -368,7 +373,7 @@ class App(tk.Tk):
                 # A pasted untimed text is the authoritative source. No need
                 # to search another recording to synchronize its words.
                 if auto_align and pasted and not re.search(r'(?m)^\s*\[\d+:\d{1,2}',pasted):
-                    self.events.put(('alignment_review',(audio,pasted)))
+                    self.events.put(('alignment_review',(audio,pasted,search_title,search_artist,lyric_file,delay)))
                     return False
                 if pasted:
                     cues=core.resolve_pasted_lyrics(audio,pasted,self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
@@ -376,11 +381,11 @@ class App(tk.Tk):
                 else:
                     cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist,allow_plain=auto_align)
                     if auto_align and not lyric_file and not core.manual_lyric_path(audio).is_file() and not audio.with_suffix('.lrc').is_file():
-                        self.events.put(('alignment_review',(audio,core.cues_to_manual_lrc(cues))))
+                        self.events.put(('alignment_review',(audio,core.cues_to_manual_lrc(cues),search_title,search_artist,lyric_file,delay)))
                         return False
             except core.LyricsNeedTiming as exc:
                 if auto_align and (pasted or exc.text):
-                    self.events.put(('alignment_review',(audio,pasted or exc.text)))
+                    self.events.put(('alignment_review',(audio,pasted or exc.text,search_title,search_artist,lyric_file,delay)))
                     return False
                 self.events.put(('need_timing',(audio,pasted,str(exc),search_title,search_artist,lyric_file,delay)))
                 return False
@@ -444,9 +449,8 @@ class App(tk.Tk):
                     self.log(f'{len(value)} playlists carregadas. Selecione uma ou digite um novo nome.')
                 elif kind=='alignment_review':
                     self.set_busy(False)
-                    audio,source=value
                     self.status.set('Sincronização por IA: revise os tempos antes de gerar.')
-                    self.after_idle(lambda a=audio,t=source:self.review_auto_alignment(a,t))
+                    self.after_idle(lambda args=value:self.review_auto_alignment(*args))
                     break
                 elif kind=='need_timing':
                     self.set_busy(False)
