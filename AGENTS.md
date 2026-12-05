@@ -1,0 +1,82 @@
+# Kuro Lyrics — contexto para continuar o desenvolvimento
+
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.0**.
+Último commit funcional revisado para este resumo: `933700d10dfa3c8214e03866f2c599052ad56c18`.
+O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
+
+## Objetivo e experiência desejada
+
+Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo ideal é escolher um MP3/MP4 local autorizado e deixar o programa gerar e, se habilitado, enviar ao YouTube como privado. Respostas ao usuário em português brasileiro, curtas e práticas. Prefira implementar e publicar as alterações solicitadas, em vez de entregar somente instruções de programação. Não altere outras contas/repositórios. Não prometa testes ou resultados que não foram efetivamente realizados.
+
+## Repositório e atualização
+
+- GitHub: https://github.com/kurofunways-cpu/Kuro-Lyrics, branch main.
+- `ABRIR_WINDOWS.bat`: cria/usa .venv, chama o atualizador, instala dependências e abre app.py.
+- `atualizador.py`: consulta o commit de main, baixa app.py, core.py, requirements.txt e LEIA-ME.txt no mesmo commit, verifica os hashes Git e compila os arquivos Python antes da substituição. Usa .versao-github como marcador. Se a atualização falhar, tenta usar arquivos locais.
+- O atualizador instalado não baixa arquivos novos nem atualiza a si próprio. Mantenha mudanças executáveis nos arquivos da lista ou prepare uma migração explícita do inicializador, se necessário.
+- Para novas versões, leia os arquivos existentes e o HEAD, preserve funções/configurações, teste e publique os arquivos relacionados no mesmo commit sempre que possível. Atualize o título da janela e o LEIA-ME. Verifique a publicação. O usuário fecha e reabre pelo .bat para receber a atualização.
+- Não envie segredos, tokens, arquivos de áudio, vídeos, modelos, preferências pessoais ou fundos privados ao repositório público. Não modifique arquivos do usuário via GitHub.
+
+## Arquitetura
+
+- app.py: interface Tkinter, seleção de arquivo, configurações, autorização, fila de mensagens, tarefa em thread, geração e upload.
+- core.py: busca LRCLIB, processamento de LRC, transcrição faster-whisper, alinhamento, legendas ASS, FFmpeg via imageio-ffmpeg, criação de fundos, registro de duplicados e integração YouTube Data API v3.
+- requirements.txt: faster-whisper, imageio-ffmpeg, google-api-python-client, google-auth-oauthlib.
+- vídeos Full HD 1920x1080, 24 fps, H.264/AAC; cópia local em videos/.
+- modelos base/small/medium; medium é a recomendação quando a precisão importa, mas o modelo roda em CPU e pode demorar.
+- Entrada MP3/MP4 e formatos similares; links do YouTube ainda não são entrada de áudio. Se oferecer identificação por link no futuro, use métodos autorizados e mantenha a seleção de arquivo local.
+
+## Letras e sincronização
+
+- Se existir um .lrc ao lado do áudio com mesmo nome, usa esse arquivo diretamente.
+- A LRCLIB é consultada por artista/título e variações do nome. Limpeza do nome remove sufixos Lyrics e códigos gerados. O serviço pode não conter a música ou conter outra gravação.
+- A partir da 1.8 os tempos da LRCLIB não são usados diretamente: Whisper analisa o áudio real, depois align_online_text tenta preservar a escrita online com os tempos reconhecidos.
+- Desde 1.9, o alinhamento parcial compara tokens normalizados por SequenceMatcher, aproveita os versos com limites correspondentes e mantém a transcrição nos demais trechos. O log mostra cobertura e versos aproveitados.
+- Isso não é alinhamento fonético garantido; canto, instrumentos, repetições, palavras omitidas e gravações diferentes ainda podem causar erros.
+- Preferências visuais: várias frases inteiras visíveis, ordem de leitura de cima para baixo, rolagem vertical, verso atual amarelo, próximos versos antecipados; finais de frase isolados devem ser unidos quando houver evidência de continuação. Não alterar a escrita arbitrariamente.
+- Contagem regressiva 5→4→3→2→1 nos últimos cinco segundos de pausas detectadas, menor para pausas de 2–4 segundos, sem contagem abaixo de 2 segundos ou depois do último verso. A contagem termina na entrada vocal estimada. Não inventar tempos de pausa quando não houver evidência.
+- Caso de regressão: João e Maria (Chico Buarque). Uma correspondência de LRCLIB de outro intérprete/versão teve tempos incompatíveis; depois a busca encontrou quatro letras, mas o alinhamento integral rejeitou todas. O usuário relatou também palavra final “feliz” isolada e contagem dessincronizada. Reproduzir com o arquivo autorizado do usuário quando disponível; não presumir que a 1.9/2.0 resolveu o caso real.
+
+## Fundos inteligentes (2.0)
+
+- Estático, Inteligente (fotos), Inteligente (animação), Inteligente (misto).
+- Misto é padrão para novas configurações; uma imagem estática personalizada anterior é preservada.
+- Temas por palavras-chave da letra em blocos aproximados de 12 segundos: amor, tristeza, chuva, noite, estrada, sonho, infância, cidade, natureza, mar, festa, abstrato.
+- Biblioteca opcional fundos/<tema>/ com imagens e clipes locais autorizados. Sem arquivos, usa ilustrações procedurais locais; não são fotos reais nem vídeo gerado por IA. Zoom suave, escurecimento, transições fade. Fallback estático em caso de erro.
+- Mantenha letras legíveis e não introduza movimentos bruscos. Não é necessário baixar mídia manualmente para usar as ilustrações.
+
+## Configurações e dados locais
+
+- videos/.kuro_preferences.json: modelo, idioma, fundo, modo, biblioteca, privacidade, upload, substituição local e última pasta de músicas. Salva alterações automaticamente.
+- videos/.replace_youtube: escolha explícita de excluir duplicados remotos; não habilitar por conta própria.
+- videos/.kuro_index/: registros de origem/saída, hash de letra, ID do YouTube e data, a partir da versão 1.4.
+- client_secret.json, token.json e token_replace.json são privados, permanecem locais. A autorização de teste OAuth pode expirar após sete dias.
+- Substituição local compara hashes de origem/saída ou nome + letra normalizados, confere integridade e só apaga arquivos registrados após gerar o novo e, se solicitado, concluir upload.
+- Exclusão remota é opcional, requer OAuth adicional, limita-se aos vídeos próprios registrados privados/não listados do mesmo canal, e deve aguardar confirmação de processamento do novo. Nunca apagar vídeos sem registro, públicos, ou de outro canal. A confirmação de processamento não garante ausência de bloqueio autoral. Se houver erro, preservar anteriores. A remoção no YouTube é definitiva.
+- Não apagar ou substituir vídeos do usuário durante tarefas de diagnóstico, testes ou monitoramento; use mocks/arquivos temporários.
+
+## Histórico resumido
+
+1.1: MP4, contorno de incompatibilidade PyAV, atualizador GitHub.
+1.2: LRCLIB, rolagem vertical.
+1.3: junção de fragmentos, destaque por palavra e pausas.
+1.4: limpeza de nomes e duplicados com registro.
+1.5: contagem regressiva.
+1.6: busca online ampliada, alinhamento de texto.
+1.7: preferências persistentes.
+1.8: recalcular tempos com áudio real.
+1.9: alinhamento parcial e métricas no log.
+2.0: quatro modos de fundo inteligente.
+
+## Testes prioritários e pendências
+
+1. Validar sintaxe de app.py e core.py (`python -m py_compile app.py core.py`) e testes em ambiente temporário. Testar alinhamento com letras sintéticas e timestamps conhecidos; pausas no início, meio e fim; fragmentos curtos, acentos e repetições.
+2. Renderizar áudio sintético + LRC com fundo estático e todos os modos inteligentes, com biblioteca vazia e mídias locais; confirmar duração, resolução, legibilidade, sincronização e fallback. Checar filtros FFmpeg no binário Windows empacotado.
+3. Testar atualização a partir de uma versão anterior, preservando preferências, tokens, vídeos e fundos.
+4. Testar OAuth e duplicados em conta de teste somente com autorização explícita. Não executar exclusões reais em testes automáticos. A confirmação de processamento pode demorar mais que o limite atual; preserve o vídeo anterior se não confirmar.
+5. O usuário confirmou geração e upload de vídeos de versões anteriores. Não há confirmação do funcionamento de ponta a ponta da 2.0 no Windows, nem de correção definitiva do caso de sincronização acima. Não declarar esses testes como concluídos.
+6. Melhorias futuras, se solicitadas: identificação confiável da gravação pelo áudio, alinhamento fonético robusto, fontes autorizadas de letras/fotos/clipes, desempenho de renderização.
+
+## Como iniciar outro chat
+
+Leia este documento e os arquivos relevantes do repositório conectado. Confirme a versão real na branch main e no log/título do programa. Continue da solicitação atual do usuário; não reinstale ou recrie tudo. Se faltar algum diagnóstico indispensável, peça apenas o log ou exemplo necessário. Ao concluir uma mudança importante, atualize este documento com versão, commit funcional, alterações, testes reais e pendências. Não registre informações pessoais ou credenciais neste documento público.
