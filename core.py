@@ -145,6 +145,10 @@ def lyric_queries(audio,tags,override_title='',override_artist=''):
         producer=lyric_search_name(prod.group(1))
         if producer and not override_artist:
             pairs.extend((t,a+' & '+producer) for t,a in list(pairs) if norm(producer)!=norm(a))
+    # Known title/artist alias for files named only after the track.
+    # Do not override a user-selected artist or a known different version.
+    if not artist and not override_artist and not is_translated_cover(raw_name) and lyric_title_key(override_title or name)==lyric_title_key('Baile de Favela'):
+        pairs.extend(('Baile de Favela',a) for a in ('MC João','MC João & DJ R7','MC João e DJ R7','MC João • DJ R7'))
     expanded=list(dict.fromkeys((t,a) for pt,a in pairs for t in lyric_title_variants(pt) if a))
     return expanded,titles,name,artist
 
@@ -199,19 +203,22 @@ def online_cues(audio,log,override_title='',override_artist='',allow_plain=False
         if not (override_title or override_artist) and lyric_title_key(name) in (t+a.replace(' ',''),a.replace(' ','')+t): return 3
         if not translated and not pairs and t in {lyric_title_key(v) for v in titles} and (not artist or norm(artist)==a): return 1
         return 0
-    records={}; seen=set(); failures=0
+    records={}; rejected={}; seen=set(); failures=0
     def query(endpoint,params):
         nonlocal failures
         key=endpoint+'?'+urlencode(params)
         if key in seen: return
         seen.add(key)
+        log('Consultando LRCLIB: '+endpoint+' — '+' | '.join(str(v) for v in params.values() if v!=''))
         req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.8.6 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
             for row in data if isinstance(data,list) else [data]:
-                if isinstance(row,dict) and not row.get('instrumental') and identity(row):
-                    records[str(row.get('id',row.get('trackName','')+row.get('artistName','')+str(row.get('duration',''))))]=row
+                if isinstance(row,dict) and not row.get('instrumental'):
+                    rid=str(row.get('id',row.get('trackName','')+row.get('artistName','')+str(row.get('duration',''))))
+                    if identity(row): records[rid]=row
+                    elif lyric_title_key(row.get('trackName')) in {lyric_title_key(v) for v in titles}: rejected[rid]=row
         except HTTPError as exc:
             if exc.code!=404:
                 failures+=1; log('Consulta LRCLIB: HTTP '+str(exc.code))
@@ -250,6 +257,7 @@ def online_cues(audio,log,override_title='',override_artist='',allow_plain=False
             return cues,cues_to_manual_lrc(cues)
     for t in titles[:3]:
         query('search',{'track_name':t,**({'artist_name':artist} if artist else {})})
+        query('search',{'q':t+(' '+artist if artist else '')})
     if not (override_title or override_artist) and name: query('search',{'q':name})
     hit=matched() or matched(strict=False)
     if hit:
@@ -265,13 +273,15 @@ def online_cues(audio,log,override_title='',override_artist='',allow_plain=False
             try: diff=abs(float(row.get('duration'))-duration)
             except (TypeError,ValueError): continue
             raw=row.get('plainLyrics')
-            if identity(row)!=3 or not math.isfinite(diff) or diff>3 or not isinstance(raw,str) or not raw.strip(): continue
+            if not isinstance(raw,str) or not raw.strip():
+                raw='\n'.join(c.text for c in parse_lrc(row.get('syncedLyrics') or '') if c.text.strip())
+            if identity(row)!=3 or not math.isfinite(diff) or not raw.strip(): continue
             plain.append((diff,raw,row))
         plain.sort(key=lambda item:item[0])
         if plain and len({norm(item[1]) for item in plain if item[0]<=plain[0][0]+.5})==1:
-            _,raw,row=plain[0]
-            log(f"Letra sem tempos da LRCLIB: {row.get('trackName')} — {row.get('artistName')}.")
-            raise LyricsNeedTiming('Letra encontrada sem tempos compatíveis; sincronize com o áudio.',text=raw)
+            diff,raw,row=plain[0]
+            log(f"Letra encontrada na LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s). Tempos descartados; revise se é a mesma versão antes de salvar.")
+            raise LyricsNeedTiming('Letra encontrada; confira a versão da gravação antes de sincronizar e salvar.',text=raw)
     if any(row.get('plainLyrics') or row.get('syncedLyrics') for row in records.values()):
         def duration_distance(row):
             try: return abs(float(row.get('duration'))-duration)
@@ -281,6 +291,8 @@ def online_cues(audio,log,override_title='',override_artist='',allow_plain=False
             log(f"Candidato: {row.get('trackName')} — {row.get('artistName')} | {row.get('duration')}s | {reason or 'compatível; identidade ambígua'}")
         log('Foram encontradas letras, mas nenhuma passou nas verificações de identidade, duração e tempos.')
     else: log('Nenhuma letra correspondente encontrada'+('; houve falhas de conexão.' if failures else '.'))
+    for row in list(rejected.values())[:8]:
+        log(f"Resultado descartado por identidade: {row.get('trackName')} — {row.get('artistName')} | {row.get('duration')}s")
     return [],''
 
 def embedded_lrc(audio,log):
