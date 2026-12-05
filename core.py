@@ -389,6 +389,21 @@ def prepare_lyric_preview(audio,dest):
     run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','2','-ar','44100',
                 '-c:a','libvorbis','-q:a','4',dest])
 
+def preview_waveform(audio):
+    """Peak envelope at 50 samples/s, using a local mono decode."""
+    import numpy as np
+    kwargs={'capture_output':True,'timeout':120}
+    if os.name=='nt': kwargs['creationflags']=subprocess.CREATE_NO_WINDOW
+    result=subprocess.run([ffmpeg_path(),'-hide_banner','-loglevel','error','-nostdin',
+        '-i',str(audio),'-map','0:a:0','-vn','-sn','-ac','1','-ar','4000',
+        '-t','1800','-f','s16le','pipe:1'],**kwargs)
+    if result.returncode or not result.stdout: return ()
+    samples=np.frombuffer(result.stdout,dtype='<i2').astype(np.int32)
+    peaks=np.max(np.abs(samples[:len(samples)//80*80].reshape(-1,80)),axis=1) if len(samples)>=80 else np.array([])
+    scale=max(1.,float(np.percentile(peaks,98))) if len(peaks) else 1.
+    return tuple(np.minimum(peaks/scale,1.).tolist())
+
+
 def match_pasted_lyrics(text,reference):
     """Reuse existing verse timestamps via deterministic text matching, never AI.
 
