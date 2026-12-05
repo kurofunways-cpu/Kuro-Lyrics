@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.8.2
+KURO LYRICS — versão 2.8.3
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -274,3 +274,11 @@ a opção de upload. Se abrir o editor após reiniciar, ele tenta carregar
 letra manual salva, LRC local ou cache LRCLIB; se necessário, clique em
 Carregar letra encontrada. Nenhuma IA identifica o fim da voz. Os tempos
 precisam ser conferidos pelo ouvido; não há garantia de ajuste automático.
+
+18. VALIDAÇÃO LRC (2.8.3)
+Busca prefere candidatos com diferença de duração até 2 segundos e,
+se nenhum passar, tenta até 3 segundos com aviso de revisão. Marcadores
+explícitos de encerramento ou notas musicais no final do LRC não são
+versos e podem ser ignorados. Não altera palavras nem inventa tempos.
+Versos reais após o fim do áudio ou com tempos coincidentes continuam
+exigindo revisão. O log explica a rejeição de cada candidato mais próximo.
