@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.6
+KURO LYRICS — versão 3.7
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -428,3 +428,11 @@ e acrescentam identificação conforme título e tags relacionadas. Não
 inventam compositores ou licenças nem confirmam autoria pelo nome.
 Novos uploads recebem título em português, descrição e tags sugeridos.
 Vídeos existentes só mudam ao aplicar alterações selecionadas.
+
+31. DESCRIÇÕES NATURAIS (3.7)
+As sugestões removem frases genéricas de versões anteriores, como
+Acompanhe a letra de ... e cante junto e Identificação pelo título,
+quando repetem o nome da música. Preservam comentários pessoais sem
+inventar opiniões, acrescentam o nome da música e hashtags pertinentes,
+e conservam os créditos disponíveis e avisos necessários. Novos uploads
+usam o mesmo formato. Use Editar publicados... para revisar os antigos.
