@@ -164,3 +164,17 @@ que já foi enviado e que deseja manter. Não faz novo upload. Se não
 houver registro, confirmação de processamento ou permissão, preserva
 os vídeos anteriores. Exclusão definitiva; não transfere visualizações.
 Desabilitar exclusão remota desabilita também inclusão de públicos.
+
+10. IMPORTAR CLIPES DE ANIME (2.4)
+Clique em Importar ZIP de animes (aceita vários ZIPs) ou Importar pasta
+de clipes (inclui subpastas). Não precisa extrair ou separar por tema.
+O programa preserva os originais, copia apenas vídeos aceitos e identifica
+duplicados por SHA-256. Organiza pelo nome da pasta do anime e registra
+duração e movimento visual em fundos/anime/importados/.kuro_clips.json.
+Na montagem AMV, prioriza clipes reais importados: ação favorece movimento
+intenso, romance favorece movimento mais calmo. Procura variar animes,
+evita repetições até esgotar os clipes e prefere duração suficiente.
+Não identifica casais, lutas ou emoções pelo conteúdo visual; a classificação
+é aproximada. A primeira importação pode demorar. Use apenas mídias
+que você tem direito de reutilizar. Não publica nem envia clipes na importação.
+Limites: 512 MiB por clipe e 20 GiB de vídeos por ZIP.
