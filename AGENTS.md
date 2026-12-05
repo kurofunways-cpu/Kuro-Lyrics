@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.0**.
-Último commit funcional revisado para este resumo: `933700d10dfa3c8214e03866f2c599052ad56c18`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.1**.
+Último commit funcional revisado para este resumo: `dfb5ecb7b4fe0e7f4e5980b76680822f06b72052`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -37,13 +37,14 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 - Contagem regressiva 5→4→3→2→1 nos últimos cinco segundos de pausas detectadas, menor para pausas de 2–4 segundos, sem contagem abaixo de 2 segundos ou depois do último verso. A contagem termina na entrada vocal estimada. Não inventar tempos de pausa quando não houver evidência.
 - Caso de regressão: João e Maria (Chico Buarque). Uma correspondência de LRCLIB de outro intérprete/versão teve tempos incompatíveis; depois a busca encontrou quatro letras, mas o alinhamento integral rejeitou todas. O usuário relatou também palavra final “feliz” isolada e contagem dessincronizada. Reproduzir com o arquivo autorizado do usuário quando disponível; não presumir que a 1.9/2.0 resolveu o caso real.
 
-## Fundos inteligentes (2.0)
+## Fundos inteligentes (2.1)
 
-- Estático, Inteligente (fotos), Inteligente (animação), Inteligente (misto).
-- Misto é padrão para novas configurações; uma imagem estática personalizada anterior é preservada.
-- Temas por palavras-chave da letra em blocos aproximados de 12 segundos: amor, tristeza, chuva, noite, estrada, sonho, infância, cidade, natureza, mar, festa, abstrato.
-- Biblioteca opcional fundos/<tema>/ com imagens e clipes locais autorizados. Sem arquivos, usa ilustrações procedurais locais; não são fotos reais nem vídeo gerado por IA. Zoom suave, escurecimento, transições fade. Fallback estático em caso de erro.
-- Mantenha letras legíveis e não introduza movimentos bruscos. Não é necessário baixar mídia manualmente para usar as ilustrações.
+- Estático, Inteligente (fotos), Inteligente (animação), Inteligente (misto). Preferências anteriores mantidas.
+- Feedback do usuário após testar uma música na 2.0: ilustrações pareciam infantis, simples e repetitivas. Prefere estética adulta/cinematográfica, imagens realmente diferentes e trocas mais frequentes.
+- Temas por palavras-chave em blocos aproximados de 5 segundos (antes 12). Biblioteca local tem prioridade; evita reutilizar arquivos durante a mesma música.
+- Sem mídia local inédita, consulta Wikimedia Commons com termos temáticos genéricos, filtra fotos JPEG horizontais marcadas como domínio público/CC0, sem restrições declaradas. Cache em fundos/.commons_cache; arquivos de fontes .fontes.txt ao lado dos MP4. Não envia a letra/título da música a essa consulta. É necessário conferir direitos antes de publicar; a classificação online não garante todos os direitos.
+- Fallback abstrato cinematográfico (texturas, luz, névoa, partículas), não fotos reais. Zoom alternado, transições breves. Sem clipes locais, animação usa movimento de câmera sobre fotos/abstratos, não vídeo novo por IA.
+- A disponibilidade de fotos depende do serviço, metadados e conexão. Testar downloads, limites de rede, cache, diversidade das imagens e renderização no Windows. Não houve teste de ponta a ponta da 2.1.
 
 ## Configurações e dados locais
 
@@ -67,6 +68,7 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 1.8: recalcular tempos com áudio real.
 1.9: alinhamento parcial e métricas no log.
 2.0: quatro modos de fundo inteligente.
+2.1: cenas de 5 segundos, fotos online de domínio público/CC0, fallback abstrato e menor repetição.
 
 ## Testes prioritários e pendências
 
