@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.5
+KURO LYRICS — versão 3.6
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -417,3 +417,14 @@ insere marca de pausa, e os botões de ajuste corrigem marcas existentes).
 LRC sem marcas de fim não permite identificar pausas com segurança.
 A recuperação de versos pendentes também conserva novos fins detectados.
 Vídeos já renderizados precisam ser gerados novamente para mudar a tela.
+
+30. SUGESTÕES AUTOMÁTICAS AMPLIADAS (3.6)
+Editar publicados... prepara sugestões para vídeos da categoria Música,
+lyric videos identificáveis e uploads registrados localmente, mesmo sem
+Lyrics no título. Gerar como letra prepara o vídeo selecionado como
+lyric video; Gerar todos como letra faz isso em lote, após confirmação.
+As sugestões mantêm descrições pessoais, créditos, avisos e tags existentes,
+e acrescentam identificação conforme título e tags relacionadas. Não
+inventam compositores ou licenças nem confirmam autoria pelo nome.
+Novos uploads recebem título em português, descrição e tags sugeridos.
+Vídeos existentes só mudam ao aplicar alterações selecionadas.
