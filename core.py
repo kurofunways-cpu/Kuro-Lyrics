@@ -90,24 +90,54 @@ def audio_details(audio):
         if m: tags[key] = clean_name(m[1].strip())
     return tags, duration
 
+def lyric_search_name(value):
+    # Strip upload/production credits before clean_name strips punctuation.
+    value=str(value or '')
+    value=re.sub(r'(?i)\s*[\[(]\s*(?:prod(?:uced by|utor|ução|ucao)?\.?|beat(?: by)?|dir\.?|official|vídeo oficial|video oficial|lyric video)\b[^)\]]*[\])]?','',value)
+    value=re.sub(r'(?i)\s+[-–—]\s+prod\.?\s+.+$','',value)
+    return clean_name(value)
+
+def lyric_title_key(value):
+    return norm(lyric_search_name(value)).replace(' ','')
+
+def lyric_title_variants(value):
+    value=lyric_search_name(value)
+    # Search aliases for frequent Brazilian joined spellings; never edit lyrics.
+    spaced=re.sub(r'(?i)\bnamoral\b','Na Moral',value)
+    spaced=re.sub(r'(?i)\bderrepente\b','De Repente',spaced)
+    spaced=re.sub(r'(?i)\bdenovo\b','De Novo',spaced)
+    joined=re.sub(r'(?i)\bna\s+moral\b','Namoral',value)
+    return list(dict.fromkeys(v for v in (value,spaced,joined) if v))
+
 def lyric_queries(audio,tags,override_title='',override_artist=''):
-    name=clean_name(audio.stem)
-    title=override_title.strip() or tags.get('title','')
-    artist=override_artist.strip() or tags.get('artist','')
-    # Strip common upload labels for matching only, never from lyric text.
-    def variants(value):
-        value=clean_name(value)
-        stripped=re.sub(r'(?i)\s*[\[(](?:ao vivo|live|remaster(?:ed)?(?: \d{4})?|official|acústico|acustico|acoustic|audio|vídeo|video|feat\.? [^\])]+)[\])]?$','',value).strip()
-        return list(dict.fromkeys(v for v in (value,stripped) if v))
+    name=lyric_search_name(audio.stem)
+    title=lyric_search_name(override_title.strip() or tags.get('title',''))
+    artist=lyric_search_name(override_artist.strip() or tags.get('artist',''))
     parts=[p.strip() for p in re.split(r'\s+[-–—]\s*|\s*[-–—]\s+',name,maxsplit=1) if p.strip()]
+    # Some metadata fields contain the full video title rather than the track.
+    if title and len(parts)==2 and lyric_title_key(title)==lyric_title_key(name) and not override_title:
+        title=parts[1]
     pairs=[]
     if title and artist: pairs.append((title,artist))
-    if not (override_title or override_artist) and len(parts)==2:
-        pairs.extend(((parts[1],parts[0]),(parts[0],parts[1])))
-    expanded=list(dict.fromkeys((t,a) for pt,pa in pairs for t in variants(pt) for a in variants(pa)))
-    titles=list(dict.fromkeys(t for x in ([title] if title else parts if len(parts)==2 else [name]) for t in variants(x)))
-    if override_artist and not title:
-        expanded.extend((t,artist) for t in titles)
+    if len(parts)==2:
+        if not (override_title or override_artist):
+            pairs.extend(((parts[1],parts[0]),(parts[0],parts[1])))
+        elif override_title and not artist:
+            other=parts[0] if lyric_title_key(parts[1])==lyric_title_key(title) else parts[1] if lyric_title_key(parts[0])==lyric_title_key(title) else ''
+            if other: pairs.append((title,other))
+        elif override_artist and not override_title:
+            other=parts[1] if norm(parts[0])==norm(artist) else parts[0] if norm(parts[1])==norm(artist) else ''
+            if other: pairs.append((other,artist))
+    titles=list(dict.fromkeys(t for x in ([title] if title else parts if len(parts)==2 else [name]) for t in lyric_title_variants(x)))
+    if artist and not pairs: pairs.extend((t,artist) for t in titles)
+    # If production credit is explicitly present, also try the co-credited artist.
+    raw=' '.join((audio.stem,tags.get('title','')))
+    prod=re.search(r'(?i)[\[(]\s*prod\.?\s*([^)\]]+)',raw)
+    if prod:
+        producer=lyric_search_name(prod.group(1))
+        if producer and not override_artist:
+            pairs.extend((t,a+' & '+producer) for t,a in list(pairs) if norm(producer)!=norm(a))
+    expanded=list(dict.fromkeys((t,a) for pt,a in pairs for t in lyric_title_variants(pt) if a))
     return expanded,titles,name,artist
 
 def online_cues(audio,log,override_title='',override_artist=''):
@@ -118,11 +148,11 @@ def online_cues(audio,log,override_title='',override_artist=''):
         raise RuntimeError('Não foi possível verificar a duração da gravação. Escolha um LRC local.')
     pairs,titles,name,artist=lyric_queries(audio,tags,override_title,override_artist)
     def identity(row):
-        t,a=norm(row.get('trackName')),norm(row.get('artistName'))
+        t,a=lyric_title_key(row.get('trackName')),norm(row.get('artistName'))
         if not t or not a: return 0
-        if any(norm(pt)==t and norm(pa)==a for pt,pa in pairs): return 3
-        if not (override_title or override_artist) and norm(name) in (t+' '+a,a+' '+t): return 3
-        if not pairs and t in {norm(v) for v in titles} and (not artist or norm(artist)==a): return 1
+        if any(lyric_title_key(pt)==t and norm(pa)==a for pt,pa in pairs): return 3
+        if not (override_title or override_artist) and lyric_title_key(name) in (t+a.replace(' ',''),a.replace(' ','')+t): return 3
+        if not pairs and t in {lyric_title_key(v) for v in titles} and (not artist or norm(artist)==a): return 1
         return 0
     records={}; seen=set(); failures=0
     def query(endpoint,params):
@@ -130,7 +160,7 @@ def online_cues(audio,log,override_title='',override_artist=''):
         key=endpoint+'?'+urlencode(params)
         if key in seen: return
         seen.add(key)
-        req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.6 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/'+key,headers={'User-Agent':'KuroLyrics/2.6.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -158,7 +188,8 @@ def online_cues(audio,log,override_title='',override_artist=''):
             # Title-only matches are ambiguous if several artists have close durations.
             if len({norm(v[2].get('artistName')) for v in ranked})!=1: return None
         return ranked[0] if ranked else None
-    log('Procurando letra sincronizada na LRCLIB: '+(override_title or tags.get('title') or name))
+    log('Procurando letra sincronizada na LRCLIB: '+(' — '.join(pairs[0]) if pairs else (override_title or name)))
+    log(f'Duração do arquivo: {duration:.1f}s; {len(pairs)} combinações de título e artista.')
     # Try exact track signature first, including duration and album when known.
     for t,a in pairs[:4]:
         query('get',{'track_name':t,'artist_name':a,'album_name':tags.get('album',''),'duration':round(duration)})
@@ -167,7 +198,7 @@ def online_cues(audio,log,override_title='',override_artist=''):
             _,diff,row,cues=hit
             log(f"Letra original LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s).")
             return cues,row['syncedLyrics']
-    for t,a in pairs[:6]:
+    for t,a in pairs[:10]:
         query('search',{'track_name':t,'artist_name':a})
         query('search',{'q':t+' '+a})
         hit=matched()
@@ -184,6 +215,8 @@ def online_cues(audio,log,override_title='',override_artist=''):
         log(f"Letra original LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s).")
         return cues,row['syncedLyrics']
     if any(row.get('plainLyrics') or row.get('syncedLyrics') for row in records.values()):
+        for row in list(records.values())[:6]:
+            log(f"Candidato: {row.get('trackName')} — {row.get('artistName')} | {row.get('duration')}s | {'LRC' if row.get('syncedLyrics') else 'sem tempos'}")
         log('Foram encontradas letras, mas sem sincronização compatível com esta gravação (tolerância de 2 segundos).')
     else: log('Nenhuma letra correspondente encontrada'+('; houve falhas de conexão.' if failures else '.'))
     return [],''
@@ -245,7 +278,7 @@ def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,sea
                 cache.write_text(original,encoding='utf-8')
             except OSError as exc: log('Cache de letra indisponível: '+str(exc)[:100])
         return cues
-    raise RuntimeError('Não encontrei letra sincronizada compatível. Informe título e artista exatos na busca ou escolha um arquivo .lrc. Nenhuma IA será usada para inventar, corrigir ou completar a letra.')
+    raise RuntimeError('Não encontrei letra sincronizada compatível na LRCLIB. Use Buscar LRC na web para procurar em outras fontes, baixe o .lrc e selecione-o em Escolher LRC. Nenhuma IA será usada.')
 
 def join_fragments(cues):
     """Keep short continuations attached, without changing their word timestamps."""
