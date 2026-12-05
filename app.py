@@ -1,0 +1,101 @@
+import os, queue, subprocess, sys, threading, traceback, webbrowser
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+import core
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__(); self.title('Kuro Lyrics 1.2 — Gerador automático'); self.geometry('760x580'); self.minsize(630,520)
+        self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
+        self.background=tk.StringVar(value=''); self.model=tk.StringVar(value='small'); self.language=tk.StringVar(value='Automático'); self.privacy=tk.StringVar(value='Privado'); self.auto=tk.BooleanVar(value=True)
+        self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo padrão: azul escuro'); self.account=tk.StringVar()
+        style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
+        frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Letra online + karaokê vertical. Escolha o áudio.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
+        self.choose=ttk.Button(frame,text='Escolher música e gerar',style='Primary.TButton',command=self.start); self.choose.pack(fill='x',pady=(0,10))
+        row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
+        row=ttk.Frame(frame); row.pack(fill='x',pady=6); ttk.Label(row,text='Modelo IA: ').pack(side='left'); self.model_box=ttk.Combobox(row,textvariable=self.model,values=('base','small','medium'),state='readonly',width=9); self.model_box.pack(side='left'); ttk.Label(row,text='   Idioma: ').pack(side='left'); self.lang_box=ttk.Combobox(row,textvariable=self.language,values=('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),state='readonly',width=14); self.lang_box.pack(side='left')
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
+        row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
+        ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
+        self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
+        row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
+        self.controls=[self.choose,self.check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+    def account_status(self):
+        self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
+    def log(self,msg): self.events.put(('log',str(msg)))
+    def pick_bg(self):
+        p=filedialog.askopenfilename(title='Escolher imagem',filetypes=[('Imagens','*.png *.jpg *.jpeg *.webp *.bmp')]);
+        if p: self.background.set(p); self.bg_label.set('Fundo: '+Path(p).name[:38])
+    def clear_bg(self): self.background.set(''); self.bg_label.set('Fundo padrão: azul escuro')
+    def set_busy(self,yes):
+        self.busy=yes
+        for w in self.controls:
+            if isinstance(w,ttk.Combobox): w.configure(state='disabled' if yes else 'readonly')
+            else: w.configure(state='disabled' if yes else 'normal')
+        self.retry_btn.configure(state='normal' if not yes and self.last_video and not self.last_url else 'disabled')
+        self.url_btn.configure(state='normal' if self.last_url else 'disabled')
+        if yes: self.progress.start(12)
+        else: self.progress.stop(); self.account_status()
+    def launch(self,job):
+        self.set_busy(True)
+        def worker():
+            try: job(); self.events.put(('done',None))
+            except Exception as e:
+                self.events.put(('error',str(e) or type(e).__name__)); self.log(traceback.format_exc())
+        threading.Thread(target=worker,daemon=True).start()
+    def privacy_value(self): return {'Privado':'private','Não listado':'unlisted','Público':'public'}[self.privacy.get()]
+    def connect(self):
+        if not core.CLIENT.exists():
+            p=filedialog.askopenfilename(title='Selecione o JSON OAuth de aplicativo para computador',filetypes=[('JSON','*.json')]);
+            if not p: return
+            import json, shutil
+            try:
+                data=json.loads(Path(p).read_text(encoding='utf-8-sig'))
+                if 'installed' not in data: raise ValueError('Use credenciais OAuth do tipo Aplicativo para computador.')
+                if Path(p).resolve()!=core.CLIENT.resolve(): shutil.copyfile(p,core.CLIENT)
+            except Exception as e: messagebox.showerror('Credenciais',str(e)); return
+        self.status.set('Conectando conta...'); self.launch(lambda: (core.credentials(self.log),self.log('Conta autorizada.')))
+    def disconnect(self):
+        core.TOKEN.unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
+    def start(self):
+        p=filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
+        if not p: return
+        audio=Path(p); background=self.background.get() or None; model=self.model.get(); language={'Automático':None,'Português':'pt','Inglês':'en','Alemão':'de','Espanhol':'es','Japonês':'ja'}[self.language.get()]; upload=self.auto.get(); privacy=self.privacy_value(); title=core.video_title(audio)
+        if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
+        self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
+        def job():
+            cues=core.get_cues(audio,model,language,self.log); target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log); self.events.put(('video',(target,title)))
+            if upload:
+                url=core.upload_video(target,title,privacy,self.log); self.events.put(('url',url))
+        self.launch(job)
+    def retry(self):
+        if not self.last_video: return
+        video,title=self.last_video; privacy=self.privacy_value()
+        if privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}?'): return
+        self.status.set('Enviando vídeo salvo...'); self.launch(lambda:self.events.put(('url',core.upload_video(video,title,privacy,self.log))))
+    def open_folder(self):
+        core.OUTPUT.mkdir(exist_ok=True)
+        if os.name=='nt': os.startfile(str(core.OUTPUT))
+        elif sys.platform=='darwin': subprocess.Popen(['open',str(core.OUTPUT)])
+        else: subprocess.Popen(['xdg-open',str(core.OUTPUT)])
+    def open_url(self):
+        if self.last_url: webbrowser.open(self.last_url)
+    def poll(self):
+        try:
+            while True:
+                kind,value=self.events.get_nowait()
+                if kind=='log':
+                    self.log_box.configure(state='normal'); self.log_box.insert('end',value+'\n'); self.log_box.see('end'); self.log_box.configure(state='disabled')
+                elif kind=='video': self.last_video=value
+                elif kind=='url': self.last_url=value; self.log('Publicado: '+value)
+                elif kind=='done': self.set_busy(False); self.status.set('Concluído! '+('Vídeo enviado ao YouTube.' if self.last_url else 'Arquivo salvo ou conta conectada.'))
+                elif kind=='error': self.set_busy(False); self.status.set('Erro: '+value[:200]); messagebox.showerror('Não foi possível concluir',value[:1800]+ ('\n\nO vídeo local foi salvo. Verifique o YouTube Studio antes de repetir o envio.' if self.last_video else ''))
+        except queue.Empty: pass
+        self.after(120,self.poll)
+    def on_close(self):
+        if self.busy and not messagebox.askyesno('Sair','Há uma tarefa em andamento. Fechar mesmo assim?'): return
+        self.destroy()
+
+if __name__=='__main__': App().mainloop()
