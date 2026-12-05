@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.2**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.3**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -156,3 +156,6 @@ Usuário solicitou créditos automáticos na publicação. render_video gera .fo
 
 ## Sincronização por trechos (3.2)
 Relato real: INSANE cover PTBR 180,3 s; Small marcou 26/44, Medium 34/44, duas linhas restantes eram separadores decorativos sem texto cantado. alignment_lines exclui linhas sem tokens. complete_pending_times preserva marcas válidas existentes, agrupa versos sem tempo entre marcas anteriores/seguintes, analisa janelas PCM de até 45 s, até 14 tentativas por operação, utiliza matcher com tempos absolutos e aceita apenas marcas ordenadas dentro da janela, sem interpolação. Segunda passagem após análise inicial parcial; botão Completar pendentes no editor permite reanalisar apenas faltantes, inclusive com texto parcialmente sincronizado colado e outro modelo. Não garante encontrar todos os versos, nem acerto acústico. Sem teste real de áudio ou interface Windows nesta versão. Commit funcional bb14c633974959ee884c3a2c6abf4c471bc82244.
+
+## Modelo Large-v3 (3.3)
+Usuário afirmou que o PC aguenta modelos pesados e pediu priorizar qualidade. Whisper Large-v3 completo escolhido como padrão (não Turbo), confirmado suporte no Faster Whisper upstream. core.ALIGN_MODELS e DEFAULT_ALIGN_MODEL centralizam opções Base/Small/Medium/Large-v3-turbo/Large-v3. Migração única via align_model_revision=1 para substituir padrão antigo; escolhas posteriores persistem. Mantém CPU int8, cache por modelo, PCM local, segunda passagem nos pendentes e texto protegido. Primeiro uso baixa novos pesos (~3 GB). Não adiciona separação de vocais nem alinhamento fonético nesta versão. Ganho real em canto não verificado; sem teste integral no Windows. Commit funcional 87189968949c11614835de8c6ca93746335ec038.
