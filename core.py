@@ -1,7 +1,7 @@
 """Local lyric-video creation and opt-in YouTube upload."""
 from pathlib import Path
 import math, os, re, shutil, subprocess, tempfile, time, uuid
-import json, unicodedata, textwrap, hashlib
+import json, unicodedata, textwrap, hashlib, threading
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 from dataclasses import dataclass
@@ -466,9 +466,22 @@ def match_audio_word_times(lines,recognized,duration):
     return '\n'.join(result)+'\n',count,len(lines)
 
 
+_alignment_lock=threading.Lock()
+_alignment_cache=None
+
 def align_lyrics_local(audio,text,log=print,language='pt'):
+    """Only one local recognition job per application process."""
+    if not _alignment_lock.acquire(blocking=False):
+        raise RuntimeError('Já existe uma sincronização em andamento neste aplicativo.')
+    try:
+        return _align_lyrics_local(audio,text,log,language)
+    finally:
+        _alignment_lock.release()
+
+def _align_lyrics_local(audio,text,log=print,language='pt'):
     """Opt-in local acoustic timing. No transcription is saved or displayed."""
     import sys
+    global _alignment_cache
     lines=alignment_lines(text)
     if not lines or not any(norm(line) for line in lines):
         raise ValueError('Cole a letra correta antes de sincronizar.')
@@ -477,6 +490,12 @@ def align_lyrics_local(audio,text,log=print,language='pt'):
     _,duration=audio_details(audio)
     if not duration or not math.isfinite(duration) or duration>1800:
         raise ValueError('Selecione uma música de até 30 minutos com duração válida.')
+    cache_key=(file_digest(audio),language,'small')
+    if _alignment_cache is not None and _alignment_cache[0]==cache_key:
+        log('Reaproveitando os tempos reconhecidos nesta sessão; não é necessário analisar o áudio novamente.')
+        result,count,total=match_audio_word_times(lines,_alignment_cache[1],duration)
+        log(f'Sincronização: {count}/{total} versos com tempos estimados; texto original preservado.')
+        return result,count,total
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -508,6 +527,8 @@ def align_lyrics_local(audio,text,log=print,language='pt'):
             if percent>=last_percent+10:
                 log(f'Sincronização local: {percent}% do áudio analisado.')
                 last_percent=percent
+    log('Análise acústica concluída. Comparando os tempos com a letra colada...')
+    _alignment_cache=(cache_key,tuple(recognized))
     result,count,total=match_audio_word_times(lines,recognized,duration)
     log(f'Sincronização: {count}/{total} versos com tempos estimados; texto original preservado.')
     return result,count,total
@@ -565,7 +586,7 @@ def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,sea
                 cache.write_text(original,encoding='utf-8')
             except OSError as exc: log('Cache de letra indisponível: '+str(exc)[:100])
         return cues
-    raise LyricsNeedTiming('Não encontrei letra sincronizada compatível na LRCLIB. Use Letra manual para colar e sincronizar a letra, ou Buscar LRC na web para procurar em outras fontes. Nenhuma IA será usada.')
+    raise LyricsNeedTiming('Não encontrei letra sincronizada compatível na LRCLIB. Use Letra manual para colar e sincronizar a letra, ou Buscar LRC na web para procurar em outras fontes. A busca LRCLIB não utiliza IA; a sincronização por IA é opcional no editor.')
 
 def join_fragments(cues):
     """Keep short continuations attached, without changing their word timestamps."""
