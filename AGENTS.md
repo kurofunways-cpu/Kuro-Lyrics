@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.4**.
-Último commit funcional revisado para este resumo: `515265ce782ce08f9529df6bfa24ea130189ae0e`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.5**.
+Último commit funcional revisado para este resumo: `4dba136575003c0c61948dc563b51c514c1259ea`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -108,3 +108,6 @@ Feedback: três vídeos duplicados estavam públicos e eram preservados pela reg
 
 ## Importação automática de clipes (2.4)
 Usuário baixou ZIPs de clipes agrupados por anime e não quer separar manualmente. Novos botões Importar ZIP de animes (múltiplos arquivos) e Importar pasta de clipes (recursivo). Copia apenas vídeos, preserva originais, valida entradas ZIP, limita tamanho, deduplica SHA-256 e registra duração e intensidade de movimento por FFmpeg/numpy em anime/importados/.kuro_clips.json. A montagem AMV prefere clipes locais importados a fotos e fontes online, alterna animes, evita repetição até esgotar a biblioteca e favorece movimento baixo no romance e alto na ação. Não reconhece semanticamente casais/lutas; classificação aproximada. Importação não publica arquivos; somente mídias autorizadas. Ainda não testado no Windows com ZIPs reais. Próximos testes: importação, duplicados, arquivos corrompidos, seleção por perfil e renderização.
+
+## Playlists YouTube (2.5)
+Modos Desativado (padrão), Por gênero (tag genre, sem inferência), Por artista (tag artist ou prefixo do arquivo), Por estilo AMV e Manual (nome, URL, ID ou seleção após Listar). Metadados gravados no registro local. Playlists novas privadas; vídeos não públicos só entram em playlists privadas. Token OAuth separado token_playlist.json com escopo youtube.force-ssl, removido ao desconectar. Valida canal e evita repetir inclusão. Adicionar à playlist permite incluir MP4 local já enviado sem novo upload. Antes de excluir duplicado remoto, copia associações das playlists do próprio canal para o novo vídeo; falhas preservam versões antigas. Não garante posição exata nem playlists de terceiros. Consultada documentação oficial playlists e playlistItems. Não testado com conta real nem no Windows. Nenhuma playlist criada durante a publicação.
