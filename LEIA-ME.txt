@@ -454,3 +454,10 @@ não corresponder. Nenhum tempo incompatível é reaproveitado. Confira
 se a letra corresponde à gravação antes de salvar. O editor também
 pode carregar letras sem tempos pelo botão Carregar letra encontrada.
 Se LRCLIB falhar, Buscar LRC na web continua disponível para outras fontes.
+
+34. CORREÇÃO DE BUSCA (3.9.1)
+Remove o selo (KondZilla) do nome consultado, inclusive se faltar o
+parêntese final. MC João - Baile de Favela (KondZilla).mp4 passa a
+pesquisar Baile de Favela — MC João e variantes com DJ R7.
+Metadados brutos são mantidos até normalizar os campos de consulta.
+Se o arquivo não existir, a mensagem indica o caminho indisponível.
