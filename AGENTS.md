@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.1**.
-Último commit funcional revisado para este resumo: `dfb5ecb7b4fe0e7f4e5980b76680822f06b72052`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.2**.
+Último commit funcional revisado para este resumo: `470ce315355d05d4587bb2b1bd0f297e7fffa6ef`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -46,6 +46,15 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 - Fallback abstrato cinematográfico (texturas, luz, névoa, partículas), não fotos reais. Zoom alternado, transições breves. Sem clipes locais, animação usa movimento de câmera sobre fotos/abstratos, não vídeo novo por IA.
 - A disponibilidade de fotos depende do serviço, metadados e conexão. Testar downloads, limites de rede, cache, diversidade das imagens e renderização no Windows. Não houve teste de ponta a ponta da 2.1.
 
+## Modo AMV (2.2)
+
+- Novo modo AMV (anime) no menu. Biblioteca fundos/anime/<tema>/ para mídias autorizadas, incluindo clipes e imagens.
+- Cortes aproximados de 3 a 6 s conforme energia/onsets do áudio (RMS de PCM 8kHz); não é detecção precisa de batida.
+- Fonte automática: curta Sol Levante, Netflix/Production I.G/Akira Saitoh, encode Alexis Lours, CC BY 4.0. Consulta derivatives da API Commons e baixa transcode VP9 720p/480p limitado a 85 MB; cache fundos/.amv_cache. Seleciona trechos diferentes, não faz reconhecimento semântico do curta. Remove áudio original, mantém letra da música. Créditos em ASS, arquivo .fontes.txt e descrição YouTube. Fonte https://commons.wikimedia.org/wiki/File:Sol_Levante.webm e licença https://creativecommons.org/licenses/by/4.0/.
+- Busca alternativa por artes anime CC0/domínio público, PNG/JPEG/WebP. Se indisponíveis, fallback abstrato. Não gera anime novo por IA nem baixa episódios comerciais.
+- Usuário quer aparência adulta, cortes variados, cenas de anime e movimento; manter outros modos.
+- Pendente: testar download real da transcodificação Commons, créditos legíveis, renderização e sincronização de cortes no Windows. Não declarar teste completo realizado.
+
 ## Configurações e dados locais
 
 - videos/.kuro_preferences.json: modelo, idioma, fundo, modo, biblioteca, privacidade, upload, substituição local e última pasta de músicas. Salva alterações automaticamente.
@@ -69,6 +78,7 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 1.9: alinhamento parcial e métricas no log.
 2.0: quatro modos de fundo inteligente.
 2.1: cenas de 5 segundos, fotos online de domínio público/CC0, fallback abstrato e menor repetição.
+2.2: modo AMV, clipes autorizados, ritmo aproximado e créditos.
 
 ## Testes prioritários e pendências
 
