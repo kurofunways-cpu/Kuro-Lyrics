@@ -1485,7 +1485,7 @@ def replace_youtube(record,log):
 
 def finish_video(video,title,privacy,upload,local_replace,log,on_uploaded,playlist_mode='Desativado',playlist_manual=''):
     record=read_record(video)
-    target=playlist_target(record,playlist_mode,playlist_manual)
+    target=playlist_target(record,playlist_mode,playlist_manual) if upload else ''
     if upload:
         existing=(record or {}).get('youtube_id','')
         if existing and re.fullmatch(r'[A-Za-z0-9_-]{11}',existing):
