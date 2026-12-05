@@ -560,19 +560,31 @@ def complete_pending_times(text,duration,recognize,log=print):
         log(f'Reanalisando {len(lines)} verso(s): {format_lrc_stamp(left)} a {format_lrc_stamp(right)}.')
         heard=recognize(left,right)
         proposed,_,_=match_audio_word_times(lines,heard,duration)
-        proposals=[]; k=0; last=left if i else -1.
+        proposals=[]; k=0; last=left if i else -1.; last_accepted=False
         for raw in proposed.splitlines():
             m=stamp.match(raw)
             if m:
                 minute,second,fraction,line=m.groups()
                 t=int(minute)*60+int(second)+(float('0.'+fraction) if fraction else 0)
-                if not line.strip(): continue  # preserve existing pauses only
-                valid=last<t<right and k<len(lines) and line.strip()==lines[k]
+                if not line.strip():
+                    # Keep newly recognized verse ends as well as onsets;
+                    # never overwrite a pre-existing anchor or mark across
+                    # an unresolved verse.
+                    if last_accepted and last<t<right:
+                        proposals.append(format_lrc_stamp(t)); last=t
+                    last_accepted=False
+                    continue
+                if k>=len(lines):
+                    k+=1; last_accepted=False; continue
+                valid=last<t<right and line.strip()==lines[k]
                 proposals.append(format_lrc_stamp(t)+lines[k] if valid else lines[k])
                 if valid: last=t
+                last_accepted=valid
                 k+=1
             elif raw.strip():
-                if k<len(lines): proposals.append(lines[k]); k+=1
+                last_accepted=False
+                if k<len(lines): proposals.append(lines[k])
+                k+=1
         # Reject any unexpected text/line count before accepting new timing.
         if k!=len(lines): result.extend(lines)
         else: result.extend(proposals)
@@ -775,16 +787,17 @@ def ass_text(text):
     return text.replace('\\','／').replace('{','（').replace('}','）').replace('\r',' ').replace('\n',' ')
 
 def countdown_intervals(pause_start, resume):
-    """Show at most five real seconds before the next vocal onset."""
+    """Cover the entire known pause; skip pauses shorter than one second."""
     if not math.isfinite(pause_start) or not math.isfinite(resume): return []
-    pause_start=max(0,pause_start)
-    if resume-pause_start<2: return []
-    start=max(pause_start,resume-5)
+    # Quantize to ASS centiseconds so adjacent events share exact boundaries.
+    start=max(0,round(pause_start*100))
+    stop=round(resume*100)
+    if stop-start<100: return []
     result=[]
-    for number in range(5,0,-1):
-        a=max(start,resume-number)
-        b=resume-number+1
-        if b-a>=.01: result.append((a,b,number))
+    for number in range((stop-start+99)//100,0,-1):
+        a=max(start,stop-number*100)
+        b=stop-(number-1)*100
+        if b>a: result.append((a/100,b/100,number))
     return result
 
 READING_MODES=('Automático','Normal','Leitura rápida')
@@ -870,7 +883,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     def pause_indicator(a,b):
         tags=r'{\an5\pos(960,63)\fs60\1c&H58E8FF&\1a&H00&}'
         for begin,finish,number in countdown_intervals(a,b):
-            lines.append(f'Dialogue: 2,{ass_time(begin)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}{number}')
+            lines.append(f'Dialogue: 2,{ass_time(begin)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}Próximo verso em {number} s')
     finish=max(times[-1]+.02,duration or max(cues[-1].end+3,times[-1]+6))
     if fast:
         # A translucent dark panel behind the lyrics improves contrast on busy AMVs.
@@ -894,7 +907,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         points=sorted(points)
         for a,b in zip(points,points[1:]): visible(a,b,i)
         if i+1<len(cues) and c.end_known and cues[i+1].start_known:
-            pause_indicator(c.end,cues[i+1].start)
+            # Never announce a pause while another explicitly timed verse is still sung.
+            known_end=max(item.end for item in cues[:i+1] if item.end_known)
+            if start<=c.end and times[i+1]<=finish:
+                pause_indicator(max(start,known_end),times[i+1])
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
 AMV_MODE='AMV (anime)'
