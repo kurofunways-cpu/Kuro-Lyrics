@@ -178,3 +178,21 @@ Não identifica casais, lutas ou emoções pelo conteúdo visual; a classificaç
 é aproximada. A primeira importação pode demorar. Use apenas mídias
 que você tem direito de reutilizar. Não publica nem envia clipes na importação.
 Limites: 512 MiB por clipe e 20 GiB de vídeos por ZIP.
+
+11. PLAYLISTS DO YOUTUBE (2.5)
+Selecione Desativado (padrão), Por gênero, Por artista, Por estilo AMV
+ou Manual. Por gênero usa a tag genre do áudio, sem adivinhar o gênero.
+Por artista usa a tag artist ou o prefixo Artista - Música do arquivo.
+Sem metadados, usa Sem gênero ou Artista desconhecido. Por estilo AMV
+usa o perfil identificado ou escolhido. Manual aceita nome de playlist,
+URL ou ID; Listar permite selecionar uma playlist do próprio canal.
+Se não existir pelo nome, cria uma playlist privada. Nenhuma playlist
+é tornada pública automaticamente. Vídeos não públicos só entram em
+playlists privadas. A autorização adicional do Google pode ser necessária.
+O programa adiciona o vídeo depois do upload e verifica se já está na lista.
+Adicionar à playlist permite escolher um MP4 local já enviado e registrado,
+sem reenviar o vídeo. Se a inclusão falhar, preserva versões anteriores.
+Antes de excluir um duplicado remoto, procura playlists do mesmo canal
+que contenham a versão antiga e adiciona o substituto. Se houver erro,
+preserva a versão antiga. Playlists de terceiros não são alteradas.
+Não há garantia de manter a posição exata do vídeo nas playlists.
