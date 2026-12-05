@@ -581,10 +581,13 @@ def complete_pending_times(text,duration,recognize,log=print):
     return '\n'.join(result)+'\n',count,total
 
 
+ALIGN_MODELS=('base','small','medium','large-v3-turbo','large-v3')
+DEFAULT_ALIGN_MODEL='large-v3'
+
 _alignment_lock=threading.Lock()
 _alignment_cache=None
 
-def align_lyrics_local(audio,text,log=print,language='pt',model_size='small',pending_only=False):
+def align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_ALIGN_MODEL,pending_only=False):
     """Only one local recognition job per application process."""
     if not _alignment_lock.acquire(blocking=False):
         raise RuntimeError('Já existe uma sincronização em andamento neste aplicativo.')
@@ -593,7 +596,7 @@ def align_lyrics_local(audio,text,log=print,language='pt',model_size='small',pen
     finally:
         _alignment_lock.release()
 
-def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small',pending_only=False):
+def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_ALIGN_MODEL,pending_only=False):
     """Opt-in local acoustic timing. No transcription is saved or displayed."""
     import sys
     global _alignment_cache
@@ -605,7 +608,7 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small',pe
     _,duration=audio_details(audio)
     if not duration or not math.isfinite(duration) or duration>1800:
         raise ValueError('Selecione uma música de até 30 minutos com duração válida.')
-    if model_size not in ('base','small','medium'): raise ValueError('Modelo de sincronização inválido.')
+    if model_size not in ALIGN_MODELS: raise ValueError('Modelo de sincronização inválido.')
     cache_key=(file_digest(audio),language,model_size)
     if not pending_only and _alignment_cache is not None and _alignment_cache[0]==cache_key:
         log('Reaproveitando os tempos reconhecidos nesta sessão; não é necessário analisar o áudio novamente.')
