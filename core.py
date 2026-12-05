@@ -248,9 +248,74 @@ def embedded_lrc(audio,log):
     except Exception as exc: log('Metadados de letra indisponíveis: '+str(exc)[:100])
     return []
 
+def manual_lyric_path(audio):
+    return ROOT/'letras'/'manuais'/(file_digest(audio)+'.lrc')
+
+def format_lrc_stamp(seconds):
+    cs=max(0,round(float(seconds)*100))
+    minute,cs=divmod(cs,6000); second,cs=divmod(cs,100)
+    return f'[{minute:02d}:{second:02d}.{cs:02d}]'
+
+def cues_to_manual_lrc(cues):
+    rows=[]
+    cues=sorted(cues,key=lambda x:x.start)
+    for i,c in enumerate(cues):
+        rows.append(format_lrc_stamp(c.start)+c.text)
+        if c.end_known and c.end>c.start and (i+1==len(cues) or c.end<cues[i+1].start):
+            rows.append(format_lrc_stamp(c.end))
+    return '\n'.join(rows)+'\n'
+
+def validate_manual_lrc(text,duration=None):
+    """Require one explicit, increasing timestamp per nonblank line."""
+    if len(text)>500000: raise ValueError('Letra muito longa.')
+    previous=-1
+    count=0
+    for n,line in enumerate(text.splitlines(),1):
+        if not line.strip(): continue
+        m=re.fullmatch(r'\s*\[(\d+):([0-5]\d)(?:[.:](\d{1,3}))?\](.*)',line)
+        if not m: raise ValueError(f'Linha {n}: marque o tempo antes de salvar.')
+        minute,second,fraction,lyric=m.groups()
+        t=int(minute)*60+int(second)+float('0.'+fraction) if fraction else int(minute)*60+int(second)
+        if t<=previous: raise ValueError(f'Linha {n}: o tempo deve ser maior que o anterior.')
+        if duration and t>duration+.005: raise ValueError(f'Linha {n}: tempo além do final da música.')
+        if re.search(r'\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]',lyric):
+            raise ValueError(f'Linha {n}: use apenas um tempo por linha.')
+        if lyric.strip():
+            if duration and t>=duration: raise ValueError(f'Linha {n}: verso após o final da música.')
+            count+=1
+        previous=t
+    if not count: raise ValueError('Cole pelo menos um verso e marque o tempo.')
+    return parse_lrc(text)
+
+def save_manual_lyrics(audio,text):
+    _,duration=audio_details(audio)
+    if not duration or not math.isfinite(duration): raise ValueError('Duração do áudio indisponível.')
+    validate_manual_lrc(text,duration)
+    path=manual_lyric_path(audio)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        tmp.write_text(text.rstrip()+'\n',encoding='utf-8')
+        os.replace(tmp,path)
+    finally: tmp.unlink(missing_ok=True)
+    return path
+
+def prepare_lyric_preview(audio,dest):
+    """Decode a local preview for seekable playback; never upload audio."""
+    run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','2','-ar','44100',
+                '-c:a','libvorbis','-q:a','4',dest])
+
 def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,search_title='',search_artist=''):
     audio=Path(audio)
     # Explicitly selected local file takes priority; never modify its text.
+    if not lyric_file:
+        try: manual=manual_lyric_path(audio)
+        except OSError: manual=None
+        if manual and manual.is_file():
+            log('Usando letra manual salva para esta gravação.')
+            cues=read_lrc(manual)
+            if not cues: raise RuntimeError('Letra manual sem tempos válidos. Abra o editor manual.')
+            return cues
     lrc=Path(lyric_file) if lyric_file else audio.with_suffix('.lrc')
     if lrc.is_file():
         log('Usando letra sincronizada local: '+lrc.name)
@@ -278,7 +343,7 @@ def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,sea
                 cache.write_text(original,encoding='utf-8')
             except OSError as exc: log('Cache de letra indisponível: '+str(exc)[:100])
         return cues
-    raise RuntimeError('Não encontrei letra sincronizada compatível na LRCLIB. Use Buscar LRC na web para procurar em outras fontes, baixe o .lrc e selecione-o em Escolher LRC. Nenhuma IA será usada.')
+    raise RuntimeError('Não encontrei letra sincronizada compatível na LRCLIB. Use Letra manual para colar e sincronizar a letra, ou Buscar LRC na web para procurar em outras fontes. Nenhuma IA será usada.')
 
 def join_fragments(cues):
     """Keep short continuations attached, without changing their word timestamps."""
