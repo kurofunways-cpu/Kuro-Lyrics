@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.6
+KURO LYRICS — versão 2.6.1
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -208,3 +208,11 @@ erradas. Letras sem tempos não geram karaokê automaticamente. Se não
 houver letra compatível, tente os campos Título/Artista ou escolha LRC.
 Não há transcrição de fallback, correção, complemento ou tradução por IA.
 Documentação: https://lrclib.net/docs
+
+13. BUSCA MELHORADA (2.6.1)
+Remove créditos de produção do nome pesquisado, testa variantes de grafia
+como Namoral / Na Moral e créditos de artista colaborador explícitos.
+O log informa duração e candidatos incompatíveis. Mantém a tolerância
+online de 2 segundos e não usa IA. Se LRCLIB falhar, Buscar LRC na web
+abre uma busca no navegador; baixe um LRC autorizado, confira os tempos
+e selecione Escolher LRC. Essa alternativa não baixa automaticamente.
