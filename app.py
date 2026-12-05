@@ -46,7 +46,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.2 — Modo AMV'); self.geometry('870x720'); self.minsize(750,640)
+        super().__init__(); self.title('Kuro Lyrics 2.2.1 — Modo AMV'); self.geometry('870x720'); self.minsize(750,640)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
