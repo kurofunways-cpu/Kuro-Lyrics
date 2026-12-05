@@ -436,3 +436,11 @@ quando repetem o nome da música. Preservam comentários pessoais sem
 inventar opiniões, acrescentam o nome da música e hashtags pertinentes,
 e conservam os créditos disponíveis e avisos necessários. Novos uploads
 usam o mesmo formato. Use Editar publicados... para revisar os antigos.
+
+32. CRÉDITOS SIMPLIFICADOS (3.8)
+Remove identificação redundante pelo nome do arquivo quando coincide
+com o título, simplifica avisos automáticos e mantém créditos conhecidos.
+Os grupos de clipes locais continuam identificados como não verificados.
+Hashtags são separadas em termos curtos da música, artistas/nomes e versão.
+Corrige parênteses incompletos e evita cortar títulos no meio de palavras.
+Use Editar publicados... para revisar descrições anteriores.
