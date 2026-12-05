@@ -1066,6 +1066,7 @@ def upload_video(video, title, privacy, log):
 # Local provenance: no lyrics, audio or credentials are stored in the index.
 INDEX = OUTPUT / '.kuro_index'
 REPLACE_REMOTE = OUTPUT / '.replace_youtube'
+REPLACE_PUBLIC = OUTPUT / '.replace_youtube_public'
 
 def file_digest(path):
     h=hashlib.sha256()
@@ -1146,15 +1147,30 @@ def set_remote_enabled(enabled):
         REPLACE_REMOTE.touch()
     else:
         REPLACE_REMOTE.unlink(missing_ok=True)
+        REPLACE_PUBLIC.unlink(missing_ok=True)
+
+def public_replace_enabled():
+    return remote_enabled() and REPLACE_PUBLIC.is_file()
+
+def set_public_replace_enabled(enabled):
+    if enabled:
+        if not remote_enabled(): raise ValueError('Ative primeiro a exclusão de duplicados do YouTube.')
+        REPLACE_PUBLIC.touch()
+    else:
+        REPLACE_PUBLIC.unlink(missing_ok=True)
 
 def replace_youtube(record,log):
-    if not record or not remote_enabled(): return
+    if not record or not remote_enabled():
+        log('Exclusão de duplicados do YouTube desativada ou sem registro.')
+        return
     new_id=record.get('youtube_id','')
-    if not re.fullmatch(r'[A-Za-z0-9_-]{11}',new_id): return
+    if not isinstance(new_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{11}',new_id):
+        log('Este vídeo não tem um envio registrado no YouTube. Nenhum vídeo excluído.'); return
     old_records=[old for old in duplicates(record) if isinstance(old.get('youtube_id'),str)
                  and re.fullmatch(r'[A-Za-z0-9_-]{11}',old['youtube_id'])
                  and old['youtube_id']!=new_id]
-    if not old_records: return
+    if not old_records:
+        log('Nenhum duplicado anterior registrado no YouTube encontrado.'); return
     try:
         from googleapiclient.discovery import build
         service=build('youtube','v3',credentials=credentials(log,allow_delete=True),cache_discovery=False)
@@ -1166,7 +1182,10 @@ def replace_youtube(record,log):
             if not items: break
             candidate=items[0]
             status=candidate.get('status',{})
-            if status.get('privacyStatus') not in ('private','unlisted'): break
+            if status.get('privacyStatus') not in ('private','unlisted','public'):
+                log('Visibilidade do novo vídeo não confirmada.'); break
+            if status.get('privacyStatus')=='public' and not public_replace_enabled():
+                log('Novo vídeo público; habilite a opção de incluir públicos.'); break
             if status.get('uploadStatus') in ('failed','rejected','deleted'): break
             if status.get('uploadStatus')=='processed' and candidate.get('processingDetails',{}).get('processingStatus')=='succeeded':
                 new=candidate; break
@@ -1176,6 +1195,7 @@ def replace_youtube(record,log):
             return
         channel=new.get('snippet',{}).get('channelId')
         if not channel: return
+        new_privacy=new.get('status',{}).get('privacyStatus')
         for old in old_records:
             if not remote_enabled(): return
             vid=old['youtube_id']
@@ -1183,9 +1203,15 @@ def replace_youtube(record,log):
                 items=service.videos().list(part='snippet,status',id=vid).execute().get('items',[])
                 if not items: continue
                 info=items[0]
-                if info.get('snippet',{}).get('channelId')!=channel or info.get('status',{}).get('privacyStatus') not in ('private','unlisted'):
-                    log('Vídeo anterior público ou de outro canal; preservado: '+vid)
-                    continue
+                if info.get('snippet',{}).get('channelId')!=channel:
+                    log('Vídeo de outro canal; preservado: '+vid); continue
+                old_privacy=info.get('status',{}).get('privacyStatus')
+                if old_privacy=='public':
+                    if not public_replace_enabled() or new_privacy!='public':
+                        log('Vídeo público preservado: exige autorização e substituto público processado: '+vid); continue
+                elif old_privacy not in ('private','unlisted'):
+                    log('Visibilidade desconhecida; preservado: '+vid); continue
+                if not remote_enabled(): return
                 service.videos().delete(id=vid).execute()
                 old['youtube_id']=''
                 write_record(old)
