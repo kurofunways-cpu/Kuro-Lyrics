@@ -121,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/1.9 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -460,14 +460,14 @@ def background_scenes(cues,duration):
     # Scenes follow lyric sections, not individual words. A minimum duration
     # avoids rapid flashing, and a maximum gives long sections some movement.
     total=max(1,math.ceil(duration*24))
-    step=12*24
+    step=5*24
     scenes=[]
     for start in range(0,total,step):
         end=min(total,start+step)
         a,b=start/24,end/24
         text=' '.join(c.text for c in cues if c.start<b and c.end>a)
         theme=theme_for(text)
-        if theme=='abstrato' and scenes: theme=scenes[-1][2]
+        if theme=='abstrato' and scenes and text.strip(): theme=scenes[-1][2]
         scenes.append((start,end,theme))
     return scenes
 
@@ -558,15 +558,142 @@ def illustrated_background(path,theme,seed):
     im=np.clip(im*vignette[...,None],0,255).astype('uint8')
     path.write_bytes(f'P6\n{w} {h}\n255\n'.encode('ascii')+im.tobytes())
 
-def smart_background(temp,cues,duration,size,mode,library,log):
-    """Render a muted, themed background at 24fps; no audio or network access."""
+# Generic, curated visual searches; never send song titles or lyrics to Commons.
+PHOTO_SEARCHES={
+    'amor':('roses soft light','sunset landscape','flower closeup'),
+    'tristeza':('misty lake landscape','fog forest','empty beach'),
+    'chuva':('rain drops window','rainy city street','storm clouds landscape'),
+    'noite':('milky way night sky','moon clouds','night mountain landscape'),
+    'estrada':('winding road landscape','railway landscape','desert highway'),
+    'sonho':('castle landscape','nebula space','misty mountain landscape'),
+    'infancia':('meadow wildflowers','kite sky','sunlit park landscape'),
+    'cidade':('city skyline twilight','city street night','urban architecture'),
+    'natureza':('forest sunlight','mountain lake landscape','waterfall forest'),
+    'mar':('ocean waves coast','rocky coastline','sunset ocean'),
+    'festa':('fireworks night sky','city lights bokeh','concert stage lights'),
+    'abstrato':('nebula space','aurora night sky','mountain fog landscape')
+}
+COMMONS_CACHE=ROOT/'fundos'/'.commons_cache'
+COMMONS_AGENT='KuroLyrics/2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
+
+def commons_photos(query,log):
+    """Only CC0 / explicitly public-domain photographs; no account or API key."""
+    params={'action':'query','format':'json','formatversion':'2','generator':'search',
+            'gsrnamespace':'6','gsrlimit':'35','gsrsearch':query+' filetype:bitmap',
+            'prop':'imageinfo','iiprop':'url|size|mime|extmetadata',
+            'iiurlwidth':'1280','iiextmetadatafilter':'LicenseShortName|License|UsageTerms|Restrictions|Artist|Credit|AttributionRequired'}
+    req=Request('https://commons.wikimedia.org/w/api.php?'+urlencode(params),
+                headers={'User-Agent':COMMONS_AGENT,'Accept':'application/json'})
+    with urlopen(req,timeout=10) as response:
+        payload=json.loads(response.read(5_000_000))
+    results=[]
+    for page in payload.get('query',{}).get('pages',[]):
+        info=(page.get('imageinfo') or [{}])[0]
+        meta=info.get('extmetadata',{})
+        def val(key): return str(meta.get(key,{}).get('value','')).strip()
+        license_name=val('LicenseShortName').casefold()
+        license_id=val('License').casefold()
+        if license_name not in ('cc0','cc0 1.0','public domain','public domain mark','public domain mark 1.0') and license_id not in ('cc-zero','pd','cc-pd-mark'): continue
+        if val('Restrictions') or val('AttributionRequired').casefold()=='true': continue
+        if info.get('mime')!='image/jpeg': continue
+        width,height=info.get('width',0),info.get('height',0)
+        if width<1000 or height<600 or not 1.25<=width/max(1,height)<=3.3: continue
+        title=str(page.get('title',''))
+        if re.search(r'\b(map|diagram|logo|flag|poster|drawing|illustration|chart|screenshot|coat of arms)\b',title,re.I): continue
+        url=info.get('thumburl') or info.get('url')
+        if not isinstance(url,str) or not url.startswith('https://upload.wikimedia.org/'): continue
+        source=info.get('descriptionurl')
+        if not isinstance(source,str) or not source.startswith('https://commons.wikimedia.org/'): continue
+        results.append({'id':str(page.get('pageid',title)),'url':url,'source':source,
+                        'title':title,'license':val('LicenseShortName') or val('License')})
+    return results
+
+def cached_commons_photo(row):
+    key=hashlib.sha256(row['url'].encode()).hexdigest()[:32]
+    COMMONS_CACHE.mkdir(parents=True,exist_ok=True)
+    path=COMMONS_CACHE/(key+'.jpg')
+    if path.is_file() and path.stat().st_size>1024: return path
+    req=Request(row['url'],headers={'User-Agent':COMMONS_AGENT,'Accept':'image/jpeg'})
+    with urlopen(req,timeout=12) as response:
+        raw=response.read(12_000_001)
+    if not 1024<len(raw)<=12_000_000 or raw[:2]!=b'\xff\xd8': raise ValueError('Foto inválida.')
+    temp=path.with_suffix('.tmp')
+    try:
+        temp.write_bytes(raw); os.replace(temp,path)
+    finally: temp.unlink(missing_ok=True)
+    return path
+
+def cinematic_background(path,theme,seed):
+    """Textured cinematic abstract fallback, not a photograph or AI image."""
+    import numpy as np
+    rng=np.random.default_rng(seed)
+    h,w=540,960
+    y,x=np.mgrid[0:h,0:w].astype(np.float32)
+    x/=w; y/=h
+    palettes={
+      'amor':((31,20,29),(134,52,48),(231,155,100)),
+      'tristeza':((12,24,32),(48,77,91),(126,152,166)),
+      'chuva':((9,24,36),(38,73,91),(125,174,187)),
+      'noite':((9,13,31),(36,48,82),(109,139,193)),
+      'estrada':((21,22,29),(101,66,50),(235,161,96)),
+      'sonho':((15,18,40),(77,50,112),(185,137,203)),
+      'infancia':((26,42,45),(83,113,88),(219,176,112)),
+      'cidade':((12,19,29),(49,60,79),(225,135,81)),
+      'natureza':((12,32,28),(45,93,76),(160,188,128)),
+      'mar':((9,28,44),(29,85,113),(113,181,192)),
+      'festa':((21,14,39),(88,43,99),(229,138,178)),
+      'abstrato':((13,20,33),(45,68,95),(145,176,203))}
+    dark,mid,light=[np.asarray(c,dtype=np.float32) for c in palettes.get(theme,palettes['abstrato'])]
+    cx,cy=rng.uniform(.1,.9),rng.uniform(.12,.88)
+    dx,dy=(x-cx)*1.6,y-cy
+    glow=np.exp(-(dx*dx+dy*dy)*rng.uniform(4,12))
+    n=np.zeros((h,w),np.float32)
+    for k in range(10):
+        angle=rng.uniform(0,6.283); freq=rng.uniform(3,28)
+        n+=np.sin((x*np.cos(angle)+y*np.sin(angle))*freq+rng.uniform(0,6.283))/(k+2)
+    n=(n-n.min())/max(.001,n.max()-n.min())
+    base=np.clip(.15+.65*glow+.23*n,0,1)
+    im=dark[None,None,:]+base[...,None]*(mid-dark)[None,None,:]
+    style=seed%4
+    if style==0:
+        # Soft, out-of-focus light bokeh.
+        for _ in range(25):
+            a,b=rng.uniform(0,1,2); radius=rng.uniform(.008,.065)
+            halo=np.exp(-(((x-a)*1.6)**2+(y-b)**2)/(radius*radius))
+            im+=halo[...,None]*light[None,None,:]*rng.uniform(.07,.22)
+    elif style==1:
+        # Layered atmospheric horizons, without flat cartoon silhouettes.
+        for i in range(5):
+            ridge=.46+i*.11+.08*np.sin(x*(5+i*2)+seed+i)+.025*np.sin(x*(16+i*3)+i)
+            opacity=np.clip((y-ridge)*12,0,1)*.34
+            im=im*(1-opacity[...,None])+dark[None,None,:]*opacity[...,None]
+        im+=np.exp(-((y-.48)**2)*100)[...,None]*glow[...,None]*light*.18
+    elif style==2:
+        # Long-exposure-like streaks and flowing light.
+        for i in range(7):
+            curve=.14+i*.11+.12*np.sin(x*5+seed+i*.3)
+            band=np.exp(-((y-curve)**2)*rng.uniform(120,500))
+            im+=band[...,None]*light*rng.uniform(.035,.12)
+    else:
+        # Fine luminous particles in a textured haze.
+        for _ in range(30):
+            a,b=rng.uniform(0,1,2); radius=rng.uniform(.002,.016)
+            spot=np.exp(-(((x-a)*1.6)**2+(y-b)**2)/(radius*radius))
+            im+=spot[...,None]*light*rng.uniform(.13,.5)
+    im+=rng.normal(0,1.9,(h,w,1))
+    vignette=1-.42*np.clip(((x-.5)*1.5)**2+(y-.5)**2,0,1)
+    im=np.clip(im*vignette[...,None],0,255).astype('uint8')
+    path.write_bytes(f'P6\n{w} {h}\n255\n'.encode('ascii')+im.tobytes())
+
+def smart_background(temp,cues,duration,size,mode,library,log,credits=None):
+    """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
         raise ValueError('Não foi possível determinar a duração do áudio.')
     w,h=size
     root=Path(library) if library else BACKGROUND_ROOT
     if root==BACKGROUND_ROOT: prepare_background_library()
     scenes=background_scenes(cues,duration)
-    clips=[]
+    clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
     for index,(start,end,theme) in enumerate(scenes):
         frames=end-start; seconds=frames/24
         photos=[]; videos=[]
@@ -583,30 +710,55 @@ def smart_background(temp,cues,duration,size,mode,library,log):
         if mode=='Inteligente (misto)':
             pool=(videos or photos) if index%3==2 else (photos or videos)
         clip=temp/f'scene_{index:05d}.mp4'
-        asset=pool[index%len(pool)] if pool else None
+        fresh=[p for p in pool if str(p.resolve()) not in used]
+        asset=fresh[index%len(fresh)] if fresh else None
+        online_row=None
+        if asset is None and network_failures<2:
+            queries=PHOTO_SEARCHES.get(theme,PHOTO_SEARCHES['abstrato'])
+            for query in (*queries[index%len(queries):],*queries[:index%len(queries)]):
+                if query not in searches:
+                    try:
+                        searches[query]=commons_photos(query,log)
+                    except Exception as exc:
+                        searches[query]=[]; network_failures+=1
+                        log('Fotos online indisponíveis: '+str(exc)[:100])
+                if network_failures>=2: break
+                candidates=[row for row in searches[query] if row['id'] not in used_online]
+                for row in candidates[:3]:
+                    try:
+                        asset=cached_commons_photo(row); online_row=row
+                        used_online.add(row['id']); break
+                    except Exception:
+                        used_online.add(row['id']); network_failures+=1
+                        if network_failures>=2: break
+                if asset or network_failures>=2: break
         def encode(asset):
             photo=asset.suffix.lower() not in VIDEO_EXT
             if photo:
                 inp=['-i',asset]
-                speed=0.00028 if mode=='Inteligente (fotos)' else 0.00042
-                zoom=f'min(1.14,1.0+on*{speed})'
+                speed=0.00055 if mode=='Inteligente (fotos)' else 0.00078
+                zoom=f'1.02+on*{speed}' if index%2==0 else f'max(1.02,1.13-on*{speed})'
                 vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
                     f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
             else:
                 inp=['-stream_loop','-1','-i',asset]
                 vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
-            fade=min(.35,seconds/4)
+            fade=min(.10,seconds/4)
             vf+=f',setsar=1,eq=brightness=-0.16:saturation=0.82,fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f},format=yuv420p'
             run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
-        log(f'Fundo {index+1}/{len(scenes)} — {theme}'+(' (biblioteca)' if asset else ' (ilustração automática)'))
+        source='foto Wikimedia Commons' if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
+        log(f'Fundo {index+1}/{len(scenes)} — {theme} ({source})')
         if asset:
-            try: encode(asset)
+            try:
+                encode(asset)
+                used.add(str(asset.resolve()))
+                if online_row and credits is not None: credits.append(online_row)
             except Exception:
-                log('Mídia local inválida; usando ilustração automática.')
+                log('Mídia inválida; usando fundo abstrato.')
                 asset=None
         if asset is None:
             art=temp/f'art_{index:05d}.ppm'
-            illustrated_background(art,theme,index+1)
+            cinematic_background(art,theme,index+1)
             encode(art)
         clips.append(clip)
     listing=temp/'background_concat.txt'
@@ -623,12 +775,12 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         try: _, duration=audio_details(audio)
         except Exception: duration=None
         write_ass(temp/'lyrics.ass', cues, duration)
-        smart=None
+        smart=None; credits=[]
         if background_mode in BACKGROUND_MODES[1:]:
             try:
-                smart=smart_background(temp,cues,duration,size,background_mode,library,log)
+                smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits)
             except Exception as exc:
-                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220])
+                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear()
         if smart:
             visual=['-i',smart]
         elif background:
@@ -643,6 +795,10 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         try:
             run_ffmpeg([*visual,'-i',audio,'-map','0:v:0','-map','1:a:0','-vf',vf,'-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',partial], cwd=temp)
             os.replace(partial,dest)
+            if credits:
+                try:
+                    dest.with_suffix('.fontes.txt').write_text('\n'.join(f"{row['title']} — {row['license']} — {row['source']}" for row in credits)+'\n',encoding='utf-8')
+                except OSError as exc: log('Não foi possível salvar as fontes das fotos: '+str(exc)[:100])
         finally:
             partial.unlink(missing_ok=True)
     log(f'Vídeo salvo: {dest}')
