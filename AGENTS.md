@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.3.1**.
-Último commit funcional revisado para este resumo: `4cf1d97416460491253ca6d8bddd60eb02378175`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.4**.
+Último commit funcional revisado para este resumo: `515265ce782ce08f9529df6bfa24ea130189ae0e`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -105,3 +105,6 @@ Leia este documento e os arquivos relevantes do repositório conectado. Confirme
 
 ## Duplicados públicos (2.3.1)
 Feedback: três vídeos duplicados estavam públicos e eram preservados pela regra anterior. Nova opção Incluir vídeos públicos duplicados, desativada inicialmente e com consentimento explícito, salva em videos/.replace_youtube_public. Só permite apagar públicos se o substituto público estiver processado, no mesmo canal e corresponder aos registros locais. O botão Limpar duplicados existentes permite selecionar o MP4 local já enviado que será mantido, sem novo upload. Não apaga por título apenas, não apaga vídeos sem registro. Logs mostram impedimentos. Não foi testada exclusão real nem houve exclusão de vídeos durante a publicação da atualização.
+
+## Importação automática de clipes (2.4)
+Usuário baixou ZIPs de clipes agrupados por anime e não quer separar manualmente. Novos botões Importar ZIP de animes (múltiplos arquivos) e Importar pasta de clipes (recursivo). Copia apenas vídeos, preserva originais, valida entradas ZIP, limita tamanho, deduplica SHA-256 e registra duração e intensidade de movimento por FFmpeg/numpy em anime/importados/.kuro_clips.json. A montagem AMV prefere clipes locais importados a fotos e fontes online, alterna animes, evita repetição até esgotar a biblioteca e favorece movimento baixo no romance e alto na ação. Não reconhece semanticamente casais/lutas; classificação aproximada. Importação não publica arquivos; somente mídias autorizadas. Ainda não testado no Windows com ZIPs reais. Próximos testes: importação, duplicados, arquivos corrompidos, seleção por perfil e renderização.
