@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.6.1
+KURO LYRICS — versão 2.7
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -216,3 +216,19 @@ O log informa duração e candidatos incompatíveis. Mantém a tolerância
 online de 2 segundos e não usa IA. Se LRCLIB falhar, Buscar LRC na web
 abre uma busca no navegador; baixe um LRC autorizado, confira os tempos
 e selecione Escolher LRC. Essa alternativa não baixa automaticamente.
+
+14. LEITURA E SINCRONIZAÇÃO (2.7)
+Leitura Automático (padrão) identifica trechos rápidos pela frequência
+dos versos e palavras por segundo. Normal mantém dois versos anteriores
+e dois seguintes; Leitura rápida mantém um anterior e três seguintes,
+com painel escuro translúcido e contornos reforçados. A frase anterior
+imediata permanece legível em branco; a atual é amarela. Sem animação
+de rolagem, para reduzir deslocamento visual. Se a fonte indicar um fim
+que se sobrepõe ao próximo verso, ambos continuam destacados enquanto
+necessário. A contagem só aparece em pausas com tempos conhecidos.
+Ajuste da letra (s): positivo atrasa, negativo adianta. Exemplo: +0.5
+atrasa a letra em meio segundo, sem mudar o áudio nem o arquivo LRC.
+O ajuste vale para a próxima geração e retorna a zero; o modo de leitura
+é salvo. Use 0 quando os tempos estiverem corretos. Se o desvio variar
+pela música, procure um LRC da gravação correta. Não há IA nem correção
+ou sincronização inventada. Teste visual e auditivo no Windows pendente.
