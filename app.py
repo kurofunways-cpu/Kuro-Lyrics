@@ -6,7 +6,7 @@ import core
 
 PREFERENCES = core.ROOT / 'videos' / '.kuro_preferences.json'
 DEFAULTS = {'model':'small','language':'Automático','privacy':'Privado',
-            'auto':True,'replace_local':True,'background':'','music_folder':'','background_mode':'Inteligente (misto)','background_library':'','playlist_mode':'Desativado','playlist_manual':'','reading_mode':'Automático','auto_align':True,'align_model':'small'}
+            'auto':True,'replace_local':True,'background':'','music_folder':'','background_mode':'Inteligente (misto)','background_library':'','playlist_mode':'Desativado','playlist_manual':'','reading_mode':'Automático','auto_align':True,'align_model':core.DEFAULT_ALIGN_MODEL}
 
 def load_preferences():
     result=DEFAULTS.copy()
@@ -15,11 +15,13 @@ def load_preferences():
     except (OSError,ValueError):
         return result
     if not isinstance(data,dict): return result
-    choices={'model':('base','small','medium'),'align_model':('base','small','medium'),
+    choices={'model':('base','small','medium'),'align_model':core.ALIGN_MODELS,
              'language':('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),
              'privacy':('Privado','Não listado','Público'),'background_mode':core.BACKGROUND_MODES,'playlist_mode':core.PLAYLIST_MODES,'reading_mode':core.READING_MODES}
     for key,allowed in choices.items():
         if data.get(key) in allowed: result[key]=data[key]
+    # Migrate existing installations once, then honor later user selections.
+    if data.get('align_model_revision')!=1: result['align_model']=core.DEFAULT_ALIGN_MODEL
     for key in ('auto','replace_local','auto_align'):
         if isinstance(data.get(key),bool): result[key]=data[key]
     for key in ('background','music_folder','background_library'):
@@ -47,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.2 — Sincronização por trechos'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.3 — Whisper Large-v3'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -116,7 +118,7 @@ class App(tk.Tk):
         self.auto_timing_btn=ttk.Button(left,text='Sincronizar com IA (só tempos)',command=lambda:self.edit_manual_lyric(auto_align=True)); self.auto_timing_btn.pack(anchor='w',pady=(2,2))
         align_row=ttk.Frame(left); align_row.pack(fill='x')
         self.align_check=ttk.Checkbutton(align_row,text='IA nos tempos ao gerar',variable=self.auto_align,command=self.save_preferences); self.align_check.pack(side='left')
-        self.align_model_box=ttk.Combobox(align_row,textvariable=self.align_model,values=('base','small','medium'),state='readonly',width=8); self.align_model_box.pack(side='right'); self.align_model_box.bind('<<ComboboxSelected>>',self.save_preferences)
+        self.align_model_box=ttk.Combobox(align_row,textvariable=self.align_model,values=core.ALIGN_MODELS,state='readonly',width=14); self.align_model_box.pack(side='right'); self.align_model_box.bind('<<ComboboxSelected>>',self.save_preferences)
         ttk.Label(left,text='Texto ou LRC. Vazio = busca automática.',style='Sub.TLabel').pack(anchor='w')
         paste_area=ttk.Frame(left); paste_area.pack(fill='both',expand=True)
         self.pasted_lyrics=tk.Text(paste_area,height=7,width=38,wrap='word',undo=True,bg='#0e1422',fg='#f2f4fa',insertbackground='white',relief='flat',font=('Consolas',11))
@@ -131,7 +133,7 @@ class App(tk.Tk):
     def save_preferences(self,*_):
         try:
             store_preferences({'background':self.background.get(),'privacy':self.privacy.get(),
-                               'auto':self.auto.get(),'replace_local':self.replace_local.get(),'auto_align':self.auto_align.get(),'align_model':self.align_model.get(),
+                               'auto':self.auto.get(),'replace_local':self.replace_local.get(),'auto_align':self.auto_align.get(),'align_model':self.align_model.get(),'align_model_revision':1,
                                'music_folder':self.music_folder,'background_mode':self.background_mode.get(),'background_library':self.background_library.get(),'playlist_mode':self.playlist_mode.get(),'reading_mode':self.reading_mode.get(),'playlist_manual':('ID:'+self.playlist_choices[self.playlist_manual.get()] if self.playlist_manual.get() in self.playlist_choices else self.playlist_manual.get())[:150]})
             self.pref_warning=False
         except (OSError,ValueError) as exc:
@@ -508,7 +510,7 @@ class ManualLyrics(tk.Toplevel):
         self.align_btn=ttk.Button(alignment,text='Sincronizar automaticamente (IA)',command=self.align_automatic,state='disabled'); self.align_btn.pack(side='left')
         self.align_language=tk.StringVar(value='Português'); self.align_model=tk.StringVar(value=parent.align_model.get())
         ttk.Combobox(alignment,textvariable=self.align_language,values=('Português','Automático','Inglês','Espanhol'),state='readonly',width=12).pack(side='left',padx=5)
-        ttk.Combobox(alignment,textvariable=self.align_model,values=('base','small','medium'),state='readonly',width=8).pack(side='left',padx=4)
+        ttk.Combobox(alignment,textvariable=self.align_model,values=core.ALIGN_MODELS,state='readonly',width=14).pack(side='left',padx=4)
         self.pending_btn=ttk.Button(alignment,text='Completar pendentes',command=lambda:self.align_automatic(pending_only=True),state='disabled'); self.pending_btn.pack(side='left',padx=4)
         area=ttk.Frame(frame); area.pack(fill='both',expand=True,pady=8)
         self.text=tk.Text(area,wrap='word',undo=True,font=('Consolas',12),bg='#0e1422',fg='#f2f4fa',insertbackground='white')
