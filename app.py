@@ -1,7 +1,7 @@
 import os, queue, subprocess, sys, threading, traceback, webbrowser, json, tempfile, time, re
 from pathlib import Path
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 import core
 
 PREFERENCES = core.ROOT / 'videos' / '.kuro_preferences.json'
@@ -47,8 +47,8 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.0 — Letra protegida'); self.geometry('960x820'); self.minsize(750,700)
-        self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None
+        super().__init__(); self.title('Kuro Lyrics 3.1 — Créditos no YouTube'); self.geometry('960x820'); self.minsize(750,700)
+        self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
         self.playlist_mode=tk.StringVar(value=prefs['playlist_mode']); self.playlist_manual=tk.StringVar(value=prefs['playlist_manual']); self.playlist_choices={}
@@ -65,6 +65,7 @@ class App(tk.Tk):
         self.publish_btn=ttk.Button(row,text='Publicar vídeo salvo...',command=self.publish_saved); self.publish_btn.pack(side='left',padx=4)
         self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=4)
         self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
+        self.credits_btn=ttk.Button(row,text='Créditos...',command=self.edit_credits); self.credits_btn.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
         ttk.Label(row,text='Playlist: ').pack(side='left')
@@ -123,7 +124,7 @@ class App(tk.Tk):
         paste_scroll.pack(side='right',fill='y'); self.pasted_lyrics.pack(side='left',fill='both',expand=True)
         ttk.Label(right,text='Registro de atividades',style='Sub.TLabel').pack(anchor='w')
         self.log_box=tk.Text(right,height=7,width=38,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True)
-        self.controls=[self.choose,self.publish_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.publish_btn,self.credits_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
@@ -227,7 +228,7 @@ class App(tk.Tk):
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
         except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
-    def review_auto_alignment(self,audio,source,search_title,search_artist,lyric_file,delay):
+    def review_auto_alignment(self,audio,source,search_title,search_artist,lyric_file,delay,lyric_origin=''):
         if self.busy: return
         editor=ManualLyrics(self,audio,initial_text=source,auto_align=True)
         editor.dirty=True
@@ -237,7 +238,9 @@ class App(tk.Tk):
             self.pasted_lyrics.delete('1.0','end')
             self.lyric_delay.set(str(delay))
             self.last_timing=(audio,editor.saved_text)
-            if editor.generate: self.start(selected_audio=str(audio),skip_alignment=True)
+            if editor.generate:
+                self.lyric_title.set(search_title); self.lyric_artist.set(search_artist)
+                self.start(selected_audio=str(audio),skip_alignment=True,lyric_origin=(lyric_origin+' Base inicial; revisada no editor.' if lyric_origin else 'Letra revisada no editor.'))
         else:
             self.lyric_title.set(search_title); self.lyric_artist.set(search_artist)
             self.lyric_file.set(lyric_file or '')
@@ -344,7 +347,13 @@ class App(tk.Tk):
         self.status.set('Conectando conta...'); self.launch(lambda: (core.credentials(self.log),self.log('Conta autorizada.')))
     def disconnect(self):
         core.TOKEN.unlink(missing_ok=True); (core.ROOT/'token_replace.json').unlink(missing_ok=True); (core.ROOT/'token_playlist.json').unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
-    def start(self,selected_audio=None,skip_alignment=False):
+    def edit_credits(self):
+        value=simpledialog.askstring('Créditos adicionais','Créditos do próximo vídeo: compositores, intérpretes, estúdios, links e fontes. Não informe dados privados.',initialvalue=self.extra_credits,parent=self)
+        if value is not None:
+            self.extra_credits=value.strip()
+            self.log('Créditos adicionais '+('definidos para o próximo vídeo.' if self.extra_credits else 'limpos.'))
+
+    def start(self,selected_audio=None,skip_alignment=False,lyric_origin=''):
         p=selected_audio or filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',initialdir=self.music_folder if self.music_folder and Path(self.music_folder).is_dir() else str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
         if not p: return
         self.music_folder=str(Path(p).parent); self.save_preferences()
@@ -365,32 +374,34 @@ class App(tk.Tk):
         pasted=self.pasted_lyrics.get('1.0','end-1c').strip()
         lyric_file=self.lyric_file.get() or None; search_title=self.lyric_title.get().strip(); search_artist=self.lyric_artist.get().strip()
         self.last_lyric_query=' '.join(v for v in (search_artist,search_title) if v) or core.lyric_search_name(audio.stem)
+        extra_credits=self.extra_credits
         self.clear_lyric()
         self.lyric_delay.set('0.0')
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
+            source_info={'label':lyric_origin or ('Texto fornecido pelo usuário.' if pasted else '')}
             try:
                 # A pasted untimed text is the authoritative source. No need
                 # to search another recording to synchronize its words.
                 if auto_align and pasted and not re.search(r'(?m)^\s*\[\d+:\d{1,2}',pasted):
-                    self.events.put(('alignment_review',(audio,pasted,search_title,search_artist,lyric_file,delay)))
+                    self.events.put(('alignment_review',(audio,pasted,search_title,search_artist,lyric_file,delay,source_info['label'])))
                     return False
                 if pasted:
                     cues=core.resolve_pasted_lyrics(audio,pasted,self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
                     self.events.put(('pasted_used',None))
                 else:
-                    cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist,allow_plain=auto_align)
+                    cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist,allow_plain=auto_align,source_info=source_info)
                     if auto_align and not lyric_file and not core.manual_lyric_path(audio).is_file() and not audio.with_suffix('.lrc').is_file():
-                        self.events.put(('alignment_review',(audio,core.cues_to_manual_lrc(cues),search_title,search_artist,lyric_file,delay)))
+                        self.events.put(('alignment_review',(audio,core.cues_to_manual_lrc(cues),search_title,search_artist,lyric_file,delay,source_info['label'])))
                         return False
             except core.LyricsNeedTiming as exc:
                 if auto_align and (pasted or exc.text):
-                    self.events.put(('alignment_review',(audio,pasted or exc.text,search_title,search_artist,lyric_file,delay)))
+                    self.events.put(('alignment_review',(audio,pasted or exc.text,search_title,search_artist,lyric_file,delay,source_info['label'])))
                     return False
                 self.events.put(('need_timing',(audio,pasted,str(exc),search_title,search_artist,lyric_file,delay)))
                 return False
             self.events.put(('timing',(audio,core.cues_to_manual_lrc(core.shift_lyric_cues(cues,delay)))))
-            target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library,reading_mode=reading_mode,lyric_delay=delay); self.events.put(('video',(target,title)))
+            target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library,reading_mode=reading_mode,lyric_delay=delay,credit_title=search_title,credit_artist=search_artist,extra_credits=extra_credits,lyric_source=lyric_origin or source_info['label']); self.events.put(('video',(target,title))); self.events.put(('credits_used',None))
             try: core.register_video(audio,cues,target,mode)
             except Exception as exc: self.log('Registro de duplicados indisponível: '+str(exc)[:180])
             core.finish_video(target,title,privacy,upload,local_replace,self.log,lambda url:self.events.put(('url',url)),*settings)
@@ -462,6 +473,7 @@ class App(tk.Tk):
                 elif kind=='timing': self.last_timing=value
                 elif kind=='pasted_used':
                     self.pasted_lyrics.configure(state='normal'); self.pasted_lyrics.delete('1.0','end'); self.pasted_lyrics.configure(state='disabled' if self.busy else 'normal')
+                elif kind=='credits_used': self.extra_credits=''
                 elif kind=='video': self.last_video=value
                 elif kind=='url': self.last_url=value; self.log('Publicado: '+value)
                 elif kind=='done': self.set_busy(False); self.status.set('Concluído! '+('Vídeo enviado ao YouTube.' if self.last_url else 'Arquivo salvo ou conta conectada.'))
