@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.4**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.5**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -162,3 +162,6 @@ Usuário afirmou que o PC aguenta modelos pesados e pediu priorizar qualidade. W
 
 ## Metadados do YouTube (3.4)
 Usuário quer títulos/descrições naturais e tags nos vídeos publicados. Não há acesso direto ao canal pela conversa; implementação local usa playlist_service (OAuth youtube.force-ssl), lista uploads da conta, gera sugestões determinísticas apenas para lyric videos identificáveis, preserva créditos/avisos e tags existentes, troca sufixo Lyrics por (Letra), introdução genérica conhecida por texto referente à música. Editor revisa campos e seleção antes de aplicar. update_channel_metadata verifica propriedade e mudanças desde leitura, valida limites, salva backup .metadata_backups, envia somente snippet com categoria e idiomas existentes. Não reenvia, apaga nem altera visibilidade. Documentação API videos.update consultada. Não testado com conta real ou Windows. Commit funcional f0a05a9b902f9962614e9e6e377e5374f4dbe719.
+
+## Contagem regressiva completa (3.5)
+Usuário quer contagem desde o fim real do canto, inclusive palavra prolongada, até o verso seguinte, sem limite de 5 s; não mostrar pausas menores que 1 s. countdown_intervals passa a gerar todos os segundos da pausa conhecida, quantização em centésimos ASS; write_ass mostra Próximo verso em N s no topo e evita contagem durante outros versos com fim explícito sobreposto. Apenas fins conhecidos (estimados pela IA ou marcas de pausa), sem inventar fim para LRC com início apenas. complete_pending_times conserva novas marcas de fim válidas, além de inícios. Editor mostra contagem na prévia, F9 e ajustes permitem revisar fins. Teste isolado da função de contagem: 3/15/40/1800 s, fracionário, 1 s, pausa <1 s, intervalo invertido e NaN passaram. Não testado render integral ou Windows; reconhecimento vocal pode errar fim de nota sustentada. Commit funcional 62cf5a21c87b4a06ca4fcfc8ccf06f519b53ae1c.
