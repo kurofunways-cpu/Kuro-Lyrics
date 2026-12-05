@@ -662,6 +662,8 @@ class ManualLyrics(tk.Toplevel):
         self.text.tag_configure('singing',background='#51451b',foreground='#ffe36c')
         self.text.tag_raise('singing')
         self.text.bind('<<Modified>>',self.changed)
+        self.text.bind('<ButtonRelease-1>',lambda e:self.select_timeline_view(),add='+')
+        self.text.bind('<KeyRelease>',lambda e:self.select_timeline_view(),add='+')
         self.bind('<F8>',self.mark_event); self.bind('<F9>',self.pause_event)
         self.bind('<KeyPress-F7>',self.hold_begin); self.bind('<KeyRelease-F7>',self.hold_end)
         player=ttk.Frame(footer); player.pack(fill='x')
@@ -742,7 +744,10 @@ class ManualLyrics(tk.Toplevel):
 
     def set_text(self,value,keep_undo=False):
         self.text.edit_separator()
-        self.text.delete('1.0','end'); self.text.insert('1.0',value)
+        self.text.configure(autoseparators=False)
+        try:
+            self.text.delete('1.0','end'); self.text.insert('1.0',value)
+        finally: self.text.configure(autoseparators=True)
         if keep_undo: self.text.edit_separator()
         else: self.text.edit_reset()
         self.text.edit_modified(False); self.dirty=False
@@ -862,6 +867,8 @@ class ManualLyrics(tk.Toplevel):
             self.status.set('Selecione uma linha que já tenha tempo.'); return
         seconds,line,_=row
         target=round(seconds+delta,2)
+        if abs(target-seconds)<.005: return
+        self.cancel_loop(); self.held_verse=None
         others=sorted(self.preview_rows,key=lambda r:r[1])
         idx=others.index(row)
         if target<0 or (self.duration and target>=self.duration) or (idx and target<=others[idx-1][0]) or (idx+1<len(others) and target>=others[idx+1][0]):
@@ -934,6 +941,15 @@ class ManualLyrics(tk.Toplevel):
 
     def editing_allowed(self):
         return not (self.loading or self.fetching or self.aligning)
+
+    def select_timeline_view(self):
+        if not hasattr(self,'timeline') or self.playing or self.timeline_drag: return
+        line=int(self.text.index('insert').split('.')[0])
+        row=next((r for r in self.preview_rows if r[1]==line),None)
+        if row:
+            left,right=self.timeline_bounds()
+            if not left<=row[0]<=right: self.view_start=row[0]-self.view_span/2
+        self.timeline_dirty=True
 
     def toggle_timeline(self):
         if self.visual_on.get():
@@ -1077,7 +1093,6 @@ class ManualLyrics(tk.Toplevel):
         line,raw,start=held; end=round(self.current_time(),2)
         if self.text.get(f'{line}.0',f'{line}.end')!=raw or not start<end<=self.duration:
             self.status.set('Marcação cancelada: verso alterado ou intervalo inválido.'); return 'break'
-        rows=self.text.get('1.0','end-1c').split('\n')
         lyric=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',raw)
         self.refresh_preview_rows()
         previous=next((r for r in reversed(sorted(self.preview_rows,key=lambda r:r[1])) if r[1]<line),None)
@@ -1149,6 +1164,8 @@ class ManualLyrics(tk.Toplevel):
                 kind,payload=self.jobs.get_nowait()
                 if kind=='ready':
                     initial,duration,error=payload; self.loading=False; self.duration=duration or 0.
+                    if self.zoom_value.get()=='Música inteira': self.view_span=max(.1,self.duration)
+                    self.timeline_dirty=True
                     if initial and not self.text.get('1.0','end-1c').strip(): self.set_text(initial)
                     self.fetch_btn.configure(state='normal'); self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal')
                     if error: self.status.set('Prévia indisponível: '+error)
@@ -1199,10 +1216,11 @@ class ManualLyrics(tk.Toplevel):
             self.status.set(f'{self.align_message} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
         if self.playing and self.mixer:
             self.position=self.current_time()
-            if not self.mixer.music.get_busy():
+            ended=not self.mixer.music.get_busy()
+            if self.loop_range and (ended or self.position>=self.loop_range[1]):
+                self.mixer.music.stop(); self.play_at(self.loop_range[0])
+            elif ended:
                 self.position=self.duration; self.playing=False; self.play_btn.configure(text='Reproduzir')
-        if self.playing and self.loop_range and self.position>=self.loop_range[1]:
-            self.mixer.music.stop(); self.play_at(self.loop_range[0])
         if not self.playing and self.loop_range: self.cancel_loop()
         if not self.dragging: self.slider.set(self.position)
         self.update_preview_highlight()
