@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.6**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.7**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -168,3 +168,6 @@ Usuário quer contagem desde o fim real do canto, inclusive palavra prolongada, 
 
 ## Sugestões ampliadas (3.6)
 Screenshot real mostra Tavin - Namoral Cansei sem sugestões porque não tinha sufixo Lyrics nem introdução padrão. suggest_video_metadata agora reconhece categoriaId 10, uploads registrados no INDEX e opção force_lyric. Categoria Música sem confirmação de lyric video recebe descrição/tags sem afirmar ser lyric video. Editor oferece Gerar como letra e Gerar todos como letra (confirmação local), marca sugestões para revisão; preserva descrição pessoal, créditos, avisos, tags; acrescenta identificação pelo título (não comprova autoria). Novos uploads recebem sugestões de título/descrição/tags automaticamente. Sem identificação externa de autores, sem IA generativa, sem teste real Windows ou YouTube. Commit funcional 09352d6c3bd7913f2f3cbd691d26bbe32bef7a71.
+
+## Descrições naturais (3.7)
+Usuário rejeitou descrição repetitiva de Tavin - Namoral Cansei, quer comentário pessoal, música, hashtags, créditos sem tom burocrático. natural_video_description retira introduções automáticas conhecidas e identificação redundante, preserva comentários pessoais literalmente (não corrige nem inventa opiniões/risadas), mantém créditos e avisos conhecidos, gera hashtags do título e #Letra quando aplicável. suggest_video_metadata usa a função tanto no editor de publicados quanto em novos uploads. Não altera diretamente o canal, não identifica autores externos, sem teste integral Windows/YouTube. Commit funcional a4c0df14ed7520b5017b86a8d88460216fe678eb.
