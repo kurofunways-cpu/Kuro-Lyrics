@@ -6,22 +6,32 @@ import core
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 1.3 — Gerador automático'); self.geometry('760x580'); self.minsize(630,520)
+        super().__init__(); self.title('Kuro Lyrics 1.4 — Gerador automático'); self.geometry('820x650'); self.minsize(680,580)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
-        self.background=tk.StringVar(value=''); self.model=tk.StringVar(value='small'); self.language=tk.StringVar(value='Automático'); self.privacy=tk.StringVar(value='Privado'); self.auto=tk.BooleanVar(value=True)
+        self.background=tk.StringVar(value=''); self.model=tk.StringVar(value='small'); self.language=tk.StringVar(value='Automático'); self.privacy=tk.StringVar(value='Privado'); self.auto=tk.BooleanVar(value=True); self.replace_local=tk.BooleanVar(value=True); self.replace_remote=tk.BooleanVar(value=core.remote_enabled())
         self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo padrão: azul escuro'); self.account=tk.StringVar()
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Karaokê com frases completas e pausas. Escolha o áudio.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
         self.choose=ttk.Button(frame,text='Escolher música e gerar',style='Primary.TButton',command=self.start); self.choose.pack(fill='x',pady=(0,10))
         row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
+        self.local_check=ttk.Checkbutton(row,text='Substituir cópias locais duplicadas',variable=self.replace_local); self.local_check.pack(side='left')
+        self.remote_check=ttk.Checkbutton(row,text='Excluir duplicados do YouTube',variable=self.replace_remote,command=self.toggle_remote); self.remote_check.pack(side='left',padx=12)
         row=ttk.Frame(frame); row.pack(fill='x',pady=6); ttk.Label(row,text='Modelo IA: ').pack(side='left'); self.model_box=ttk.Combobox(row,textvariable=self.model,values=('base','small','medium'),state='readonly',width=9); self.model_box.pack(side='left'); ttk.Label(row,text='   Idioma: ').pack(side='left'); self.lang_box=ttk.Combobox(row,textvariable=self.language,values=('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),state='readonly',width=14); self.lang_box.pack(side='left')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+    def toggle_remote(self):
+        enabled=self.replace_remote.get()
+        if enabled and not messagebox.askyesno('Substituição no YouTube','Autoriza excluir permanentemente versões anteriores privadas ou não listadas, identificadas pelo Kuro Lyrics, após o novo vídeo ser processado? Será pedida uma permissão adicional do Google.'):
+            self.replace_remote.set(False); return
+        try: core.set_remote_enabled(enabled)
+        except OSError as exc:
+            self.replace_remote.set(core.remote_enabled()); messagebox.showerror('Configuração',str(exc))
     def account_status(self):
         self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
     def log(self,msg): self.events.put(('log',str(msg)))
@@ -58,23 +68,24 @@ class App(tk.Tk):
             except Exception as e: messagebox.showerror('Credenciais',str(e)); return
         self.status.set('Conectando conta...'); self.launch(lambda: (core.credentials(self.log),self.log('Conta autorizada.')))
     def disconnect(self):
-        core.TOKEN.unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
+        core.TOKEN.unlink(missing_ok=True); (core.ROOT/'token_replace.json').unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
     def start(self):
         p=filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
         if not p: return
-        audio=Path(p); background=self.background.get() or None; model=self.model.get(); language={'Automático':None,'Português':'pt','Inglês':'en','Alemão':'de','Espanhol':'es','Japonês':'ja'}[self.language.get()]; upload=self.auto.get(); privacy=self.privacy_value(); title=core.video_title(audio)
+        audio=Path(p); background=self.background.get() or None; model=self.model.get(); language={'Automático':None,'Português':'pt','Inglês':'en','Alemão':'de','Espanhol':'es','Japonês':'ja'}[self.language.get()]; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
             cues=core.get_cues(audio,model,language,self.log); target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log); self.events.put(('video',(target,title)))
-            if upload:
-                url=core.upload_video(target,title,privacy,self.log); self.events.put(('url',url))
+            try: core.register_video(audio,cues,target)
+            except Exception as exc: self.log('Registro de duplicados indisponível: '+str(exc)[:180])
+            core.finish_video(target,title,privacy,upload,local_replace,self.log,lambda url:self.events.put(('url',url)))
         self.launch(job)
     def retry(self):
         if not self.last_video: return
         video,title=self.last_video; privacy=self.privacy_value()
         if privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}?'): return
-        self.status.set('Enviando vídeo salvo...'); self.launch(lambda:self.events.put(('url',core.upload_video(video,title,privacy,self.log))))
+        local_replace=self.replace_local.get(); self.status.set('Enviando vídeo salvo...'); self.launch(lambda:core.finish_video(video,title,privacy,True,local_replace,self.log,lambda url:self.events.put(('url',url))))
     def open_folder(self):
         core.OUTPUT.mkdir(exist_ok=True)
         if os.name=='nt': os.startfile(str(core.OUTPUT))

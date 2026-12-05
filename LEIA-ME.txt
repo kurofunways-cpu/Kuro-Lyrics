@@ -1,4 +1,4 @@
-KURO LYRICS — versão 1.2
+KURO LYRICS — versão 1.4
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -72,3 +72,21 @@ branch main, e baixa somente app.py, core.py, requirements.txt e LEIA-ME.txt.
 Se o repositorio nao existir ou estiver offline, usa a versao local.
 Nunca envie token.json, client_secret.json, videos, modelos ou .venv ao GitHub.
 O repositorio controla o codigo que sera executado; mantenha-o protegido.
+
+5. SUBSTITUIR DUPLICADOS (1.4)
+O programa registra hashes locais e IDs dos próprios vídeos, a partir
+desta versão. Não remove vídeos antigos sem registro. Um duplicado é
+identificado pelo mesmo arquivo de origem (ou saída registrada usada
+como origem), ou pelo mesmo nome normalizado e letra normalizada.
+A opção de cópias locais exclui arquivos anteriores intactos somente
+depois da geração e, quando solicitado, do upload bem-sucedido.
+A exclusão do YouTube é opcional, desativada inicialmente. Ative-a
+uma vez na interface; a permissão OAuth adicional youtube.force-ssl
+será solicitada quando houver um duplicado registrado no canal.
+O programa só exclui vídeos privados/não listados do mesmo canal,
+após confirmar processamento do substituto. Não é possível garantir
+que o novo vídeo esteja livre de bloqueios de direitos autorais.
+Se a confirmação não chegar, os vídeos antigos do YouTube permanecem.
+A exclusão no YouTube é definitiva: URLs, comentários e visualizações
+não são transferidos. O token adicional token_replace.json também
+é privado. Nunca publique a pasta videos nem os tokens.
