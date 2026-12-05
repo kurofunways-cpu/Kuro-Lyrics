@@ -47,8 +47,8 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.6 — Letras sem IA'); self.geometry('960x820'); self.minsize(750,700)
-        self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
+        super().__init__(); self.title('Kuro Lyrics 2.6.1 — Busca de letras'); self.geometry('960x820'); self.minsize(750,700)
+        self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
         self.playlist_mode=tk.StringVar(value=prefs['playlist_mode']); self.playlist_manual=tk.StringVar(value=prefs['playlist_manual']); self.playlist_choices={}
@@ -80,7 +80,9 @@ class App(tk.Tk):
         self.lyric_artist_entry=ttk.Entry(row,textvariable=self.lyric_artist,width=20); self.lyric_artist_entry.pack(side='left')
         self.lyric_btn=ttk.Button(row,text='Escolher LRC...',command=self.pick_lyric); self.lyric_btn.pack(side='right')
         self.lyric_clear=ttk.Button(row,text='Limpar',command=self.clear_lyric); self.lyric_clear.pack(side='right',padx=4)
-        ttk.Label(frame,textvariable=self.lyric_label,style='Sub.TLabel').pack(anchor='w')
+        row=ttk.Frame(frame); row.pack(fill='x')
+        ttk.Label(row,textvariable=self.lyric_label,style='Sub.TLabel').pack(side='left')
+        self.lyric_web=ttk.Button(row,text='Buscar LRC na web',command=self.search_lyric_web); self.lyric_web.pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(4,4))
         ttk.Label(row,text='Modo de fundo: ').pack(side='left')
         self.mode_box=ttk.Combobox(row,textvariable=self.background_mode,values=core.BACKGROUND_MODES,state='readonly',width=24); self.mode_box.pack(side='left')
@@ -94,7 +96,7 @@ class App(tk.Tk):
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual):
             variable.trace_add('write',self.save_preferences)
@@ -198,6 +200,13 @@ class App(tk.Tk):
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
         except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
+    def search_lyric_web(self):
+        from urllib.parse import urlencode
+        query=' '.join(v for v in (self.lyric_artist.get().strip(),self.lyric_title.get().strip()) if v) or self.last_lyric_query
+        if not query:
+            messagebox.showinfo('Buscar LRC','Informe artista e título ou escolha uma música primeiro.')
+            return
+        webbrowser.open('https://www.google.com/search?'+urlencode({'q':query+' letra sincronizada LRC download'}))
     def pick_lyric(self):
         p=filedialog.askopenfilename(title='Escolha a letra sincronizada da próxima música',filetypes=[('Letra sincronizada','*.lrc')])
         if p:
@@ -250,6 +259,7 @@ class App(tk.Tk):
         settings=self.playlist_settings() if upload else (self.playlist_mode.get(),self.playlist_manual.get())
         if settings is None: return
         lyric_file=self.lyric_file.get() or None; search_title=self.lyric_title.get().strip(); search_artist=self.lyric_artist.get().strip()
+        self.last_lyric_query=' '.join(v for v in (search_artist,search_title) if v) or core.lyric_search_name(audio.stem)
         self.clear_lyric()
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
