@@ -1,4 +1,4 @@
-import os, queue, subprocess, sys, threading, traceback, webbrowser, json, tempfile
+import os, queue, subprocess, sys, threading, traceback, webbrowser, json, tempfile, time, re
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -47,7 +47,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.7 — Leitura rápida'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 2.8 — Letra manual'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -83,6 +83,7 @@ class App(tk.Tk):
         row=ttk.Frame(frame); row.pack(fill='x')
         ttk.Label(row,textvariable=self.lyric_label,style='Sub.TLabel').pack(side='left')
         self.lyric_web=ttk.Button(row,text='Buscar LRC na web',command=self.search_lyric_web); self.lyric_web.pack(side='right')
+        self.manual_btn=ttk.Button(row,text='Letra manual...',command=self.edit_manual_lyric); self.manual_btn.pack(side='right',padx=5)
         row=ttk.Frame(frame); row.pack(fill='x',pady=(4,0))
         ttk.Label(row,text='Leitura: ').pack(side='left')
         self.reading_box=ttk.Combobox(row,textvariable=self.reading_mode,values=core.READING_MODES,state='readonly',width=16); self.reading_box.pack(side='left')
@@ -102,7 +103,7 @@ class App(tk.Tk):
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
@@ -206,6 +207,18 @@ class App(tk.Tk):
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
         except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
+    def edit_manual_lyric(self):
+        p=filedialog.askopenfilename(title='Escolha a música para editar a letra',initialdir=self.music_folder or str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')])
+        if not p: return
+        audio=Path(p)
+        self.music_folder=str(audio.parent); self.save_preferences()
+        editor=ManualLyrics(self,audio)
+        self.wait_window(editor)
+        if editor.saved:
+            self.clear_lyric()
+            self.log('Letra manual salva para '+audio.name)
+            if editor.generate: self.start(selected_audio=str(audio))
+
     def search_lyric_web(self):
         from urllib.parse import urlencode
         query=' '.join(v for v in (self.lyric_artist.get().strip(),self.lyric_title.get().strip()) if v) or self.last_lyric_query
@@ -253,8 +266,8 @@ class App(tk.Tk):
         self.status.set('Conectando conta...'); self.launch(lambda: (core.credentials(self.log),self.log('Conta autorizada.')))
     def disconnect(self):
         core.TOKEN.unlink(missing_ok=True); (core.ROOT/'token_replace.json').unlink(missing_ok=True); (core.ROOT/'token_playlist.json').unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
-    def start(self):
-        p=filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',initialdir=self.music_folder if self.music_folder and Path(self.music_folder).is_dir() else str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
+    def start(self,selected_audio=None):
+        p=selected_audio or filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',initialdir=self.music_folder if self.music_folder and Path(self.music_folder).is_dir() else str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
         if not p: return
         self.music_folder=str(Path(p).parent); self.save_preferences()
         mode=self.background_mode.get(); library=self.background_library.get() or None
@@ -315,6 +328,215 @@ class App(tk.Tk):
     def on_close(self):
         if self.busy and not messagebox.askyesno('Sair','Há uma tarefa em andamento. Fechar mesmo assim?'): return
         self.save_preferences()
+        self.destroy()
+
+class ManualLyrics(tk.Toplevel):
+    def __init__(self,parent,audio):
+        super().__init__(parent)
+        self.parent=parent; self.audio=audio; self.saved=False; self.generate=False
+        self.title('Letra manual — '+audio.name); self.geometry('850x700'); self.minsize(630,480)
+        self.transient(parent); self.grab_set(); self.protocol('WM_DELETE_WINDOW',self.close)
+        self.duration=0.; self.position=0.; self.playing=False; self.started=0.; self.base=0.
+        self.mixer=None; self.temp=tempfile.TemporaryDirectory(prefix='kuro_manual_')
+        self.preview=Path(self.temp.name)/'preview.ogg'
+        self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.dirty=False
+        self.timer=None
+        frame=ttk.Frame(self,padding=14); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Cole a letra, um verso por linha. Ou carregue a letra encontrada para editar.',wraplength=790).pack(anchor='w')
+        ttk.Label(frame,text='Ouça a música e pressione F8 no início de cada verso. O cursor avança para a próxima linha.',wraplength=790).pack(anchor='w',pady=(4,8))
+        top=ttk.Frame(frame); top.pack(fill='x')
+        self.fetch_btn=ttk.Button(top,text='Carregar letra encontrada',command=self.fetch_lyrics,state='disabled'); self.fetch_btn.pack(side='left')
+        ttk.Button(top,text='Abrir TXT/LRC...',command=self.open_text).pack(side='left',padx=6)
+        self.status=tk.StringVar(value='Preparando áudio local...')
+        ttk.Label(top,textvariable=self.status,wraplength=400).pack(side='right')
+        area=ttk.Frame(frame); area.pack(fill='both',expand=True,pady=8)
+        self.text=tk.Text(area,wrap='word',undo=True,font=('Consolas',12),bg='#0e1422',fg='#f2f4fa',insertbackground='white')
+        scroll=ttk.Scrollbar(area,command=self.text.yview); self.text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y'); self.text.pack(side='left',fill='both',expand=True)
+        self.text.tag_configure('next',background='#345077',foreground='white')
+        self.text.bind('<<Modified>>',self.changed)
+        self.bind('<F8>',self.mark_event); self.bind('<F9>',self.pause_event)
+        player=ttk.Frame(frame); player.pack(fill='x')
+        self.play_btn=ttk.Button(player,text='Reproduzir',command=self.toggle_play,state='disabled'); self.play_btn.pack(side='left')
+        self.back_btn=ttk.Button(player,text='−5 s',command=lambda:self.seek(self.current_time()-5),state='disabled'); self.back_btn.pack(side='left',padx=4)
+        self.forward_btn=ttk.Button(player,text='+5 s',command=lambda:self.seek(self.current_time()+5),state='disabled'); self.forward_btn.pack(side='left')
+        self.clock=tk.StringVar(value='00:00.00 / 00:00.00'); ttk.Label(player,textvariable=self.clock).pack(side='right')
+        self.slider=ttk.Scale(frame,from_=0,to=1,orient='horizontal',state='disabled'); self.slider.pack(fill='x',pady=6)
+        self.slider.bind('<ButtonRelease-1>',lambda e:self.seek(self.slider.get()))
+        self.slider.bind('<KeyRelease>',lambda e:self.seek(self.slider.get()))
+        self.dragging=False
+        self.slider.bind('<ButtonPress-1>',lambda e:setattr(self,'dragging',True))
+        row=ttk.Frame(frame); row.pack(fill='x',pady=4)
+        self.mark_btn=ttk.Button(row,text='Marcar verso (F8)',command=self.mark,state='disabled'); self.mark_btn.pack(side='left')
+        self.pause_btn=ttk.Button(row,text='Marcar fim/pausa (F9)',command=self.mark_pause,state='disabled'); self.pause_btn.pack(side='left',padx=5)
+        ttk.Button(row,text='Salvar letra',command=lambda:self.save(False)).pack(side='right')
+        ttk.Button(row,text='Salvar e gerar vídeo',command=lambda:self.save(True)).pack(side='right',padx=5)
+        self.text.focus_set()
+        def load():
+            initial=''; duration=0.; error=''
+            try:
+                _,duration=core.audio_details(audio)
+                if not duration: raise ValueError('Duração indisponível.')
+                manual=core.manual_lyric_path(audio)
+                if manual.is_file(): initial=manual.read_text(encoding='utf-8-sig')
+                elif audio.with_suffix('.lrc').is_file(): initial=core.cues_to_manual_lrc(core.read_lrc(audio.with_suffix('.lrc')))
+                core.prepare_lyric_preview(audio,self.preview)
+            except Exception as exc: error=str(exc)[:200]
+            self.jobs.put(('ready',(initial,duration,error)))
+        threading.Thread(target=load,daemon=True).start()
+        self.tick()
+
+    def changed(self,event=None):
+        if self.text.edit_modified():
+            self.dirty=True; self.text.edit_modified(False)
+
+    def set_text(self,value):
+        self.text.delete('1.0','end'); self.text.insert('1.0',value)
+        self.text.edit_reset(); self.text.edit_modified(False); self.dirty=False
+        self.text.mark_set('insert','1.0'); self.text.see('insert')
+
+    def replace_allowed(self):
+        return not self.text.get('1.0','end-1c').strip() or messagebox.askyesno('Substituir texto','Substituir o conteúdo atual do editor?',parent=self)
+
+    def open_text(self):
+        p=filedialog.askopenfilename(parent=self,title='Abrir letra',filetypes=[('Letras','*.txt *.lrc'),('Todos','*.*')])
+        if not p or not self.replace_allowed(): return
+        try:
+            raw=Path(p).read_bytes()
+            if raw.startswith((b'\xff\xfe',b'\xfe\xff')): value=raw.decode('utf-16')
+            else:
+                try: value=raw.decode('utf-8-sig')
+                except UnicodeDecodeError: value=raw.decode('cp1252')
+            if Path(p).suffix.lower()=='.lrc':
+                cues=core.read_lrc(Path(p))
+                if cues: value=core.cues_to_manual_lrc(cues)
+            self.set_text(value); self.dirty=True
+        except Exception as exc: messagebox.showerror('Letra',str(exc),parent=self)
+
+    def fetch_lyrics(self):
+        if self.fetching or not self.replace_allowed(): return
+        self.fetching=True; self.fetch_btn.configure(state='disabled'); self.status.set('Buscando letra sem IA...')
+        def worker():
+            try:
+                cues=core.get_cues(self.audio,log=self.parent.log)
+                self.jobs.put(('lyrics',(core.cues_to_manual_lrc(cues),'')))
+            except Exception as exc: self.jobs.put(('lyrics',('',str(exc))))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def current_time(self):
+        if self.playing and self.mixer:
+            ms=self.mixer.music.get_pos()
+            if ms>=0: return min(self.duration,self.base+ms/1000)
+            return min(self.duration,self.position)
+        return self.position
+
+    def toggle_play(self):
+        if not self.mixer: return
+        if self.playing:
+            self.position=self.current_time(); self.mixer.music.stop(); self.playing=False
+        else:
+            if self.position>=self.duration-.05: self.position=0.
+            self.play_at(self.position)
+        self.play_btn.configure(text='Pausar' if self.playing else 'Reproduzir')
+
+    def play_at(self,seconds):
+        try:
+            self.base=seconds; self.position=seconds
+            self.mixer.music.play(loops=0,start=seconds)
+            self.playing=True
+        except Exception as exc:
+            self.playing=False; self.status.set('Reprodução indisponível: '+str(exc)[:120])
+
+    def seek(self,seconds):
+        self.dragging=False
+        if not self.mixer: return
+        self.position=max(0.,min(float(seconds),self.duration))
+        if self.playing:
+            self.mixer.music.stop()
+            if self.position<self.duration-.05: self.play_at(self.position)
+            else: self.playing=False; self.play_btn.configure(text='Reproduzir')
+        self.slider.set(self.position)
+
+    def mark_event(self,event):
+        self.mark(); return 'break'
+
+    def pause_event(self,event):
+        self.mark_pause(); return 'break'
+
+    def mark(self):
+        if not self.mixer: return
+        line=int(self.text.index('insert').split('.')[0])
+        last=int(self.text.index('end-1c').split('.')[0])
+        # Do not silently skip a marked pause; only skip physically empty rows.
+        while line<=last and not self.text.get(f'{line}.0',f'{line}.end').strip(): line+=1
+        if line>last: return
+        value=self.text.get(f'{line}.0',f'{line}.end')
+        value=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',value)
+        self.text.delete(f'{line}.0',f'{line}.end')
+        self.text.insert(f'{line}.0',core.format_lrc_stamp(self.current_time())+value)
+        self.text.mark_set('insert',f'{line+1}.0')
+        self.text.tag_remove('next','1.0','end')
+        self.text.tag_add('next',f'{line+1}.0',f'{line+1}.end')
+        self.text.see('insert'); self.text.focus_set()
+
+    def mark_pause(self):
+        if not self.mixer: return
+        line=int(self.text.index('insert').split('.')[0])
+        self.text.insert(f'{line}.0',core.format_lrc_stamp(self.current_time())+'\n')
+        self.text.mark_set('insert',f'{line+1}.0'); self.text.see('insert'); self.text.focus_set()
+
+    def tick(self):
+        try:
+            while True:
+                kind,payload=self.jobs.get_nowait()
+                if kind=='ready':
+                    initial,duration,error=payload; self.loading=False; self.duration=duration or 0.
+                    if initial and not self.text.get('1.0','end-1c').strip(): self.set_text(initial)
+                    self.fetch_btn.configure(state='normal')
+                    if error: self.status.set('Prévia indisponível: '+error)
+                    else:
+                        try:
+                            import pygame
+                            pygame.mixer.init(frequency=44100)
+                            self.mixer=pygame.mixer; self.mixer.music.load(str(self.preview))
+                            self.slider.configure(to=self.duration,state='normal')
+                            for w in (self.play_btn,self.back_btn,self.forward_btn,self.mark_btn,self.pause_btn): w.configure(state='normal')
+                            self.status.set('Áudio pronto. F8 marca o verso; F9 marca uma pausa.')
+                        except Exception as exc:
+                            self.status.set('Áudio indisponível: '+str(exc)[:120])
+                elif kind=='lyrics':
+                    value,error=payload; self.fetching=False; self.fetch_btn.configure(state='normal')
+                    if error: self.status.set('Sem letra encontrada. Cole a letra manualmente.')
+                    elif not self.dirty or self.replace_allowed():
+                        self.set_text(value); self.dirty=True; self.status.set('Letra carregada. Edite o texto ou os tempos.')
+        except queue.Empty: pass
+        if self.playing and self.mixer:
+            self.position=self.current_time()
+            if not self.mixer.music.get_busy():
+                self.position=self.duration; self.playing=False; self.play_btn.configure(text='Reproduzir')
+        if not self.dragging: self.slider.set(self.position)
+        self.clock.set(core.format_lrc_stamp(self.position)[1:-1]+' / '+core.format_lrc_stamp(self.duration)[1:-1])
+        self.timer=self.after(75,self.tick)
+
+    def save(self,generate):
+        if self.loading or self.fetching:
+            messagebox.showinfo('Letra','Aguarde a preparação ou a busca terminar.',parent=self); return
+        try:
+            core.save_manual_lyrics(self.audio,self.text.get('1.0','end-1c'))
+        except Exception as exc:
+            messagebox.showerror('Letra manual',str(exc),parent=self); return
+        self.saved=True; self.generate=generate; self.dirty=False; self.close()
+
+    def close(self):
+        if self.loading or self.fetching:
+            messagebox.showinfo('Letra','A preparação ou busca ainda está em andamento.',parent=self); return
+        if self.dirty and not messagebox.askyesno('Letra manual','Sair sem salvar as alterações?',parent=self): return
+        if self.timer: self.after_cancel(self.timer)
+        if self.mixer:
+            try: self.mixer.music.stop(); self.mixer.music.unload(); self.mixer.quit()
+            except Exception: pass
+        try: self.temp.cleanup()
+        except OSError: pass
         self.destroy()
 
 if __name__=='__main__': App().mainloop()
