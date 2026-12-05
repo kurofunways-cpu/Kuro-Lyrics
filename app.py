@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.5 — Contagem regressiva'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.6 — Sugestões automáticas'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -514,12 +514,13 @@ class MetadataReview(tk.Toplevel):
     def __init__(self,parent,rows):
         super().__init__(parent)
         self.parent=parent; self.rows=rows; self.edits=[]; self.current=None
-        self.proposals=[core.suggest_video_metadata(v['snippet']) for v in rows]
+        registered=core.metadata_registered_ids()
+        self.proposals=[core.suggest_video_metadata(v['snippet'],registered=v['id'] in registered) for v in rows]
         self.title('Revisar títulos, descrições e tags do YouTube')
         self.geometry('920x680'); self.minsize(720,520); self.transient(parent); self.grab_set()
         self.protocol('WM_DELETE_WINDOW',self.destroy)
         frame=ttk.Frame(self,padding=12); frame.pack(fill='both',expand=True)
-        ttk.Label(frame,text='Selecione um vídeo para revisar a sugestão. Nenhuma alteração é enviada até aplicar.',wraplength=870).pack(anchor='w')
+        ttk.Label(frame,text='Sugestões automáticas para vídeos musicais. Se faltar algum lyric video, use Gerar como letra. Revise antes de aplicar.',wraplength=870).pack(anchor='w')
         pane=ttk.Panedwindow(frame,orient='horizontal'); pane.pack(fill='both',expand=True,pady=8)
         left=ttk.Frame(pane); right=ttk.Frame(pane); pane.add(left,weight=1); pane.add(right,weight=2)
         self.listbox=tk.Listbox(left,exportselection=False,width=42)
@@ -540,9 +541,12 @@ class MetadataReview(tk.Toplevel):
         self.description=tk.Text(right,wrap='word',height=10,undo=True); self.description.pack(fill='both',expand=True)
         ttk.Label(right,text='Tags separadas por vírgula').pack(anchor='w',pady=(8,0))
         self.tags=tk.Text(right,wrap='word',height=4); self.tags.pack(fill='x')
-        ttk.Checkbutton(right,text='Incluir este vídeo na atualização',variable=self.selected,command=self.toggle).pack(anchor='w')
+        actions=ttk.Frame(right); actions.pack(fill='x')
+        ttk.Checkbutton(actions,text='Incluir este vídeo na atualização',variable=self.selected,command=self.toggle).pack(side='left')
+        ttk.Button(actions,text='Gerar como letra',command=self.generate_selected).pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x')
         ttk.Button(row,text='Desmarcar todos',command=self.clear_selection).pack(side='left')
+        ttk.Button(row,text='Gerar todos como letra',command=self.generate_all).pack(side='left',padx=4)
         ttk.Button(row,text='Cancelar',command=self.destroy).pack(side='right')
         ttk.Button(row,text='Aplicar alterações selecionadas',command=self.apply).pack(side='right',padx=5)
         self.listbox.bind('<<ListboxSelect>>',self.switch)
@@ -574,6 +578,21 @@ class MetadataReview(tk.Toplevel):
         self.description.delete('1.0','end'); self.description.insert('1.0',new['description'])
         self.tags.delete('1.0','end'); self.tags.insert('1.0',', '.join(new['tags']))
         self.selected.set(i in self.included)
+
+    def generate_selected(self):
+        if self.current is None: return
+        self.stash()
+        i=self.current; self.proposals[i]=core.suggest_video_metadata(self.proposals[i],force_lyric=True)
+        self.included.add(i); self.refresh_label(i)
+        self.current=None; self.switch()
+
+    def generate_all(self):
+        if not messagebox.askyesno('Gerar sugestões','Todos os vídeos listados são vídeos de letra? Esta opção prepara sugestões para todos, inclusive vídeos de outras categorias. Nada será publicado até aplicar.',parent=self): return
+        self.stash()
+        for i in range(len(self.rows)):
+            self.proposals[i]=core.suggest_video_metadata(self.proposals[i],force_lyric=True)
+            self.included.add(i); self.refresh_label(i)
+        self.current=None; self.switch()
 
     def toggle(self):
         if self.current is None: return
