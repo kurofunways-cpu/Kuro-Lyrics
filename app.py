@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.10 — Refinamento LRC'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.11 — Editor visual'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -633,6 +633,8 @@ class ManualLyrics(tk.Toplevel):
         self.preview=Path(self.temp.name)/'preview.ogg'
         self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align; self.align_started=0.; self.align_message=''
         self.timer=None
+        self.waveform=(); self.view_start=0.; self.view_span=20.; self.timeline_drag=None; self.timeline_dirty=True
+        self.held_verse=None; self.loop_range=None
         frame=ttk.Frame(self,padding=10); frame.pack(fill='both',expand=True)
         # Reserve the footer before allocating space to the expanding text box.
         footer=ttk.Frame(frame); footer.pack(side='bottom',fill='x')
@@ -661,6 +663,7 @@ class ManualLyrics(tk.Toplevel):
         self.text.tag_raise('singing')
         self.text.bind('<<Modified>>',self.changed)
         self.bind('<F8>',self.mark_event); self.bind('<F9>',self.pause_event)
+        self.bind('<KeyPress-F7>',self.hold_begin); self.bind('<KeyRelease-F7>',self.hold_end)
         player=ttk.Frame(footer); player.pack(fill='x')
         self.play_btn=ttk.Button(player,text='Reproduzir',command=self.toggle_play,state='disabled'); self.play_btn.pack(side='left')
         self.back_btn=ttk.Button(player,text='−5 s',command=lambda:self.seek(self.current_time()-5),state='disabled'); self.back_btn.pack(side='left',padx=4)
@@ -682,6 +685,32 @@ class ManualLyrics(tk.Toplevel):
         ttk.Button(review,text='+0,25 s',command=lambda:self.adjust_selected(.25)).pack(side='left',padx=2)
         ttk.Button(review,text='+0,50 s',command=lambda:self.adjust_selected(.5)).pack(side='left',padx=2)
         ttk.Button(review,text='Ouvir trecho',command=self.listen_selected).pack(side='left',padx=5)
+        visual_controls=ttk.Frame(frame); visual_controls.pack(fill='x',pady=(4,0))
+        self.visual_on=tk.BooleanVar(value=True)
+        ttk.Checkbutton(visual_controls,text='Linha do tempo',variable=self.visual_on,command=self.toggle_timeline).pack(side='left')
+        ttk.Button(visual_controls,text='− janela',command=lambda:self.pan_timeline(-1)).pack(side='left',padx=2)
+        ttk.Button(visual_controls,text='+ janela',command=lambda:self.pan_timeline(1)).pack(side='left',padx=2)
+        self.zoom_value=tk.StringVar(value='20 s')
+        zoom=ttk.Combobox(visual_controls,textvariable=self.zoom_value,values=('8 s','20 s','60 s','Música inteira'),state='readonly',width=13)
+        zoom.pack(side='left',padx=3); zoom.bind('<<ComboboxSelected>>',self.zoom_timeline)
+        ttk.Button(visual_controls,text='Desfazer',command=lambda:self.undo_timing(False)).pack(side='right',padx=2)
+        ttk.Button(visual_controls,text='Refazer',command=lambda:self.undo_timing(True)).pack(side='right',padx=2)
+        self.timeline=tk.Canvas(frame,height=94,bg='#111827',highlightthickness=0,cursor='crosshair')
+        self.timeline.pack(fill='x',pady=(3,0))
+        self.timeline.bind('<Configure>',lambda e:self.draw_timeline())
+        self.timeline.bind('<Button-1>',self.timeline_press)
+        self.timeline.bind('<B1-Motion>',self.timeline_move)
+        self.timeline.bind('<ButtonRelease-1>',self.timeline_release)
+        self.timeline.bind('<MouseWheel>',lambda e:self.pan_timeline(-1 if e.delta>0 else 1))
+        tools=ttk.Frame(footer); tools.pack(fill='x',pady=2)
+        self.hold_btn=ttk.Button(tools,text='Segure ao cantar (F7)')
+        self.hold_btn.pack(side='left'); self.hold_btn.bind('<ButtonPress-1>',self.hold_begin); self.hold_btn.bind('<ButtonRelease-1>',self.hold_end)
+        self.loop_btn=ttk.Button(tools,text='Repetir trecho',command=self.toggle_loop); self.loop_btn.pack(side='left',padx=4)
+        self.show_karaoke=tk.BooleanVar(value=False)
+        ttk.Checkbutton(tools,text='Prévia da letra',variable=self.show_karaoke,command=self.toggle_karaoke).pack(side='right')
+        self.karaoke=tk.Canvas(frame,height=82,bg='#111827',highlightthickness=0)
+        self.karaoke.bind('<Configure>',lambda e:self.draw_karaoke())
+        self.karaoke_state=None
         # Pack the lyric area last; only this area shrinks when space is limited.
         area.pack(fill='both',expand=True,pady=(5,5))
         self.text.focus_set()
@@ -701,6 +730,9 @@ class ManualLyrics(tk.Toplevel):
                 core.prepare_lyric_preview(audio,self.preview)
             except Exception as exc: error=str(exc)[:200]
             self.jobs.put(('ready',(initial,duration,error)))
+            if not error:
+                try: self.jobs.put(('waveform',core.preview_waveform(audio)))
+                except Exception: self.jobs.put(('waveform',()))
         threading.Thread(target=load,daemon=True).start()
         self.tick()
 
@@ -708,9 +740,12 @@ class ManualLyrics(tk.Toplevel):
         if self.text.edit_modified():
             self.dirty=True; self.text.edit_modified(False); self.refresh_preview_rows()
 
-    def set_text(self,value):
+    def set_text(self,value,keep_undo=False):
+        self.text.edit_separator()
         self.text.delete('1.0','end'); self.text.insert('1.0',value)
-        self.text.edit_reset(); self.text.edit_modified(False); self.dirty=False
+        if keep_undo: self.text.edit_separator()
+        else: self.text.edit_reset()
+        self.text.edit_modified(False); self.dirty=False
         self.text.mark_set('insert','1.0'); self.text.see('insert'); self.refresh_preview_rows()
 
     def replace_allowed(self):
@@ -749,6 +784,7 @@ class ManualLyrics(tk.Toplevel):
         original=self.text.get('1.0','end-1c')
         if not core.alignment_lines(original):
             self.status.set('Cole a letra correta antes de sincronizar.'); return
+        self.cancel_loop(); self.held_verse=None
         if self.playing: self.toggle_play()
         language={'Português':'pt','Inglês':'en','Espanhol':'es','Automático':None}[self.align_language.get()]
         model_size=self.align_model.get()
@@ -776,6 +812,7 @@ class ManualLyrics(tk.Toplevel):
     def toggle_play(self):
         if not self.mixer: return
         if self.playing:
+            self.held_verse=None; self.cancel_loop()
             self.position=self.current_time(); self.mixer.music.stop(); self.playing=False
         else:
             if self.position>=self.duration-.05: self.position=0.
@@ -791,6 +828,7 @@ class ManualLyrics(tk.Toplevel):
             self.playing=False; self.status.set('Reprodução indisponível: '+str(exc)[:120])
 
     def seek(self,seconds):
+        self.held_verse=None; self.cancel_loop()
         self.dragging=False
         if not self.mixer: return
         self.position=max(0.,min(float(seconds),self.duration))
@@ -809,6 +847,7 @@ class ManualLyrics(tk.Toplevel):
                 seconds=int(minute)*60+int(second)+(float('0.'+fraction) if fraction else 0)
                 rows.append((seconds,n,lyric.strip()))
         self.preview_rows=sorted(rows); self.preview_active=None
+        self.timeline_dirty=True; self.karaoke_state=None
         self.text.tag_remove('singing','1.0','end')
 
     def selected_row(self):
@@ -817,7 +856,7 @@ class ManualLyrics(tk.Toplevel):
         return next((row for row in self.preview_rows if row[1]==line),None)
 
     def adjust_selected(self,delta):
-        if self.aligning: return
+        if self.aligning or self.fetching or self.loading: return
         row=self.selected_row()
         if not row:
             self.status.set('Selecione uma linha que já tenha tempo.'); return
@@ -829,7 +868,7 @@ class ManualLyrics(tk.Toplevel):
             self.status.set('Ajuste ultrapassaria o verso vizinho ou a duração.'); return
         value=self.text.get(f'{line}.0',f'{line}.end')
         value=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',value)
-        self.text.delete(f'{line}.0',f'{line}.end'); self.text.insert(f'{line}.0',core.format_lrc_stamp(target)+value)
+        self.text.edit_separator(); self.text.replace(f'{line}.0',f'{line}.end',core.format_lrc_stamp(target)+value); self.text.edit_separator()
         self.text.mark_set('insert',f'{line}.0'); self.text.focus_set()
         self.refresh_preview_rows()
         self.status.set(f'Verso ajustado: {core.format_lrc_stamp(target)}. Ouça novamente para conferir.')
@@ -893,6 +932,217 @@ class ManualLyrics(tk.Toplevel):
         self.text.insert(f'{line}.0',core.format_lrc_stamp(self.current_time())+'\n')
         self.text.mark_set('insert',f'{line+1}.0'); self.text.see('insert'); self.text.focus_set()
 
+    def editing_allowed(self):
+        return not (self.loading or self.fetching or self.aligning)
+
+    def toggle_timeline(self):
+        if self.visual_on.get():
+            self.timeline.pack(fill='x',pady=(3,0),before=self.text.master)
+            self.timeline_dirty=True
+        else: self.timeline.pack_forget()
+
+    def toggle_karaoke(self):
+        if self.show_karaoke.get():
+            self.karaoke.pack(fill='x',pady=3,before=self.text.master)
+            self.karaoke_state=None; self.draw_karaoke()
+        else: self.karaoke.pack_forget()
+
+    def timeline_bounds(self):
+        span=min(max(.1,self.duration),self.view_span)
+        left=max(0.,min(self.view_start,max(0.,self.duration-span)))
+        return left,left+span
+
+    def zoom_timeline(self,event=None):
+        value=self.zoom_value.get()
+        self.view_span=max(.1,self.duration) if value=='Música inteira' else float(value.split()[0])
+        self.view_start=self.position-self.view_span/2
+        self.timeline_dirty=True; self.draw_timeline()
+
+    def pan_timeline(self,direction):
+        if self.timeline_drag: return 'break'
+        left,right=self.timeline_bounds()
+        self.view_start=max(0.,min(left+direction*(right-left)*.75,max(0.,self.duration-(right-left))))
+        self.timeline_dirty=True; self.draw_timeline()
+        return 'break'
+
+    def x_to_time(self,x):
+        left,right=self.timeline_bounds()
+        return max(0.,min(self.duration,left+(right-left)*max(0.,min(1.,x/max(1,self.timeline.winfo_width())))))
+
+    def draw_timeline(self):
+        if not hasattr(self,'timeline') or not self.visual_on.get(): return
+        c=self.timeline; c.delete('all')
+        width=max(1,c.winfo_width()); height=max(1,c.winfo_height())
+        if self.duration<=0: return
+        left,right=self.timeline_bounds(); span=right-left
+        def px(t): return (t-left)*width/span
+        mid=height*.55
+        c.create_line(0,mid,width,mid,fill='#334155')
+        if self.waveform:
+            for x in range(0,width,3):
+                a=max(0,int((left+span*x/width)*50))
+                b=min(len(self.waveform),max(a+1,int((left+span*(x+3)/width)*50)))
+                peak=max(self.waveform[a:b],default=0.)*height*.25
+                c.create_line(x,mid-peak,x,mid+peak,fill='#64748b',width=2)
+        step=1 if span<=12 else 5 if span<=35 else 10 if span<=90 else 30 if span<=360 else 120
+        t=int(left//step)*step
+        while t<=right:
+            if t>=left:
+                x=px(t)
+                c.create_line(x,0,x,10,fill='#64748b')
+                c.create_text(x+3,2,anchor='nw',text=core.format_lrc_stamp(t)[1:6],fill='#cbd5e1',font=('Arial',8))
+            t+=step
+        selected=int(self.text.index('insert').split('.')[0])
+        for seconds,line,lyric in self.preview_rows:
+            if not left<=seconds<=right: continue
+            x=px(seconds); color='#facc15' if line==selected else '#60a5fa' if lyric else '#34d399'
+            c.create_line(x,18,x,height,fill=color,width=3 if line==selected else 1)
+            c.create_polygon(x-4,18,x+4,18,x,25,fill=color,outline='')
+            label=(lyric[:22] if lyric else 'Fim/pausa')
+            c.create_text(x+4,20 if line%2 else height-15,anchor='nw',text=label,fill=color,font=('Arial',8))
+        if self.timeline_drag:
+            x=px(self.timeline_drag[1])
+            c.create_line(x,12,x,height,fill='white',width=2,dash=(3,2))
+        self.timeline_dirty=False
+        self.draw_playhead()
+
+    def draw_playhead(self):
+        c=self.timeline; c.delete('playhead')
+        left,right=self.timeline_bounds()
+        if left<=self.position<=right:
+            x=(self.position-left)*max(1,c.winfo_width())/(right-left)
+            c.create_line(x,0,x,c.winfo_height(),fill='#fb7185',width=2,tags='playhead')
+
+    def update_timeline(self):
+        if not self.visual_on.get() or self.duration<=0: return
+        left,right=self.timeline_bounds()
+        if self.playing and not self.timeline_drag and not left<=self.position<=right:
+            self.view_start=max(0.,self.position-(right-left)*.15); self.timeline_dirty=True
+        if self.timeline_dirty: self.draw_timeline()
+        else: self.draw_playhead()
+
+    def timeline_press(self,event):
+        if not self.editing_allowed() or not self.mixer: return
+        self.refresh_preview_rows()
+        left,right=self.timeline_bounds(); width=max(1,self.timeline.winfo_width())
+        nearby=[r for r in self.preview_rows if left<=r[0]<=right and abs((r[0]-left)*width/(right-left)-event.x)<=9]
+        if nearby:
+            row=min(nearby,key=lambda r:abs((r[0]-left)*width/(right-left)-event.x))
+            if self.playing: self.toggle_play()
+            self.text.mark_set('insert',f'{row[1]}.0'); self.text.see('insert')
+            self.timeline_drag=(row,row[0]); self.draw_timeline()
+        else:
+            self.seek(self.x_to_time(event.x)); self.draw_timeline()
+
+    def timeline_move(self,event):
+        if self.timeline_drag:
+            self.timeline_drag=(self.timeline_drag[0],self.x_to_time(event.x))
+            self.draw_timeline()
+
+    def timeline_release(self,event):
+        if not self.timeline_drag: return
+        row,target=self.timeline_drag; self.timeline_drag=None
+        if self.editing_allowed():
+            self.text.mark_set('insert',f'{row[1]}.0')
+            self.adjust_selected(target-row[0])
+        self.timeline_dirty=True; self.draw_timeline()
+
+    def undo_timing(self,redo=False):
+        if not self.editing_allowed(): return
+        self.held_verse=None; self.cancel_loop()
+        try:
+            if redo: self.text.edit_redo()
+            else: self.text.edit_undo()
+            self.dirty=True; self.refresh_preview_rows()
+            self.status.set('Alteração refeita.' if redo else 'Alteração desfeita.')
+        except tk.TclError: self.status.set('Nenhuma alteração para refazer.' if redo else 'Nenhuma alteração para desfazer.')
+
+    def hold_begin(self,event=None):
+        if self.held_verse is not None: return 'break'
+        if not self.editing_allowed() or not self.playing or not self.mixer:
+            self.status.set('Reproduza o áudio e selecione o verso antes de segurar F7.'); return 'break'
+        self.cancel_loop()
+        line=int(self.text.index('insert').split('.')[0])
+        raw=self.text.get(f'{line}.0',f'{line}.end')
+        lyric=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',raw)
+        if not core.norm(lyric):
+            self.status.set('Selecione uma linha com letra, não uma pausa.'); return 'break'
+        self.held_verse=(line,raw,round(self.current_time(),2))
+        self.status.set('Marcando verso... solte F7 quando terminar de cantar.')
+        return 'break'
+
+    def hold_end(self,event=None):
+        held=self.held_verse; self.held_verse=None
+        if not held or not self.editing_allowed(): return 'break'
+        line,raw,start=held; end=round(self.current_time(),2)
+        if self.text.get(f'{line}.0',f'{line}.end')!=raw or not start<end<=self.duration:
+            self.status.set('Marcação cancelada: verso alterado ou intervalo inválido.'); return 'break'
+        rows=self.text.get('1.0','end-1c').split('\n')
+        lyric=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',raw)
+        self.refresh_preview_rows()
+        previous=next((r for r in reversed(sorted(self.preview_rows,key=lambda r:r[1])) if r[1]<line),None)
+        following=[r for r in sorted(self.preview_rows,key=lambda r:r[1]) if r[1]>line]
+        # Replace an existing pause immediately after this verse, if present.
+        old_pause=following[0] if following and following[0][1]==line+1 and not following[0][2] else None
+        next_anchor=following[1] if old_pause and len(following)>1 else following[0] if following and not old_pause else None
+        if (previous and start<=previous[0]) or (next_anchor and (start>=next_anchor[0] or end>next_anchor[0])):
+            self.status.set('Marcação ultrapassaria o tempo vizinho; nada alterado.'); return 'break'
+        replacement=core.format_lrc_stamp(start)+lyric
+        if not next_anchor or end<next_anchor[0]:
+            replacement+='\n'+core.format_lrc_stamp(end)
+        self.text.edit_separator()
+        last=f'{line+1}.end' if old_pause else f'{line}.end'
+        self.text.replace(f'{line}.0',last,replacement)
+        self.text.edit_separator()
+        next_line=line+replacement.count('\n')+1
+        limit=int(self.text.index('end-1c').split('.')[0])
+        while next_line<=limit and not core.norm(re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',self.text.get(f'{next_line}.0',f'{next_line}.end'))):
+            next_line+=1
+        self.text.mark_set('insert',f'{min(next_line,limit+1)}.0'); self.text.see('insert')
+        self.dirty=True; self.refresh_preview_rows()
+        self.status.set('Início e fim marcados. Selecione o próximo verso e segure F7.')
+        return 'break'
+
+    def cancel_loop(self):
+        self.loop_range=None
+        if hasattr(self,'loop_btn'): self.loop_btn.configure(text='Repetir trecho')
+
+    def toggle_loop(self):
+        if self.loop_range:
+            self.cancel_loop(); return
+        if not self.editing_allowed() or not self.mixer: return
+        row=self.selected_row()
+        if not row or not row[2]:
+            self.status.set('Selecione um verso marcado para repetir.'); return
+        after=next((r[0] for r in self.preview_rows if r[0]>row[0]),min(self.duration,row[0]+5))
+        start=max(0.,row[0]-1.5); end=min(self.duration,max(row[0]+.5,after)+1.)
+        if end<=start: return
+        if self.playing: self.toggle_play()
+        self.seek(start); self.loop_range=(start,end); self.loop_btn.configure(text='Parar repetição')
+        self.play_at(start); self.play_btn.configure(text='Pausar' if self.playing else 'Reproduzir')
+
+    def draw_karaoke(self):
+        if not hasattr(self,'karaoke') or not self.show_karaoke.get(): return
+        rows=[r for r in self.preview_rows if r[2]]
+        active=next((i for i,r in enumerate(rows) if r[1]==self.preview_active),None)
+        upcoming=[r for r in rows if r[0]>self.position]
+        if active is not None:
+            current=rows[active][2]
+            before=rows[active-1][2] if active else ''
+            after=rows[active+1][2] if active+1<len(rows) else ''
+            colors=('#cbd5e1','#fde047','#ffffff')
+        else:
+            before=''; current=self.countdown.get() or '♪'
+            after=upcoming[0][2] if upcoming else ''
+            colors=('#cbd5e1','#fde047','#ffffff')
+        state=(before,current,after,self.karaoke.winfo_width())
+        if state==self.karaoke_state: return
+        self.karaoke_state=state
+        c=self.karaoke; c.delete('all')
+        x=max(1,c.winfo_width())/2
+        for y,value,color,size in zip((14,40,66),(before,current,after),colors,(10,12,10)):
+            c.create_text(x,y,text=value,fill=color,font=('Arial',size,'bold'),width=max(10,c.winfo_width()-12))
+
     def tick(self):
         try:
             while True:
@@ -916,6 +1166,8 @@ class ManualLyrics(tk.Toplevel):
                         self.auto_align=False
                         if core.alignment_lines(self.text.get('1.0','end-1c')): self.after_idle(self.align_automatic)
                         else: self.status.set('Cole a letra e clique em Sincronizar automaticamente.')
+                elif kind=='waveform':
+                    self.waveform=payload; self.timeline_dirty=True
                 elif kind=='align_progress':
                     self.align_message=payload[:140]
                 elif kind=='aligned':
@@ -928,7 +1180,7 @@ class ManualLyrics(tk.Toplevel):
                     elif count==0:
                         self.status.set('Nenhum verso identificado com segurança. Texto preservado.')
                     else:
-                        self.set_text(value); self.dirty=True
+                        self.set_text(value,keep_undo=True); self.dirty=True
                         if count==total:
                             self.status.set(f'{count}/{total} versos com tempos. Confira o log e ouça antes de salvar.')
                         else:
@@ -949,8 +1201,12 @@ class ManualLyrics(tk.Toplevel):
             self.position=self.current_time()
             if not self.mixer.music.get_busy():
                 self.position=self.duration; self.playing=False; self.play_btn.configure(text='Reproduzir')
+        if self.playing and self.loop_range and self.position>=self.loop_range[1]:
+            self.mixer.music.stop(); self.play_at(self.loop_range[0])
+        if not self.playing and self.loop_range: self.cancel_loop()
         if not self.dragging: self.slider.set(self.position)
         self.update_preview_highlight()
+        self.update_timeline(); self.draw_karaoke()
         self.clock.set(core.format_lrc_stamp(self.position)[1:-1]+' / '+core.format_lrc_stamp(self.duration)[1:-1])
         self.timer=self.after(75,self.tick)
 
