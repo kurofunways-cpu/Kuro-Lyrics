@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.8
+KURO LYRICS — versão 2.8.1
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -248,3 +248,16 @@ exceto quando outro LRC é explicitamente selecionado. O texto não é
 corrigido, completado ou sincronizado por IA. A prévia usa pygame e
 um áudio temporário decodificado por FFmpeg, sem envio à internet.
 O editor ainda não foi testado no Windows com músicas reais.
+
+16. COLAR LETRA NA TELA PRINCIPAL (2.8.1)
+Cole a letra no campo ao lado do registro de atividades, depois clique
+Escolher música e gerar. Se o campo estiver vazio, segue a busca normal.
+Texto com timestamps LRC válidos é usado diretamente. Texto simples
+reaproveita os tempos de uma letra sincronizada disponível, comparando
+versos e permitindo juntar linhas adjacentes quando compatíveis.
+O programa preserva as palavras coladas; não usa IA ou inventa tempos.
+Se não encontrar referência compatível ou houver diferenças grandes,
+interrompe a geração, mantém o texto e permite abrir Letra manual.
+Se a associação funcionar, salva a letra para o hash da gravação e
+limpa o campo para evitar aplicá-la à próxima música. A associação por
+texto não verifica a voz cantada; revise o resultado antes de publicar.
