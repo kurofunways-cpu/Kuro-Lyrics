@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.1**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.2**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -153,3 +153,6 @@ Usuário esclareceu que a proibição de IA era sobre alterar a letra, não anal
 
 ## Créditos no YouTube (3.1)
 Usuário solicitou créditos automáticos na publicação. render_video gera .fontes.txt completo para cada render, com metadados disponíveis (título/artista/compositor/letrista/álbum/copyright), campos explícitos de busca quando fornecidos, nome de arquivo rotulado como não verificado quando faltam título/artista, origem da letra por source_info e revisão inicial, créditos Commons com artista/licença/URL, Sol Levante CC BY 4.0, grupos de clipes locais efetivamente usados rotulados como não verificados, e créditos adicionais fornecidos no botão Créditos... por vídeo. upload_description usa o sidecar também para publicação posterior, com fallback para título e créditos visuais legados. Não inventa titulares, não altera publicações existentes, rejeita descrições >5.000 bytes sem truncar atribuições. Crédito não substitui autorização. Commit funcional 137cf00bf399303d55230bdfcf8a3ad404d736f2. Sem teste integral no Windows ou envio real ao YouTube. Fonte original de letras manuais previamente salvas pode ser desconhecida.
+
+## Sincronização por trechos (3.2)
+Relato real: INSANE cover PTBR 180,3 s; Small marcou 26/44, Medium 34/44, duas linhas restantes eram separadores decorativos sem texto cantado. alignment_lines exclui linhas sem tokens. complete_pending_times preserva marcas válidas existentes, agrupa versos sem tempo entre marcas anteriores/seguintes, analisa janelas PCM de até 45 s, até 14 tentativas por operação, utiliza matcher com tempos absolutos e aceita apenas marcas ordenadas dentro da janela, sem interpolação. Segunda passagem após análise inicial parcial; botão Completar pendentes no editor permite reanalisar apenas faltantes, inclusive com texto parcialmente sincronizado colado e outro modelo. Não garante encontrar todos os versos, nem acerto acústico. Sem teste real de áudio ou interface Windows nesta versão. Commit funcional bb14c633974959ee884c3a2c6abf4c471bc82244.
