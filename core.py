@@ -188,6 +188,13 @@ def online_cues(audio,log,override_title='',override_artist=''):
     def identity(row):
         t,a=lyric_title_key(row.get('trackName')),norm(row.get('artistName'))
         if not t or not a: return 0
+        # A dub may have the same title/duration as the original. Require a
+        # version label or an explicitly identified cover artist, not only
+        # the original song identity.
+        if translated and not (override_title and override_artist):
+            labeled=is_translated_cover(str(row.get('trackName',''))+' '+str(row.get('artistName','')))
+            known_cover=a=='fandub xtreme' and any(norm(pa)==a for _,pa in pairs)
+            if not (labeled or known_cover): return 0
         if any(lyric_title_key(pt)==t and norm(pa)==a for pt,pa in pairs): return 3
         if not (override_title or override_artist) and lyric_title_key(name) in (t+a.replace(' ',''),a.replace(' ','')+t): return 3
         if not translated and not pairs and t in {lyric_title_key(v) for v in titles} and (not artist or norm(artist)==a): return 1
