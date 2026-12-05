@@ -47,7 +47,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.8 — Letra manual'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 2.8.1 — Letra na tela principal'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -101,9 +101,19 @@ class App(tk.Tk):
         row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
-        self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
+        content=ttk.Panedwindow(frame,orient='horizontal'); content.pack(fill='both',expand=True,pady=8)
+        left=ttk.Frame(content); right=ttk.Frame(content)
+        content.add(left,weight=1); content.add(right,weight=1)
+        ttk.Label(left,text='Cole a letra aqui (opcional)',style='Sub.TLabel').pack(anchor='w')
+        ttk.Label(left,text='Texto ou LRC. Vazio = busca automática.',style='Sub.TLabel').pack(anchor='w')
+        paste_area=ttk.Frame(left); paste_area.pack(fill='both',expand=True)
+        self.pasted_lyrics=tk.Text(paste_area,height=7,width=38,wrap='word',undo=True,bg='#0e1422',fg='#f2f4fa',insertbackground='white',relief='flat',font=('Consolas',11))
+        paste_scroll=ttk.Scrollbar(paste_area,command=self.pasted_lyrics.yview); self.pasted_lyrics.configure(yscrollcommand=paste_scroll.set)
+        paste_scroll.pack(side='right',fill='y'); self.pasted_lyrics.pack(side='left',fill='both',expand=True)
+        ttk.Label(right,text='Registro de atividades',style='Sub.TLabel').pack(anchor='w')
+        self.log_box=tk.Text(right,height=7,width=38,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
@@ -213,9 +223,13 @@ class App(tk.Tk):
         audio=Path(p)
         self.music_folder=str(audio.parent); self.save_preferences()
         editor=ManualLyrics(self,audio)
+        pasted=self.pasted_lyrics.get('1.0','end-1c').strip()
+        if pasted:
+            editor.set_text(pasted); editor.dirty=True
         self.wait_window(editor)
         if editor.saved:
             self.clear_lyric()
+            self.pasted_lyrics.delete('1.0','end')
             self.log('Letra manual salva para '+audio.name)
             if editor.generate: self.start(selected_audio=str(audio))
 
@@ -283,13 +297,19 @@ class App(tk.Tk):
         except ValueError:
             messagebox.showerror('Ajuste da letra','Informe um valor entre -10 e +10 segundos.'); return
         reading_mode=self.reading_mode.get()
+        pasted=self.pasted_lyrics.get('1.0','end-1c').strip()
         lyric_file=self.lyric_file.get() or None; search_title=self.lyric_title.get().strip(); search_artist=self.lyric_artist.get().strip()
         self.last_lyric_query=' '.join(v for v in (search_artist,search_title) if v) or core.lyric_search_name(audio.stem)
         self.clear_lyric()
         self.lyric_delay.set('0.0')
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
-            cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist); target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library,reading_mode=reading_mode,lyric_delay=delay); self.events.put(('video',(target,title)))
+            if pasted:
+                cues=core.resolve_pasted_lyrics(audio,pasted,self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
+                self.events.put(('pasted_used',None))
+            else:
+                cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
+            target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library,reading_mode=reading_mode,lyric_delay=delay); self.events.put(('video',(target,title)))
             try: core.register_video(audio,cues,target,mode)
             except Exception as exc: self.log('Registro de duplicados indisponível: '+str(exc)[:180])
             core.finish_video(target,title,privacy,upload,local_replace,self.log,lambda url:self.events.put(('url',url)),*settings)
@@ -319,6 +339,8 @@ class App(tk.Tk):
                     self.playlist_name.configure(values=list(self.playlist_choices))
                     self.playlist_mode.set('Manual')
                     self.log(f'{len(value)} playlists carregadas. Selecione uma ou digite um novo nome.')
+                elif kind=='pasted_used':
+                    self.pasted_lyrics.configure(state='normal'); self.pasted_lyrics.delete('1.0','end'); self.pasted_lyrics.configure(state='disabled' if self.busy else 'normal')
                 elif kind=='video': self.last_video=value
                 elif kind=='url': self.last_url=value; self.log('Publicado: '+value)
                 elif kind=='done': self.set_busy(False); self.status.set('Concluído! '+('Vídeo enviado ao YouTube.' if self.last_url else 'Arquivo salvo ou conta conectada.'))
