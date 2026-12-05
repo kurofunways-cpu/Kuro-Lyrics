@@ -617,26 +617,32 @@ def resolve_pasted_lyrics(audio,text,log=print,*,lyric_file=None,search_title=''
     log(f'Letra colada aplicada: {len(cues)} versos, tempos reaproveitados do LRC; nenhuma IA.')
     return read_lrc(path)
 
-def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,search_title='',search_artist='',allow_plain=False):
+def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,search_title='',search_artist='',allow_plain=False,source_info=None):
     audio=Path(audio)
+    def source(label):
+        if source_info is not None: source_info['label']=label
     # Explicitly selected local file takes priority; never modify its text.
     if not lyric_file:
         try: manual=manual_lyric_path(audio)
         except OSError: manual=None
         if manual and manual.is_file():
+            source('Letra sincronizada salva localmente; origem original não verificada.')
             log('Usando letra manual salva para esta gravação.')
             cues=read_lrc(manual)
             if not cues: raise RuntimeError('Letra manual sem tempos válidos. Abra o editor manual.')
             return cues
     lrc=Path(lyric_file) if lyric_file else audio.with_suffix('.lrc')
     if lrc.is_file():
+        source('Arquivo LRC local fornecido pelo usuário.')
         log('Usando letra sincronizada local: '+lrc.name)
         cues=read_lrc(lrc)
         if not cues: raise RuntimeError('O LRC não contém letras com tempos válidos.')
         return cues
     if lyric_file: raise RuntimeError('O arquivo LRC selecionado não está disponível.')
     cues=embedded_lrc(audio,log)
-    if cues: return cues
+    if cues:
+        source('Letra sincronizada incorporada ao arquivo de áudio.')
+        return cues
     # Cache only successful source matches, keyed to the exact audio bytes.
     cache=None
     if not (search_title or search_artist):
@@ -645,10 +651,15 @@ def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,sea
             if cache.is_file():
                 cues=read_lrc(cache)
                 if cues:
+                    source('LRCLIB — https://lrclib.net/')
                     log('Usando letra LRCLIB previamente encontrada para este arquivo.'); return cues
         except (OSError,ValueError): cache=None
-    cues,original=online_cues(audio,log,search_title,search_artist,allow_plain=allow_plain)
+    try: cues,original=online_cues(audio,log,search_title,search_artist,allow_plain=allow_plain)
+    except LyricsNeedTiming as exc:
+        if exc.text: source('LRCLIB — https://lrclib.net/')
+        raise
     if cues:
+        source('LRCLIB — https://lrclib.net/')
         if cache:
             try:
                 cache.parent.mkdir(parents=True,exist_ok=True)
@@ -994,7 +1005,7 @@ def commons_photos(query,log,anime=False):
         source=info.get('descriptionurl')
         if not isinstance(source,str) or not source.startswith('https://commons.wikimedia.org/'): continue
         results.append({'id':str(page.get('pageid',title)),'url':url,'source':source,
-                        'title':title,'license':val('LicenseShortName') or val('License')})
+                        'title':title,'artist':val('Artist') or val('Credit'),'license':val('LicenseShortName') or val('License')})
     return results
 
 def cached_commons_photo(row):
