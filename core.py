@@ -1912,6 +1912,95 @@ def upload_description(video,title):
     return description
 
 
+def tag_cost(tags):
+    return sum(len(t)+(2 if ' ' in t else 0) for t in tags)+max(0,len(tags)-1)
+
+
+def suggest_video_metadata(snippet):
+    """Conservative Portuguese metadata suggestions; keep existing credits."""
+    title=str(snippet.get('title',''))
+    description=str(snippet.get('description',''))
+    tags=list(snippet.get('tags') or [])
+    # Only automatic suggestions for identifiable lyric videos, not unrelated uploads.
+    is_lyric=bool(re.search(r'(?i)(?:\s*[•|–—-]\s*lyrics|\s*\((?:letra|lyrics|lyric video)\))\s*$',title))
+    is_lyric=is_lyric or description.startswith(('Lyric video gerado para prática de canto.','Lyric video para prática de canto.'))
+    if not is_lyric: return {'title':title,'description':description,'tags':tags}
+    base=re.sub(r'(?i)(?:\s*[•|–—-]\s*lyrics|\s*\((?:letra|lyrics|lyric video)\))\s*$','',title).strip()
+    if not base: base=title
+    new_title=base+' (Letra)' if len(base)+8<=100 else title
+    intro='Acompanhe a letra de '+base+' e cante junto.'
+    # Replace only the exact old generic openings; preserve credit blocks,
+    # links, declarations and any other existing text.
+    for prefix in ('Lyric video gerado para prática de canto.','Lyric video para prática de canto.'):
+        if description.startswith(prefix):
+            description=intro+description[len(prefix):]; break
+    if not description.strip(): description=intro
+    if len(description.encode('utf-8'))>5000: description=str(snippet.get('description',''))
+    candidates=[base,base+' letra','letra de música','lyric video','letra sincronizada']
+    parts=[v.strip() for v in re.split(r'\s+[–—-]\s+',base) if v.strip()]
+    candidates.extend(parts)
+    if is_translated_cover(base): candidates.extend(['versão em português','cover PT-BR'])
+    if re.search(r'(?i)\bAMV\b',base): candidates.append('AMV')
+    seen={t.casefold() for t in tags}
+    for t in candidates:
+        t=credit_clean(t).strip()
+        if t and t.casefold() not in seen and tag_cost(tags+[t])<=500:
+            tags.append(t); seen.add(t.casefold())
+    return {'title':new_title,'description':description,'tags':tags}
+
+
+def list_channel_metadata(log):
+    service=playlist_service(log)
+    channels=service.channels().list(part='id,snippet,contentDetails',mine=True).execute().get('items',[])
+    rows=[]; seen=set()
+    for channel in channels:
+        pid=channel.get('contentDetails',{}).get('relatedPlaylists',{}).get('uploads')
+        if not pid: continue
+        page=None
+        while True:
+            result=service.playlistItems().list(part='contentDetails',playlistId=pid,maxResults=50,**({'pageToken':page} if page else {})).execute()
+            ids=[v.get('contentDetails',{}).get('videoId') for v in result.get('items',[])]
+            ids=[v for v in ids if v and v not in seen]
+            seen.update(ids)
+            if ids:
+                videos=service.videos().list(part='snippet',id=','.join(ids)).execute().get('items',[])
+                rows.extend(v for v in videos if v.get('snippet',{}).get('channelId')==channel['id'])
+            page=result.get('nextPageToken')
+            if not page: break
+    log(f'{len(rows)} vídeos do canal carregados para revisão de metadados.')
+    return rows
+
+
+def update_channel_metadata(edits,log):
+    """Update only snippet, after ownership and stale-content checks."""
+    service=playlist_service(log)
+    owned={v['id'] for v in service.channels().list(part='id',mine=True).execute().get('items',[])}
+    ok=0; failed=0
+    backup_dir=OUTPUT/'.metadata_backups'
+    backup_dir.mkdir(parents=True,exist_ok=True)
+    for old,proposed in edits:
+        vid=old['id']; original=old['snippet']
+        try:
+            title=proposed['title'].strip(); description=proposed['description']; tags=proposed['tags']
+            if not title or len(title)>100 or any(c in title+description for c in '<>') or len(description.encode('utf-8'))>5000 or tag_cost(tags)>500 or any(not t.strip() or '<' in t or '>' in t for t in tags):
+                raise ValueError('Título, descrição ou tags fora dos limites do YouTube.')
+            current=service.videos().list(part='snippet',id=vid).execute().get('items',[])
+            if not current or current[0]['snippet'].get('channelId') not in owned: raise ValueError('Vídeo não pertence à conta autorizada.')
+            snippet=current[0]['snippet']
+            if any(snippet.get(k)!=original.get(k) for k in ('title','description','tags','categoryId','defaultLanguage','defaultAudioLanguage')):
+                raise ValueError('Metadados mudaram desde a revisão. Recarregue o vídeo.')
+            payload={k:snippet[k] for k in ('categoryId','defaultLanguage','defaultAudioLanguage') if k in snippet}
+            payload.update(title=title,description=description,tags=tags)
+            backup=backup_dir/(vid+'-'+uuid.uuid4().hex[:8]+'.json')
+            backup.write_text(json.dumps({'id':vid,'snippet':snippet},ensure_ascii=False,indent=2),encoding='utf-8')
+            service.videos().update(part='snippet',body={'id':vid,'snippet':payload}).execute()
+            ok+=1; log('Metadados atualizados: '+title)
+        except Exception as exc:
+            failed+=1; log('Não alterado ('+vid+'): '+str(exc)[:300])
+    log(f'Metadados: {ok} atualizados, {failed} não alterados. Cópias originais em videos/.metadata_backups.')
+    return ok,failed
+
+
 def upload_video(video, title, privacy, log):
     from googleapiclient.discovery import build
     from googleapiclient.http import MediaFileUpload
