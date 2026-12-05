@@ -1,4 +1,4 @@
-KURO LYRICS — versão 1.4
+KURO LYRICS — versão 2.0
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -90,3 +90,21 @@ Se a confirmação não chegar, os vídeos antigos do YouTube permanecem.
 A exclusão no YouTube é definitiva: URLs, comentários e visualizações
 não são transferidos. O token adicional token_replace.json também
 é privado. Nunca publique a pasta videos nem os tokens.
+
+6. FUNDOS INTELIGENTES (2.0)
+Escolha Estático, Inteligente (fotos), Inteligente (animação) ou Misto.
+Os modos inteligentes escolhem temas por palavras-chave da letra em
+blocos de aproximadamente 12 segundos, escurecem o fundo e aplicam
+zoom suave nas imagens e transições por escurecimento. A legenda permanece
+visível. Não é necessário baixar mídias: ilustrações temáticas originais
+são geradas localmente quando não houver arquivos na biblioteca.
+Fotos reais e clipes de animação vêm da biblioteca local opcional;
+não há busca de fotos na internet nem geração de vídeo por IA.
+Use Abrir fundos para criar/abrir as pastas temáticas. Coloque mídias
+que você tem direito de usar nessas pastas, como amor, chuva, noite,
+sonho, infancia, natureza, mar, cidade, estrada, tristeza, festa e abstrato.
+O modo Misto usa fotos e clipes conforme disponibilidade. O modo Animação
+prefere clipes e, na ausência deles, ilustrações com movimento de câmera.
+A opção de fundo e a biblioteca escolhida são salvas localmente.
+A geração de fundos inteligentes pode demorar mais que o fundo estático.
+Se houver erro na montagem do fundo, o programa usa o fundo estático.

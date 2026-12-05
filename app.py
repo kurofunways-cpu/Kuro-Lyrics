@@ -6,7 +6,7 @@ import core
 
 PREFERENCES = core.ROOT / 'videos' / '.kuro_preferences.json'
 DEFAULTS = {'model':'small','language':'Automático','privacy':'Privado',
-            'auto':True,'replace_local':True,'background':'','music_folder':''}
+            'auto':True,'replace_local':True,'background':'','music_folder':'','background_mode':'Inteligente (misto)','background_library':''}
 
 def load_preferences():
     result=DEFAULTS.copy()
@@ -17,12 +17,12 @@ def load_preferences():
     if not isinstance(data,dict): return result
     choices={'model':('base','small','medium'),
              'language':('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),
-             'privacy':('Privado','Não listado','Público')}
+             'privacy':('Privado','Não listado','Público'),'background_mode':core.BACKGROUND_MODES}
     for key,allowed in choices.items():
         if data.get(key) in allowed: result[key]=data[key]
     for key in ('auto','replace_local'):
         if isinstance(data.get(key),bool): result[key]=data[key]
-    for key in ('background','music_folder'):
+    for key in ('background','music_folder','background_library'):
         value=data.get(key)
         if isinstance(value,str) and value:
             try:
@@ -30,6 +30,8 @@ def load_preferences():
                 if (path.is_file() if key=='background' else path.is_dir()):
                     result[key]=value
             except (OSError,ValueError): pass
+    if 'background_mode' not in data and result['background']:
+        result['background_mode']='Estático'
     return result
 
 def store_preferences(values):
@@ -44,36 +46,42 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 1.9 — Gerador automático'); self.geometry('820x650'); self.minsize(680,580)
+        super().__init__(); self.title('Kuro Lyrics 2.0 — Fundo inteligente'); self.geometry('870x720'); self.minsize(750,640)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
+        self.background_mode=tk.StringVar(value=prefs['background_mode']); self.background_library=tk.StringVar(value=prefs['background_library'])
         self.background=tk.StringVar(value=prefs['background']); self.model=tk.StringVar(value=prefs['model']); self.language=tk.StringVar(value=prefs['language']); self.privacy=tk.StringVar(value=prefs['privacy']); self.auto=tk.BooleanVar(value=prefs['auto']); self.replace_local=tk.BooleanVar(value=prefs['replace_local']); self.replace_remote=tk.BooleanVar(value=core.remote_enabled())
         self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo: '+Path(self.background.get()).name[:38] if self.background.get() else 'Fundo padrão: azul escuro'); self.account=tk.StringVar()
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
-        ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Letra online sincronizada com o seu áudio. Escolha a música.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
+        ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Karaokê automático com fundos temáticos. Escolha a música.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
         self.choose=ttk.Button(frame,text='Escolher música e gerar',style='Primary.TButton',command=self.start); self.choose.pack(fill='x',pady=(0,10))
         row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
         self.local_check=ttk.Checkbutton(row,text='Substituir cópias locais duplicadas',variable=self.replace_local); self.local_check.pack(side='left')
         self.remote_check=ttk.Checkbutton(row,text='Excluir duplicados do YouTube',variable=self.replace_remote,command=self.toggle_remote); self.remote_check.pack(side='left',padx=12)
         row=ttk.Frame(frame); row.pack(fill='x',pady=6); ttk.Label(row,text='Modelo IA: ').pack(side='left'); self.model_box=ttk.Combobox(row,textvariable=self.model,values=('base','small','medium'),state='readonly',width=9); self.model_box.pack(side='left'); ttk.Label(row,text='   Idioma: ').pack(side='left'); self.lang_box=ttk.Combobox(row,textvariable=self.language,values=('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),state='readonly',width=14); self.lang_box.pack(side='left')
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(4,4))
+        ttk.Label(row,text='Modo de fundo: ').pack(side='left')
+        self.mode_box=ttk.Combobox(row,textvariable=self.background_mode,values=core.BACKGROUND_MODES,state='readonly',width=24); self.mode_box.pack(side='left')
+        self.library_btn=ttk.Button(row,text='Biblioteca...',command=self.pick_library); self.library_btn.pack(side='right')
+        self.open_library_btn=ttk.Button(row,text='Abrir fundos',command=self.open_library); self.open_library_btn.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
-        for variable in (self.background,self.model,self.language,self.privacy,self.auto,self.replace_local):
+        for variable in (self.background,self.model,self.language,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library):
             variable.trace_add('write',self.save_preferences)
     def save_preferences(self,*_):
         try:
             store_preferences({'background':self.background.get(),'model':self.model.get(),
                                'language':self.language.get(),'privacy':self.privacy.get(),
                                'auto':self.auto.get(),'replace_local':self.replace_local.get(),
-                               'music_folder':self.music_folder})
+                               'music_folder':self.music_folder,'background_mode':self.background_mode.get(),'background_library':self.background_library.get()})
             self.pref_warning=False
         except (OSError,ValueError) as exc:
             if not self.pref_warning:
@@ -89,9 +97,22 @@ class App(tk.Tk):
     def account_status(self):
         self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
     def log(self,msg): self.events.put(('log',str(msg)))
+    def pick_library(self):
+        path=filedialog.askdirectory(title='Pasta de fotos e vídeos organizados por tema',initialdir=self.background_library.get() or str(core.ROOT))
+        if path:
+            self.background_library.set(path)
+            self.log('Biblioteca de fundos: '+path)
+    def open_library(self):
+        try:
+            root=Path(self.background_library.get()) if self.background_library.get() else core.BACKGROUND_ROOT
+            for theme in core.THEMES: (root/theme).mkdir(parents=True,exist_ok=True)
+            if os.name=='nt': os.startfile(str(root))
+            elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
+            else: subprocess.Popen(['xdg-open',str(root)])
+        except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
     def pick_bg(self):
         p=filedialog.askopenfilename(title='Escolher imagem',filetypes=[('Imagens','*.png *.jpg *.jpeg *.webp *.bmp')]);
-        if p: self.background.set(p); self.bg_label.set('Fundo: '+Path(p).name[:38])
+        if p: self.background.set(p); self.background_mode.set('Estático'); self.bg_label.set('Fundo: '+Path(p).name[:38])
     def clear_bg(self): self.background.set(''); self.bg_label.set('Fundo padrão: azul escuro')
     def set_busy(self,yes):
         self.busy=yes
@@ -127,11 +148,12 @@ class App(tk.Tk):
         p=filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',initialdir=self.music_folder if self.music_folder and Path(self.music_folder).is_dir() else str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
         if not p: return
         self.music_folder=str(Path(p).parent); self.save_preferences()
+        mode=self.background_mode.get(); library=self.background_library.get() or None
         audio=Path(p); background=self.background.get() or None; model=self.model.get(); language={'Automático':None,'Português':'pt','Inglês':'en','Alemão':'de','Espanhol':'es','Japonês':'ja'}[self.language.get()]; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
-            cues=core.get_cues(audio,model,language,self.log); target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log); self.events.put(('video',(target,title)))
+            cues=core.get_cues(audio,model,language,self.log); target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library); self.events.put(('video',(target,title)))
             try: core.register_video(audio,cues,target)
             except Exception as exc: self.log('Registro de duplicados indisponível: '+str(exc)[:180])
             core.finish_video(target,title,privacy,upload,local_replace,self.log,lambda url:self.events.put(('url',url)))

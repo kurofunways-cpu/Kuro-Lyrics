@@ -426,7 +426,196 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             pause_indicator(c.end,cues[i+1].start)
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
-def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)):
+BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)')
+BACKGROUND_ROOT=ROOT/'fundos'
+THEMES={
+    'amor':'amor amar coracao beijo beijar carinho paixao flores love heart kiss romance',
+    'tristeza':'triste tristeza chorar lagrimas saudade solidao sozinho adeus dor lonely tears sad',
+    'chuva':'chuva chover tempestade chuva rain storm umbrella',
+    'noite':'noite lua estrelas estrela escuro night moon stars midnight',
+    'estrada':'estrada caminho viajar viagem trem carro road travel train',
+    'sonho':'sonho sonhos fantasia heroi princesa castelo cavalo rei rainha magia dream castle magic',
+    'infancia':'infancia crianca menino menina brincar brinquedo brincadeira childhood child kite',
+    'cidade':'cidade rua avenida predio janela luzes city street town',
+    'natureza':'natureza floresta arvore campo montanha jardim sol flor forest mountain garden',
+    'mar':'mar oceano onda ondas praia barco areia sea ocean beach waves',
+    'festa':'festa danca dancar alegria feliz carnaval party dance happy',
+    'abstrato':''
+}
+PHOTO_EXT={'.jpg','.jpeg','.png','.webp','.bmp'}
+VIDEO_EXT={'.mp4','.mov','.webm','.mkv'}
+
+def prepare_background_library():
+    for theme in THEMES:
+        (BACKGROUND_ROOT/theme).mkdir(parents=True,exist_ok=True)
+
+def theme_for(text):
+    words=norm(text).split()
+    if not words: return 'abstrato'
+    scores={name:sum(words.count(w) for w in keys.split()) for name,keys in THEMES.items()}
+    theme=max(scores,key=scores.get)
+    return theme if scores[theme]>0 else 'abstrato'
+
+def background_scenes(cues,duration):
+    # Scenes follow lyric sections, not individual words. A minimum duration
+    # avoids rapid flashing, and a maximum gives long sections some movement.
+    total=max(1,math.ceil(duration*24))
+    step=12*24
+    scenes=[]
+    for start in range(0,total,step):
+        end=min(total,start+step)
+        a,b=start/24,end/24
+        text=' '.join(c.text for c in cues if c.start<b and c.end>a)
+        theme=theme_for(text)
+        if theme=='abstrato' and scenes: theme=scenes[-1][2]
+        scenes.append((start,end,theme))
+    return scenes
+
+def illustrated_background(path,theme,seed):
+    """Original, locally generated landscape illustration, not a stock photo."""
+    import numpy as np
+    rng=np.random.default_rng(seed)
+    w,h=640,360
+    yy,xx=np.mgrid[0:h,0:w]
+    x=xx/w; y=yy/h
+    palettes={
+      'amor':((73,34,81),(223,108,116),(47,30,66)),
+      'tristeza':((27,40,65),(92,119,145),(30,45,62)),
+      'chuva':((24,47,63),(86,112,123),(29,52,66)),
+      'noite':((12,20,48),(61,65,112),(13,26,52)),
+      'estrada':((55,58,87),(231,153,100),(52,59,68)),
+      'sonho':((55,33,105),(157,128,203),(45,38,95)),
+      'infancia':((57,116,150),(240,190,135),(51,101,82)),
+      'cidade':((37,45,81),(172,102,125),(25,32,55)),
+      'natureza':((42,92,111),(160,193,142),(29,81,62)),
+      'mar':((36,80,132),(141,195,198),(24,75,115)),
+      'festa':((59,28,102),(185,83,151),(48,27,83)),
+      'abstrato':((22,40,74),(85,105,155),(25,41,69))
+    }
+    top,bottom,ground=palettes.get(theme,palettes['abstrato'])
+    im=np.asarray(top,dtype=float)[None,None,:]*(1-y[...,None])+np.asarray(bottom,dtype=float)[None,None,:]*y[...,None]
+    def paint(mask,color,alpha=1.0):
+        im[mask]=im[mask]*(1-alpha)+np.asarray(color)*alpha
+    def ellipse(cx,cy,rx,ry,color,alpha=1):
+        paint(((x-cx)/rx)**2+((y-cy)/ry)**2<=1,color,alpha)
+    def rect(l,t,r,b,color,alpha=1):
+        paint((x>=l)&(x<=r)&(y>=t)&(y<=b),color,alpha)
+    if theme in ('noite','sonho','tristeza','cidade','abstrato','festa'):
+        for _ in range(75):
+            ellipse(rng.uniform(.02,.98),rng.uniform(.02,.62),.0018,.0032,(245,231,207),rng.uniform(.2,.8))
+    if theme!='chuva':
+        ellipse(.77,.23,.09,.16,(247,216,172),.12)
+        ellipse(.77,.23,.063,.112,(255,226,183),.88)
+    if theme=='mar':
+        paint(y>.62,ground)
+        for i in range(9):
+            level=.65+i*.036
+            paint(abs(y-level-.006*np.sin(x*25+i*1.6))<.0026,(158,208,215),.45)
+        for i in range(6):
+            rect(.68-i*.013,.63+i*.025,.86+i*.013,.635+i*.025,(251,199,151),.23)
+    elif theme=='cidade':
+        paint(y>.76,ground)
+        for i in range(17):
+            left=i/17; width=.049; high=rng.uniform(.39,.75)
+            rect(left,high,left+width,.92,ground)
+            for py in np.arange(high+.035,.89,.048):
+                for px in (left+.011,left+.029):
+                    if rng.random()>.43: rect(px,py,px+.009,py+.016,(235,180,111),.68)
+    else:
+        for i in range(3):
+            ridge=.64+i*.11+.047*np.sin(x*(9+i*3)+i+seed%9)+.028*np.cos(x*(17+i*2))
+            color=tuple(min(255,int(v+(2-i)*20)) for v in ground)
+            paint(y>ridge,color)
+        if theme=='estrada':
+            spread=.025+(y-.61)*.83
+            paint((y>.61)&(abs(x-.5)<spread),(61,60,74))
+            paint((y>.63)&(abs(x-.5)<.004+y*.002)&((np.floor((y-.61)*18)%2)==0),(241,196,121),.8)
+        elif theme in ('natureza','infancia','sonho','tristeza'):
+            for tx in (.07,.15,.87,.94):
+                height=rng.uniform(.13,.25)
+                rect(tx-.006,.82-height,tx+.006,.93,ground)
+                paint((y>.82-height)&(y<.85)&(abs(x-tx)<(y-(.82-height))*.29),tuple(max(0,v-8) for v in ground))
+            if theme=='infancia':
+                kx,ky=.34,.28
+                paint(abs(x-kx)/.055+abs(y-ky)/.105<1,(244,161,96),.9)
+                paint((y>ky+.09)&(y<.65)&(abs(x-kx-.016*np.sin(y*18))<.0017),(249,224,190),.8)
+            if theme=='sonho':
+                for tx,tw,th in ((.23,.055,.20),(.31,.09,.30),(.43,.055,.19)):
+                    rect(tx,.76-th,tx+tw,.79,(54,44,92))
+                    paint((y>.70-th)&(y<.76-th)&(abs(x-tx-tw/2)<(y-(.70-th))*tw/.12),(54,44,92))
+        if theme=='amor':
+            for cx,cy,scale in ((.22,.30,.065),(.39,.19,.035),(.13,.48,.025)):
+                u=(x-cx)/scale; v=-(y-cy)/(scale*1.65)
+                paint((u*u+v*v-1)**3-u*u*v*v*v<=0,(248,161,165),.58)
+    if theme=='chuva':
+        for _ in range(95):
+            rx,ry=rng.uniform(-.1,1.1),rng.uniform(0,1)
+            paint((y>=ry)&(y<ry+.07)&(abs(x-rx+.15*(y-ry))<.0014),(177,207,222),.4)
+    if theme=='festa':
+        for _ in range(42):
+            ellipse(rng.uniform(0,1),rng.uniform(0,1),.012,.022,tuple(rng.integers(120,250,3)),.25)
+    vignette=1-.30*np.minimum(1,((x-.5)**2+(y-.5)**2)*2)
+    im=np.clip(im*vignette[...,None],0,255).astype('uint8')
+    path.write_bytes(f'P6\n{w} {h}\n255\n'.encode('ascii')+im.tobytes())
+
+def smart_background(temp,cues,duration,size,mode,library,log):
+    """Render a muted, themed background at 24fps; no audio or network access."""
+    if not duration or not math.isfinite(duration) or duration<=0:
+        raise ValueError('Não foi possível determinar a duração do áudio.')
+    w,h=size
+    root=Path(library) if library else BACKGROUND_ROOT
+    if root==BACKGROUND_ROOT: prepare_background_library()
+    scenes=background_scenes(cues,duration)
+    clips=[]
+    for index,(start,end,theme) in enumerate(scenes):
+        frames=end-start; seconds=frames/24
+        photos=[]; videos=[]
+        for folder in dict.fromkeys((root/theme,root/'abstrato')):
+            if not folder.is_dir(): continue
+            files=sorted(p for p in folder.iterdir() if p.is_file())
+            photos.extend(p for p in files if p.suffix.lower() in PHOTO_EXT)
+            videos.extend(p for p in files if p.suffix.lower() in VIDEO_EXT)
+            if (mode=='Inteligente (fotos)' and photos) or (mode=='Inteligente (animação)' and videos) or (mode=='Inteligente (misto)' and (photos or videos)):
+                break
+        pool=(photos if mode=='Inteligente (fotos)' else videos if mode=='Inteligente (animação)' else
+              ((videos+photos) if index%3==2 else (photos+videos)))
+        # In mixed mode prefer photos in two scenes out of three, then clips.
+        if mode=='Inteligente (misto)':
+            pool=(videos or photos) if index%3==2 else (photos or videos)
+        clip=temp/f'scene_{index:05d}.mp4'
+        asset=pool[index%len(pool)] if pool else None
+        def encode(asset):
+            photo=asset.suffix.lower() not in VIDEO_EXT
+            if photo:
+                inp=['-i',asset]
+                speed=0.00028 if mode=='Inteligente (fotos)' else 0.00042
+                zoom=f'min(1.14,1.0+on*{speed})'
+                vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
+                    f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
+            else:
+                inp=['-stream_loop','-1','-i',asset]
+                vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
+            fade=min(.35,seconds/4)
+            vf+=f',setsar=1,eq=brightness=-0.16:saturation=0.82,fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f},format=yuv420p'
+            run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
+        log(f'Fundo {index+1}/{len(scenes)} — {theme}'+(' (biblioteca)' if asset else ' (ilustração automática)'))
+        if asset:
+            try: encode(asset)
+            except Exception:
+                log('Mídia local inválida; usando ilustração automática.')
+                asset=None
+        if asset is None:
+            art=temp/f'art_{index:05d}.ppm'
+            illustrated_background(art,theme,index+1)
+            encode(art)
+        clips.append(clip)
+    listing=temp/'background_concat.txt'
+    listing.write_text(''.join(f"file '{p.name}'\n" for p in clips),encoding='ascii')
+    output=temp/'smart_background.mp4'
+    run_ffmpeg(['-f','concat','-safe','1','-i',listing.name,'-c','copy',output],cwd=temp)
+    return output
+
+def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None):
     audio=Path(audio).resolve(); dest=Path(dest).resolve(); dest.parent.mkdir(parents=True,exist_ok=True)
     w,h=size
     with tempfile.TemporaryDirectory(prefix='kuro_lyrics_') as folder:
@@ -434,7 +623,15 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         try: _, duration=audio_details(audio)
         except Exception: duration=None
         write_ass(temp/'lyrics.ass', cues, duration)
-        if background:
+        smart=None
+        if background_mode in BACKGROUND_MODES[1:]:
+            try:
+                smart=smart_background(temp,cues,duration,size,background_mode,library,log)
+            except Exception as exc:
+                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220])
+        if smart:
+            visual=['-i',smart]
+        elif background:
             # Local copy avoids Windows drive-letter and special-character filter path issues.
             src=Path(background); bg=temp/('background'+src.suffix.lower()); shutil.copyfile(src,bg)
             visual=['-loop','1','-framerate','24','-i',bg.name]
