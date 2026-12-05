@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.4 — Metadados do YouTube'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.5 — Contagem regressiva'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -637,6 +637,7 @@ class ManualLyrics(tk.Toplevel):
         self.back_btn=ttk.Button(player,text='−5 s',command=lambda:self.seek(self.current_time()-5),state='disabled'); self.back_btn.pack(side='left',padx=4)
         self.forward_btn=ttk.Button(player,text='+5 s',command=lambda:self.seek(self.current_time()+5),state='disabled'); self.forward_btn.pack(side='left')
         self.clock=tk.StringVar(value='00:00.00 / 00:00.00'); ttk.Label(player,textvariable=self.clock).pack(side='right')
+        self.countdown=tk.StringVar(value=''); ttk.Label(frame,textvariable=self.countdown,foreground='#ffe36c',font=('Arial',12,'bold')).pack(anchor='center')
         self.slider=ttk.Scale(frame,from_=0,to=1,orient='horizontal',state='disabled'); self.slider.pack(fill='x',pady=6)
         self.slider.bind('<ButtonRelease-1>',lambda e:self.seek(self.slider.get()))
         self.slider.bind('<KeyRelease>',lambda e:self.seek(self.slider.get()))
@@ -810,10 +811,19 @@ class ManualLyrics(tk.Toplevel):
         if not self.playing: self.toggle_play()
 
     def update_preview_highlight(self):
-        active=None
+        active=None; pause_start=0.; resume=None
         for seconds,line,lyric in self.preview_rows:
-            if seconds>self.position: break
+            if seconds>self.position:
+                if lyric: resume=seconds; break
+                continue
             active=line if lyric else None
+            if not lyric: pause_start=seconds
+        number=''
+        if active is None and resume is not None and not self.aligning:
+            for a,b,n in core.countdown_intervals(pause_start,resume):
+                if a<=self.position<b:
+                    number=f'Próximo verso em {n} s'; break
+        if self.countdown.get()!=number: self.countdown.set(number)
         if active==self.preview_active: return
         self.preview_active=active
         self.text.tag_remove('singing','1.0','end')
