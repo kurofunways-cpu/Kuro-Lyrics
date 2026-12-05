@@ -110,3 +110,23 @@ movimento de câmera; não gera novos clipes realistas por IA.
 Use Abrir fundos para criar/abrir as pastas temáticas. Coloque mídias
 que você tem direito de usar nessas pastas. O modo e a biblioteca
 escolhida são salvos localmente. Se houver erro de montagem, usa fundo estático.
+
+7. MODO AMV (2.2)
+Escolha AMV (anime) no menu Modo de fundo. Cenas duram aproximadamente
+3 a 6 segundos; cortes são ajustados a acentos de energia do áudio,
+não a uma detecção musical perfeita. Letras continuam legíveis.
+Em Abrir fundos, use anime/<tema>/ para inserir clipes e imagens de
+anime que você tem autorização para reutilizar. Sem biblioteca, tenta
+baixar uma versão leve do curta Sol Levante (Netflix / Production I.G /
+Akira Saitoh; encode Alexis Lours), licenciado CC BY 4.0, da Wikimedia
+Commons. Cache local em fundos/.amv_cache; download limitado a 85 MB.
+https://commons.wikimedia.org/wiki/File:Sol_Levante.webm
+https://creativecommons.org/licenses/by/4.0/
+Trechos distintos, áudio original removido e créditos no próprio vídeo,
+no arquivo de fontes e na descrição do upload quando disponível.
+O programa alterna clipes e busca de artes anime de domínio público/CC0
+por tema. Sem material autorizado disponível, usa fundo abstrato.
+Não baixa episódios comerciais nem gera novos animes por IA. A seleção
+temática é mais precisa para a biblioteca organizada; o curta é dividido
+em trechos variados, sem reconhecimento semântico de cada cena.
+A licença do fundo não garante direitos sobre a música escolhida.
