@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.3**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.4**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -132,3 +132,6 @@ Usuário relatou que destaque passa ao verso seguinte antes de terminar o canto.
 
 ## Validação LRC (2.8.3)
 Caso relatado: O Sol e a Lua — Pequeno Cidadão, arquivo 227,6 s; candidato LRCLIB 228 s rejeitado apesar da diferença de 0,4 s, outros 230 s. O código anterior também rejeitava qualquer início de verso após a duração. Não foi possível confirmar o conteúdo exato do LRC rejeitado. Nova validação ignora somente marcadores finais explícitos (notas musicais, fim/outro/instrumental entre parênteses/colchetes), limita fins à duração real, rejeita versos reais fora do áudio ou tempos coincidentes. Prefere até 2 s; fallback até 3 s com aviso de revisão. Diagnóstico ordena candidatos pela duração e informa motivo. Sem IA e sem inventar início de verso. Commit funcional ad67c35198b691d5269f18199c2ccb3383c7a2d8. Não testado com a gravação ou LRCLIB real.
+
+## Acesso rápido a vídeos (2.8.4)
+Usuário relatou sumiço dos botões de abrir pasta e publicar. Código ainda os continha na parte inferior, possivelmente cortada pela altura da janela. Barra movida para logo abaixo de Escolher música e gerar. Novo botão Publicar vídeo salvo permite escolher MP4 concluído em videos/ com registro local, checa hash e ausência de ID de envio, confirma visibilidade e utiliza finish_video sem renderizar nem substituir cópias locais. Substituição remota segue consentimento existente. Sem teste visual Windows ou upload real. Commit funcional b15ac94fe7157deb81bd633704aab82124bbf599.
