@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.0**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.1**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -150,3 +150,6 @@ ATUALIZAÇÃO DE PREFERÊNCIA: usuário autorizou explicitamente IA exclusivamen
 
 ## Letra protegida e sincronização integrada (3.0)
 Usuário esclareceu que a proibição de IA era sobre alterar a letra, não analisar áudio. Integra a opção persistente IA nos tempos ao gerar (default true), e seleção Base/Small/Medium (small padrão). Texto colado sem tempos segue diretamente ao editor automático, sem depender de LRCLIB. Sem texto, get_cues(allow_plain=True) permite letra simples LRCLIB apenas com identidade forte, duração até 3s e sem conflito de texto entre candidatos mais próximos, via LyricsNeedTiming.text. Letras online sincronizadas entram no editor para análise do áudio; LRC local explícito, LRC de mesmo nome e manual já salvo continuam prioritários e não são reanalisados automaticamente. Preserva ajustes de busca/delay no cancelamento; confirma salvamento antes de renderizar, sem loop de realinhamento. Matcher faz segunda passagem fuzzy limitada entre âncoras reconhecidas, com similaridade de palavras iniciais/finais, limiares e rejeição de candidatos temporalmente ambíguos; mantém linhas incertas sem tempo, não interpola nem usa transcrição como texto. Modelos locais CPU int8; cache da última análise inclui modelo. Não é forced alignment fonético. Commit funcional 0cdbc69c879420c611d1df6a7367113665d17972. Conferência estática do fluxo; download do código para compilar falhou por DNS, sem teste integral, modelo real ou Windows. Não declarar testes não realizados.
+
+## Créditos no YouTube (3.1)
+Usuário solicitou créditos automáticos na publicação. render_video gera .fontes.txt completo para cada render, com metadados disponíveis (título/artista/compositor/letrista/álbum/copyright), campos explícitos de busca quando fornecidos, nome de arquivo rotulado como não verificado quando faltam título/artista, origem da letra por source_info e revisão inicial, créditos Commons com artista/licença/URL, Sol Levante CC BY 4.0, grupos de clipes locais efetivamente usados rotulados como não verificados, e créditos adicionais fornecidos no botão Créditos... por vídeo. upload_description usa o sidecar também para publicação posterior, com fallback para título e créditos visuais legados. Não inventa titulares, não altera publicações existentes, rejeita descrições >5.000 bytes sem truncar atribuições. Crédito não substitui autorização. Commit funcional 137cf00bf399303d55230bdfcf8a3ad404d736f2. Sem teste integral no Windows ou envio real ao YouTube. Fonte original de letras manuais previamente salvas pode ser desconhecida.
