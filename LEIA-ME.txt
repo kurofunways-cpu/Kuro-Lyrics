@@ -131,3 +131,22 @@ Não baixa episódios comerciais nem gera novos animes por IA. A seleção
 temática é mais precisa para a biblioteca organizada; o curta é dividido
 em trechos variados, sem reconhecimento semântico de cada cena.
 A licença do fundo não garante direitos sobre a música escolhida.
+
+8. ESTILOS AMV (2.3)
+AMV (anime) tenta identificar romance ou ação pelas palavras da letra;
+se não houver indícios suficientes, usa estilo equilibrado.
+AMV (romântico): cortes de aproximadamente 3 a 5 segundos, alinhados
+a acentos do áudio e, quando próximas, entradas dos versos; zoom lento,
+cores suaves e transições breves.
+AMV (ação): cortes de aproximadamente 1,3 a 3 segundos, mais rápidos
+em passagens fortes, cortes diretos, zoom mais dinâmico e contraste
+moderado. Sem flashes intensos, para preservar a leitura.
+Os intervalos são ajustados para a duração final e podem variar.
+A biblioteca de anime possui pastas romance e acao, além dos temas.
+O curta aberto Sol Levante é analisado por diferenças entre quadros
+para preferir trechos calmos ou com movimento; isso não identifica
+casais, lutas, personagens ou o significado de uma cena.
+Referências pesquisadas: A Droga do Amor (Toradora), Cheia de Manias
+(AMV de skidzze), BIBI PHONK BR e tutoriais brasileiros de cortes e
+marcação de batidas. Não são copiados ou baixados esses AMVs.
+Créditos permanecem apenas na descrição e arquivo .fontes.txt.
