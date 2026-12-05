@@ -477,3 +477,18 @@ quando reconhecidos e preserva as pausas já marcadas. O log distingue
 versos confirmados, inícios ajustados e versos mantidos da fonte.
 Letras sem tempos continuam usando a sincronização normal. Confira
 os tempos ouvindo antes de salvar: confirmação não é garantia de precisão.
+
+37. EDITOR VISUAL (3.11)
+A linha do tempo mostra a forma de onda do áudio local, marcas azuis
+para inícios de verso, verdes para fins/pausas, amarelo para a marca
+selecionada e rosa para a reprodução. Clique para buscar um ponto;
+arraste uma marca para alterar seu tempo sem ultrapassar os vizinhos.
+Escolha zoom 8, 20, 60 segundos ou música inteira e navegue por janelas.
+Selecione um verso e reproduza. Segure F7 (ou Segure ao cantar) quando
+o cantor começar e solte ao terminar: marca início e fim e avança.
+A marcação é recusada se ultrapassar tempos já marcados. F8/F9 continuam.
+Repetir trecho toca o verso selecionado e pequenas margens em loop;
+Parar repetição interrompe o loop. Desfazer/Refazer corrigem edições.
+Prévia da letra mostra versos e contagem regressiva em painel compacto,
+não é uma renderização exata do vídeo. A linha do tempo pode ser ocultada.
+A forma de onda é gerada localmente, sem envio do áudio; não separa voz.
