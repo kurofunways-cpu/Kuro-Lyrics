@@ -1,15 +1,55 @@
-import os, queue, subprocess, sys, threading, traceback, webbrowser
+import os, queue, subprocess, sys, threading, traceback, webbrowser, json, tempfile
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import core
 
+PREFERENCES = core.ROOT / 'videos' / '.kuro_preferences.json'
+DEFAULTS = {'model':'small','language':'Automático','privacy':'Privado',
+            'auto':True,'replace_local':True,'background':'','music_folder':''}
+
+def load_preferences():
+    result=DEFAULTS.copy()
+    try:
+        data=json.loads(PREFERENCES.read_text(encoding='utf-8'))
+    except (OSError,ValueError):
+        return result
+    if not isinstance(data,dict): return result
+    choices={'model':('base','small','medium'),
+             'language':('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),
+             'privacy':('Privado','Não listado','Público')}
+    for key,allowed in choices.items():
+        if data.get(key) in allowed: result[key]=data[key]
+    for key in ('auto','replace_local'):
+        if isinstance(data.get(key),bool): result[key]=data[key]
+    for key in ('background','music_folder'):
+        value=data.get(key)
+        if isinstance(value,str) and value:
+            try:
+                path=Path(value)
+                if (path.is_file() if key=='background' else path.is_dir()):
+                    result[key]=value
+            except (OSError,ValueError): pass
+    return result
+
+def store_preferences(values):
+    PREFERENCES.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix='.kuro_preferences-',suffix='.tmp',dir=PREFERENCES.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as f:
+            json.dump(values,f,ensure_ascii=False,indent=2)
+        os.replace(name,PREFERENCES)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 1.6 — Gerador automático'); self.geometry('820x650'); self.minsize(680,580)
+        super().__init__(); self.title('Kuro Lyrics 1.7 — Gerador automático'); self.geometry('820x650'); self.minsize(680,580)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
-        self.background=tk.StringVar(value=''); self.model=tk.StringVar(value='small'); self.language=tk.StringVar(value='Automático'); self.privacy=tk.StringVar(value='Privado'); self.auto=tk.BooleanVar(value=True); self.replace_local=tk.BooleanVar(value=True); self.replace_remote=tk.BooleanVar(value=core.remote_enabled())
-        self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo padrão: azul escuro'); self.account=tk.StringVar()
+        prefs=load_preferences()
+        self.music_folder=prefs['music_folder']
+        self.background=tk.StringVar(value=prefs['background']); self.model=tk.StringVar(value=prefs['model']); self.language=tk.StringVar(value=prefs['language']); self.privacy=tk.StringVar(value=prefs['privacy']); self.auto=tk.BooleanVar(value=prefs['auto']); self.replace_local=tk.BooleanVar(value=prefs['replace_local']); self.replace_remote=tk.BooleanVar(value=core.remote_enabled())
+        self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo: '+Path(self.background.get()).name[:38] if self.background.get() else 'Fundo padrão: azul escuro'); self.account=tk.StringVar()
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Busca online aprimorada + karaokê. Escolha o áudio.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
@@ -25,6 +65,20 @@ class App(tk.Tk):
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
         self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.pref_warning=False
+        for variable in (self.background,self.model,self.language,self.privacy,self.auto,self.replace_local):
+            variable.trace_add('write',self.save_preferences)
+    def save_preferences(self,*_):
+        try:
+            store_preferences({'background':self.background.get(),'model':self.model.get(),
+                               'language':self.language.get(),'privacy':self.privacy.get(),
+                               'auto':self.auto.get(),'replace_local':self.replace_local.get(),
+                               'music_folder':self.music_folder})
+            self.pref_warning=False
+        except (OSError,ValueError) as exc:
+            if not self.pref_warning:
+                self.log('Não foi possível salvar as preferências: '+str(exc)[:160])
+                self.pref_warning=True
     def toggle_remote(self):
         enabled=self.replace_remote.get()
         if enabled and not messagebox.askyesno('Substituição no YouTube','Autoriza excluir permanentemente versões anteriores privadas ou não listadas, identificadas pelo Kuro Lyrics, após o novo vídeo ser processado? Será pedida uma permissão adicional do Google.'):
@@ -70,8 +124,9 @@ class App(tk.Tk):
     def disconnect(self):
         core.TOKEN.unlink(missing_ok=True); (core.ROOT/'token_replace.json').unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
     def start(self):
-        p=filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
+        p=filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',initialdir=self.music_folder if self.music_folder and Path(self.music_folder).is_dir() else str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
         if not p: return
+        self.music_folder=str(Path(p).parent); self.save_preferences()
         audio=Path(p); background=self.background.get() or None; model=self.model.get(); language={'Automático':None,'Português':'pt','Inglês':'en','Alemão':'de','Espanhol':'es','Japonês':'ja'}[self.language.get()]; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
@@ -107,6 +162,7 @@ class App(tk.Tk):
         self.after(120,self.poll)
     def on_close(self):
         if self.busy and not messagebox.askyesno('Sair','Há uma tarefa em andamento. Fechar mesmo assim?'): return
+        self.save_preferences()
         self.destroy()
 
 if __name__=='__main__': App().mainloop()
