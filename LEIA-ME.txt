@@ -461,3 +461,8 @@ parêntese final. MC João - Baile de Favela (KondZilla).mp4 passa a
 pesquisar Baile de Favela — MC João e variantes com DJ R7.
 Metadados brutos são mantidos até normalizar os campos de consulta.
 Se o arquivo não existir, a mensagem indica o caminho indisponível.
+
+35. EDITOR DE LETRAS (3.9.2)
+A janela se adapta ao tamanho da tela. Os botões de salvar e os
+controles de reprodução e ajuste ficam em um rodapé reservado;
+a caixa de letras ocupa o espaço restante e pode diminuir.
