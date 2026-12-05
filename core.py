@@ -1932,29 +1932,39 @@ def tag_cost(tags):
     return sum(len(t)+(2 if ' ' in t else 0) for t in tags)+max(0,len(tags)-1)
 
 
-def suggest_video_metadata(snippet):
-    """Conservative Portuguese metadata suggestions; keep existing credits."""
+def suggest_video_metadata(snippet,force_lyric=False,registered=False):
+    """Suggest music metadata without inventing credits or replacing personal text."""
     title=str(snippet.get('title',''))
     description=str(snippet.get('description',''))
     tags=list(snippet.get('tags') or [])
-    # Only automatic suggestions for identifiable lyric videos, not unrelated uploads.
-    is_lyric=bool(re.search(r'(?i)(?:\s*[•|–—-]\s*lyrics|\s*\((?:letra|lyrics|lyric video)\))\s*$',title))
-    is_lyric=is_lyric or description.startswith(('Lyric video gerado para prática de canto.','Lyric video para prática de canto.'))
-    if not is_lyric: return {'title':title,'description':description,'tags':tags}
-    base=re.sub(r'(?i)(?:\s*[•|–—-]\s*lyrics|\s*\((?:letra|lyrics|lyric video)\))\s*$','',title).strip()
-    if not base: base=title
-    new_title=base+' (Letra)' if len(base)+8<=100 else title
-    intro='Acompanhe a letra de '+base+' e cante junto.'
-    # Replace only the exact old generic openings; preserve credit blocks,
-    # links, declarations and any other existing text.
-    for prefix in ('Lyric video gerado para prática de canto.','Lyric video para prática de canto.'):
+    suffix=r'(?i)(?:\s*[•|–—-]\s*lyrics|\s*\((?:letra|lyrics|lyric video)\))\s*$'
+    old_intros=('Lyric video gerado para prática de canto.','Lyric video para prática de canto.')
+    is_lyric=bool(re.search(suffix,title)) or description.startswith(old_intros) or registered or force_lyric
+    is_music=str(snippet.get('categoryId',''))=='10' or is_lyric
+    if not is_music: return {'title':title,'description':description,'tags':tags}
+    base=re.sub(suffix,'',title).strip() or title
+    new_title=base+' (Letra)' if is_lyric and len(base)+8<=100 else title
+    intro=('Acompanhe a letra de '+base+' e cante junto.' if is_lyric else 'Confira '+base+'.')
+    for prefix in old_intros:
         if description.startswith(prefix):
             description=intro+description[len(prefix):]; break
     if not description.strip(): description=intro
-    if len(description.encode('utf-8'))>5000: description=str(snippet.get('description',''))
-    candidates=[base,base+' letra','letra de música','lyric video','letra sincronizada']
+    # Keep personal descriptions intact. Append a concise identification
+    # only if it is not already present; the title is not proof of authorship.
+    if norm(base) not in norm(description):
+        description=description.rstrip()+'\n\n'+intro
+    if not re.search(r'(?im)^\s*(?:créditos da música|música\s*:|identificação (?:da música|pelo título))',description):
+        description+='\n\nIdentificação pelo título: '+credit_clean(base)+'.'
+    if len(description.encode('utf-8'))>5000 or '<' in description or '>' in description:
+        description=str(snippet.get('description',''))
+    candidates=[base]
     parts=[v.strip() for v in re.split(r'\s+[–—-]\s+',base) if v.strip()]
     candidates.extend(parts)
+    if is_lyric:
+        candidates.extend([base+' letra','letra de música','lyric video','letra sincronizada'])
+        if len(parts)==2: candidates.extend([parts[0]+' '+parts[1]+' letra',parts[1]+' letra'])
+    else:
+        candidates.append(base+' música')
     if is_translated_cover(base): candidates.extend(['versão em português','cover PT-BR'])
     if re.search(r'(?i)\bAMV\b',base): candidates.append('AMV')
     seen={t.casefold() for t in tags}
@@ -1963,6 +1973,18 @@ def suggest_video_metadata(snippet):
         if t and t.casefold() not in seen and tag_cost(tags+[t])<=500:
             tags.append(t); seen.add(t.casefold())
     return {'title':new_title,'description':description,'tags':tags}
+
+
+def metadata_registered_ids():
+    """Only locally recorded uploads are automatically classified as lyric videos."""
+    found=set()
+    for path in INDEX.glob('*.mp4.json'):
+        try:
+            row=read_record(OUTPUT/path.name[:-5])
+            vid=row.get('youtube_id','') if row else ''
+            if re.fullmatch(r'[A-Za-z0-9_-]{11}',vid): found.add(vid)
+        except (OSError,ValueError,TypeError): continue
+    return found
 
 
 def list_channel_metadata(log):
@@ -2025,7 +2047,8 @@ def upload_video(video, title, privacy, log):
     service=build('youtube','v3',credentials=credentials(log),cache_discovery=False)
     description=upload_description(video,title)
     log('Descrição do YouTube preparada com créditos da música e das fontes disponíveis.')
-    body={'snippet':{'title':title,'description':description,'categoryId':'10'},'status':{'privacyStatus':privacy}}
+    suggested=suggest_video_metadata({'title':title,'description':description,'categoryId':'10'},registered=True)
+    body={'snippet':{'title':suggested['title'],'description':suggested['description'],'tags':suggested['tags'],'categoryId':'10'},'status':{'privacyStatus':privacy}}
     request=service.videos().insert(part='snippet,status',body=body,media_body=MediaFileUpload(str(video),mimetype='video/mp4',chunksize=8*1024*1024,resumable=True),notifySubscribers=False)
     response=None; retries=0
     log('Enviando vídeo ao YouTube...')
