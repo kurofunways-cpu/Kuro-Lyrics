@@ -19,6 +19,7 @@ class Cue:
     end: float
     text: str
     word_times: tuple = ()
+    end_known: bool = True
 
 def ffmpeg_path():
     import imageio_ffmpeg
@@ -50,7 +51,14 @@ def parse_lrc(text):
             t = int(minute)*60 + int(second) + (float('0.'+frac) if frac else 0) + delta
             rows.append((max(0,t),lyric))
     rows.sort(key=lambda r:r[0])
-    return [Cue(t, min(t+10, rows[i+1][0]) if i+1<len(rows) else t+6, s) for i,(t,s) in enumerate(rows) if s]
+    result=[]
+    for i,(t,s) in enumerate(rows):
+        if not s: continue
+        next_row=rows[i+1] if i+1<len(rows) else None
+        known=bool(next_row and not next_row[1])
+        end=next_row[0] if known else min(t+10,next_row[0]) if next_row else t+6
+        result.append(Cue(t,end,s,end_known=known))
+    return result
 
 def norm(text):
     text = unicodedata.normalize('NFKD', str(text or '').casefold())
@@ -86,7 +94,7 @@ def online_cues(audio, log):
     if not query: return []
     log('Procurando letra sincronizada na LRCLIB: '+query)
     params = {'track_name':title,'artist_name':artist} if title and artist else {'q':re.sub(r'\s*[-–—]\s*',' ',query)}
-    req = Request('https://lrclib.net/api/search?'+urlencode(params), headers={'User-Agent':'KuroLyrics/1.4 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+    req = Request('https://lrclib.net/api/search?'+urlencode(params), headers={'User-Agent':'KuroLyrics/1.5 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
     with urlopen(req, timeout=12) as res:
         records = json.loads(res.read(2_000_000))
     matches=[]
@@ -180,7 +188,7 @@ def join_fragments(cues):
                 norm(prev.text)!=norm(c.text) and
                 (prev.word_times or len(c.text.split())==1)):
                 times=prev.word_times+c.word_times if prev.word_times and c.word_times else ()
-                result[-1]=Cue(prev.start,max(prev.end,c.end),prev.text.rstrip()+' '+c.text.lstrip(),times)
+                result[-1]=Cue(prev.start,max(prev.end,c.end),prev.text.rstrip()+' '+c.text.lstrip(),times,c.end_known if c.end>=prev.end else prev.end_known)
                 continue
         result.append(c)
     return result
@@ -192,6 +200,19 @@ def ass_time(seconds):
 def ass_text(text):
     # Remove ASS control characters to avoid unintended styling from lyric text.
     return text.replace('\\','／').replace('{','（').replace('}','）').replace('\r',' ').replace('\n',' ')
+
+def countdown_intervals(pause_start, resume):
+    """Show at most five real seconds before the next vocal onset."""
+    if not math.isfinite(pause_start) or not math.isfinite(resume): return []
+    pause_start=max(0,pause_start)
+    if resume-pause_start<2: return []
+    start=max(pause_start,resume-5)
+    result=[]
+    for number in range(5,0,-1):
+        a=max(start,resume-number)
+        b=resume-number+1
+        if b-a>=.01: result.append((a,b,number))
+    return result
 
 def write_ass(path, cues, duration=None):
     header='''[Script Info]
@@ -249,13 +270,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             y=540+(j-active)*164
             event(start,end,j,active,y+164 if animate else y,y if animate else None)
     def pause_indicator(a,b):
-        if b-a<.009: return
-        # A separate, small indicator; never insert pauses into lyric text.
-        tags=r'{\an5\pos(960,638)\fs32\1c&HFFFFFF&\1a&H35&}'
-        lines.append(f'Dialogue: 1,{ass_time(a)},{ass_time(b)},Lyrics,,0,0,0,,{tags}• • •')
+        # Top margin is outside the scrolling lyric area.
+        tags=r'{\an5\pos(960,63)\fs60\1c&H58E8FF&\1a&H00&}'
+        for begin,finish,number in countdown_intervals(a,b):
+            lines.append(f'Dialogue: 1,{ass_time(begin)},{ass_time(finish)},Lyrics,,0,0,0,,{tags}{number}')
     if times[0]>0:
         visible(0,times[0],-1)
-        if times[0]>1: pause_indicator(0,times[0])
+        pause_indicator(0,cues[0].start)
     for i,start in enumerate(times):
         c=cues[i]
         end=times[i+1] if i+1<len(times) else max(c.end+3,start+6,duration or 0)
@@ -269,10 +290,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # Word timestamps are genuine when obtained from Whisper. LRC-only
         # lyrics have line timing, so do not invent word-by-word timing.
         for (_,prev_end),(next_start,_) in zip(wt,wt[1:]):
-            if next_start-prev_end>=.8:
-                pause_indicator(max(steady,prev_end+.20),min(end,next_start))
-        if end-c.end>=.9:
-            pause_indicator(max(steady,c.end+.20),end)
+            if next_start<=end:
+                pause_indicator(max(steady,prev_end),next_start)
+        # No countdown after the final verse; only when another verse follows.
+        # With LRC, only an explicit empty timestamp establishes a pause.
+        if i+1<len(cues) and c.end_known:
+            pause_indicator(c.end,cues[i+1].start)
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
 def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)):
