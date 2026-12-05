@@ -18,6 +18,7 @@ class Cue:
     start: float
     end: float
     text: str
+    word_times: tuple = ()
 
 def ffmpeg_path():
     import imageio_ffmpeg
@@ -83,7 +84,7 @@ def online_cues(audio, log):
     if not query: return []
     log('Procurando letra sincronizada na LRCLIB: '+query)
     params = {'track_name':title,'artist_name':artist} if title and artist else {'q':query}
-    req = Request('https://lrclib.net/api/search?'+urlencode(params), headers={'User-Agent':'KuroLyrics/1.2 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+    req = Request('https://lrclib.net/api/search?'+urlencode(params), headers={'User-Agent':'KuroLyrics/1.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
     with urlopen(req, timeout=12) as res:
         records = json.loads(res.read(2_000_000))
     matches=[]
@@ -149,10 +150,11 @@ def get_cues(audio, model_size, language, log):
         group=[]
         def flush():
             if group:
-                cues.append(Cue(group[0].start,group[-1].end, ''.join(w.word for w in group).strip()))
+                cues.append(Cue(group[0].start,group[-1].end, ''.join(w.word for w in group).strip(),
+                                tuple((w.start,w.end) for w in group)))
                 group.clear()
         for w in words:
-            if group and (len(''.join(x.word for x in group)+w.word)>65 or w.end-group[0].start>5.5 or w.start-group[-1].end>0.85):
+            if group and (len(''.join(x.word for x in group)+w.word)>96 or w.end-group[0].start>8.5 or w.start-group[-1].end>2.5):
                 flush()
             group.append(w)
             if w.word.rstrip().endswith(('.', '!', '?', '。', '！', '？')): flush()
@@ -160,6 +162,26 @@ def get_cues(audio, model_size, language, log):
         log(f'Letra reconhecida até {int(seg.end)//60:02d}:{int(seg.end)%60:02d}')
     if not cues: raise RuntimeError('Não foi possível reconhecer a letra. Você pode usar um arquivo .lrc sincronizado ao lado do áudio.')
     return cues
+
+def join_fragments(cues):
+    """Keep short continuations attached, without changing their word timestamps."""
+    result=[]
+    for c in sorted(cues,key=lambda x:x.start):
+        if not c.text.strip() or not math.isfinite(c.start) or not math.isfinite(c.end): continue
+        if result:
+            prev=result[-1]
+            short=len(c.text.split())<=2
+            unfinished=not prev.text.rstrip().endswith(('.', '!', '?', '。', '！', '？'))
+            gap=c.start-prev.end
+            if (short and unfinished and -0.5<=gap<=3 and
+                len(prev.text+' '+c.text)<=115 and c.end-prev.start<=15 and
+                norm(prev.text)!=norm(c.text) and
+                (prev.word_times or len(c.text.split())==1)):
+                times=prev.word_times+c.word_times if prev.word_times and c.word_times else ()
+                result[-1]=Cue(prev.start,max(prev.end,c.end),prev.text.rstrip()+' '+c.text.lstrip(),times)
+                continue
+        result.append(c)
+    return result
 
 def ass_time(seconds):
     n = max(0, round(seconds*100)); h,n=divmod(n,360000); m,n=divmod(n,6000); s,cs=divmod(n,100)
@@ -184,7 +206,7 @@ Style: Lyrics,Arial,62,&H00FFFFFF,&H0000FFFF,&H00101010,&H90000000,-1,0,0,0,100,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 '''
-    cues=sorted((c for c in cues if c.text.strip() and math.isfinite(c.start) and math.isfinite(c.end)),key=lambda c:c.start)
+    cues=join_fragments(cues)
     if not cues: raise RuntimeError('Não há letras válidas para renderizar.')
     # Five complete lines, with the current verse in yellow and later verses below.
     # Transitions move the visible list up one row while the reading order is top to bottom.
@@ -193,12 +215,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for c in cues:
         t=max(0,c.start-0.18)
         times.append(max(t,times[-1]+.02) if times else t)
-    def row_text(text):
-        parts=textwrap.wrap(text,width=50,break_long_words=True,break_on_hyphens=False) or ['']
-        return r'\N'.join(ass_text(x) for x in parts), min(62, max(1, int(124/max(1,len(parts)))), max(1,int(1580/(max(1,max(map(len,parts)))*0.82))))
+    def word_times(c):
+        return c.word_times if len(c.word_times)==len(c.text.split()) else ()
+    def row_text(c, sung=None):
+        # Wrap complete words only; identical wrapping for every highlight state.
+        parts=textwrap.wrap(c.text,width=52,break_long_words=False,break_on_hyphens=False) or ['']
+        fs=min(62,max(1,int(124/max(1,len(parts)))),max(1,int(1580/(max(1,max(map(len,parts)))*0.82))))
+        if sung is None: return r'\N'.join(ass_text(x) for x in parts),fs
+        rows=[]; n=0
+        for part in parts:
+            words=[]
+            for word in part.split():
+                color='&H58E8FF&' if n<sung else '&HFFFFFF&'
+                words.append(r'{\1c'+color+'}'+ass_text(word))
+                n+=1
+            rows.append(' '.join(words))
+        return r'\N'.join(rows),fs
     def event(start,end,j,active,y0,y1=None):
         if end-start<.009: return
-        text,fs=row_text(cues[j].text)
+        c=cues[j]; wt=word_times(c) if j==active else ()
+        sung=sum(1 for a,b in wt if a<=start+.005) if wt else None
+        text,fs=row_text(c,sung)
         if j==active: color,alpha='&H58E8FF&','&H00&'
         elif j<active: color,alpha='&HFFFFFF&','&H65&'
         else: color,alpha='&HFFFFFF&','&H25&'
@@ -209,14 +246,31 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for j in range(max(0,active-3 if animate else active-2),min(len(cues),active+3)):
             y=540+(j-active)*164
             event(start,end,j,active,y+164 if animate else y,y if animate else None)
+    def pause_indicator(a,b):
+        if b-a<.009: return
+        # A separate, small indicator; never insert pauses into lyric text.
+        tags=r'{\an5\pos(960,638)\fs32\1c&HFFFFFF&\1a&H35&}'
+        lines.append(f'Dialogue: 1,{ass_time(a)},{ass_time(b)},Lyrics,,0,0,0,,{tags}• • •')
     if times[0]>0:
         visible(0,times[0],-1)
+        if times[0]>1: pause_indicator(0,times[0])
     for i,start in enumerate(times):
-        end=times[i+1] if i+1<len(times) else max(cues[i].end+3,start+6,duration or 0)
-        # Avoid transition on first line; keep rows stable during instrumental gaps.
+        c=cues[i]
+        end=times[i+1] if i+1<len(times) else max(c.end+3,start+6,duration or 0)
         slide=min(.24,(end-start)*.40) if i else 0
         if slide>=.02: visible(start,start+slide,i,True)
-        visible(start+slide,end,i)
+        steady=start+slide
+        wt=word_times(c)
+        points=sorted({steady,end,*(a for a,b in wt if steady<a<end)})
+        for a,b in zip(points,points[1:]):
+            visible(a,b,i)
+        # Word timestamps are genuine when obtained from Whisper. LRC-only
+        # lyrics have line timing, so do not invent word-by-word timing.
+        for (_,prev_end),(next_start,_) in zip(wt,wt[1:]):
+            if next_start-prev_end>=.8:
+                pause_indicator(max(steady,prev_end+.20),min(end,next_start))
+        if end-c.end>=.9:
+            pause_indicator(max(steady,c.end+.20),end)
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
 def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)):
