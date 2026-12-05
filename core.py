@@ -85,7 +85,7 @@ def audio_details(audio):
     m = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', info)
     duration = int(m[1])*3600 + int(m[2])*60 + float(m[3]) if m else None
     tags = {}
-    for key in ('title','artist','genre','album'):
+    for key in ('title','artist','genre','album','composer','lyricist','copyright','performer'):
         m = re.search(r'^\s*'+key+r'\s*:\s*(.+)$', info, re.M | re.I)
         if m: tags[key] = clean_name(m[1].strip())
     return tags, duration
@@ -1441,6 +1441,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         log('AMV: estilo '+{'romance':'romântico','acao':'ação','neutro':'equilibrado'}[profile])
     scenes=amv_scenes(audio,temp,cues,duration,log,profile) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
+    local_groups=set(); local_visual_used=False
     anime_video=None; anime_tried=False; anime_segments=set(); open_used=False; motion_slots=[]
     imported=imported_anime_pool(root) if amv else []; last_anime=''; imported_used=set(); failed_imports=set(); last_path=None
     usage_root=root.resolve()
@@ -1551,6 +1552,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     usage[key]=usage.get(key,0)+1
                     log(f'Clipe: {path.name} | uso registrado {usage[key]}')
                 if licensed_clip: open_used=True
+                elif imported_row:
+                    local_groups.add(imported_row[3] or 'Sem identificação'); local_visual_used=True
+                elif not online_row: local_visual_used=True
                 if online_row and credits is not None: credits.append(online_row)
                 break
             except Exception as exc:
@@ -1578,11 +1582,13 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         try: save_anime_usage(usage_root,usage)
         except OSError as exc: log('Não foi possível salvar histórico de clipes: '+str(exc)[:120])
         log(f'AMV: {len(imported_used)} clipes locais diferentes usados nesta montagem.')
+    if local_visual_used and credits is not None:
+        credits.append({'title':'Clipes/imagens da biblioteca local'+(' — grupos: '+', '.join(sorted(local_groups)) if local_groups else ''),'license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
     if open_used and credits is not None:
         credits.append({'title':AMV_CREDIT,'license':'CC BY 4.0','source':AMV_OPEN_SOURCE,'amv_open':True})
     return output
 
-def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None, reading_mode='Automático', lyric_delay=0.0):
+def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None, reading_mode='Automático', lyric_delay=0.0, credit_title='', credit_artist='', extra_credits='', lyric_source=''):
     audio=Path(audio).resolve(); dest=Path(dest).resolve(); dest.parent.mkdir(parents=True,exist_ok=True)
     w,h=size
     with tempfile.TemporaryDirectory(prefix='kuro_lyrics_') as folder:
@@ -1614,9 +1620,11 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
             run_ffmpeg([*visual,'-i',audio,'-map','0:v:0','-map','1:a:0','-vf',vf,'-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',partial], cwd=temp)
             # Keep attribution outside the picture, and save it before the
             # video is eligible for automatic upload or duplicate replacement.
-            if credits:
-                dest.with_suffix('.fontes.txt').write_text('\n'.join(f"{row['title']} — {row['license']} — {row['source']}" for row in credits)+'\n',encoding='utf-8')
-                log('Créditos salvos para a descrição do YouTube.')
+            if not smart and background:
+                credits.append({'title':'Imagem de fundo fornecida pelo usuário','license':'Autoria e licença não verificadas automaticamente','source':'Biblioteca local','local':True})
+            description=build_credit_description(audio,credits,credit_title,credit_artist,extra_credits,lyric_source)
+            dest.with_suffix('.fontes.txt').write_text(description+'\n',encoding='utf-8')
+            log('Créditos salvos para a descrição do YouTube.')
             os.replace(partial,dest)
         finally:
             partial.unlink(missing_ok=True)
@@ -1752,17 +1760,77 @@ def transfer_video_playlists(service,old_id,new_id,new_privacy,log,rows):
             ensure_playlist_item(service,pid,new_id)
             log('Playlist preservada: '+row.get('snippet',{}).get('title',pid))
 
+def credit_clean(value):
+    # YouTube does not allow literal angle brackets in descriptions.
+    from html import unescape
+    value=unescape(str(value or ''))
+    value=re.sub(r'<[^>]*>','',value)
+    return re.sub(r'\s+',' ',value.replace('<','').replace('>','')).strip()
+
+
+def build_credit_description(audio,visuals,credit_title='',credit_artist='',extra_credits='',lyric_source=''):
+    """Only credit known metadata and clearly label unverified source names."""
+    try: tags,_=audio_details(audio)
+    except Exception: tags={}
+    music=['CRÉDITOS DA MÚSICA']
+    title=credit_clean(credit_title or tags.get('title'))
+    artist=credit_clean(credit_artist or tags.get('artist') or tags.get('performer'))
+    if title: music.append('Música: '+title)
+    if artist: music.append('Artista/intérprete (informação fornecida ou metadados): '+artist)
+    if not title or not artist:
+        music.append('Identificação pelo nome do arquivo (não verificada): '+credit_clean(Path(audio).stem)[:350])
+    for key,label in (('composer','Composição'),('lyricist','Letra'),('album','Álbum'),('copyright','Direitos informados no arquivo')):
+        value=credit_clean(tags.get(key))
+        if value: music.append(label+': '+value)
+    if lyric_source: music.append('Fonte da letra: '+credit_clean(lyric_source))
+    else: music.append('Fonte da letra: não identificada automaticamente.')
+    sections=['Lyric video para prática de canto. Edição e sincronização: Kuro Lyrics.','\n'.join(music)]
+    if extra_credits.strip():
+        sections.append('CRÉDITOS ADICIONAIS INFORMADOS PELO USUÁRIO\n'+'\n'.join(credit_clean(line) for line in extra_credits.splitlines() if line.strip()))
+    known=[]; local=[]
+    for row in visuals:
+        if row.get('amv_open'):
+            line=AMV_CREDIT
+        else:
+            title=credit_clean(row.get('title'))
+            author=credit_clean(row.get('artist') or row.get('author'))
+            license_name=credit_clean(row.get('license'))
+            source=credit_clean(row.get('source'))
+            line=' — '.join(v for v in (title,author,license_name,source) if v)
+        if line: (local if row.get('local') else known).append(line)
+    visual=list(dict.fromkeys(known+local))
+    if visual: sections.append('CRÉDITOS VISUAIS\n'+'\n'.join(visual))
+    sections.append('Os direitos das obras pertencem aos respectivos titulares. A atribuição não substitui autorização de uso.')
+    return '\n\n'.join(sections)
+
+
+def upload_description(video,title):
+    sidecar=Path(video).with_suffix('.fontes.txt')
+    try: saved=sidecar.read_text(encoding='utf-8').strip()
+    except (OSError,ValueError): saved=''
+    if saved.startswith('Lyric video para prática de canto.'):
+        description=saved
+    else:
+        # Legacy renders contain visual credits only, or no sidecar.
+        description=('Lyric video para prática de canto. Edição e sincronização: Kuro Lyrics.\n\n'
+                     'CRÉDITOS DA MÚSICA\nIdentificação pelo título do vídeo (não verificada): '+credit_clean(title))
+        if saved: description+='\n\nCRÉDITOS VISUAIS\n'+saved
+        description+='\n\nOs direitos das obras pertencem aos respectivos titulares. A atribuição não substitui autorização de uso.'
+    description=description.replace('<','').replace('>','')
+    # Never silently discard required attribution to fit the API.
+    if len(description.encode('utf-8'))>5000:
+        raise RuntimeError('Os créditos excedem o limite de 5.000 bytes da descrição. Revise o arquivo .fontes.txt antes de publicar; nenhum crédito foi descartado.')
+    return description
+
+
 def upload_video(video, title, privacy, log):
     from googleapiclient.discovery import build
     from googleapiclient.http import MediaFileUpload
     from googleapiclient.errors import HttpError
     if privacy not in ('private','unlisted','public'): raise ValueError('Visibilidade inválida.')
     service=build('youtube','v3',credentials=credentials(log),cache_discovery=False)
-    description='Lyric video gerado para prática de canto.'
-    try:
-        if AMV_CREDIT in Path(video).with_suffix('.fontes.txt').read_text(encoding='utf-8'):
-            description+='\n\n'+AMV_CREDIT
-    except (OSError,ValueError): pass
+    description=upload_description(video,title)
+    log('Descrição do YouTube preparada com créditos da música e das fontes disponíveis.')
     body={'snippet':{'title':title,'description':description,'categoryId':'10'},'status':{'privacyStatus':privacy}}
     request=service.videos().insert(part='snippet,status',body=body,media_body=MediaFileUpload(str(video),mimetype='video/mp4',chunksize=8*1024*1024,resumable=True),notifySubscribers=False)
     response=None; retries=0
