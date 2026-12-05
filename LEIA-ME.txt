@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.9.2
+KURO LYRICS — versão 3.0
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -342,3 +342,19 @@ A sincronização agora lê o WAV PCM mono 16 kHz preparado pelo FFmpeg
 como amostras NumPy float32, evitando a chamada incompatível av.open
 com metadata_errors. Não é necessário baixar novamente o modelo Small.
 A IA continua limitada à sincronização; o texto colado é preservado.
+
+24. LETRA PROTEGIDA E SINCRONIZAÇÃO INTEGRADA (3.0)
+A opção IA nos tempos ao gerar vem ativada e pode ser desligada.
+Cole a letra e clique Escolher música e gerar; o programa usa o texto
+colado sem precisar procurar um LRC. Sem texto colado, procura a letra
+na LRCLIB, inclusive texto sem tempos quando há identidade e duração
+compatíveis. Abre o editor e calcula os tempos no áudio localmente.
+Letras manuais salvas e LRCs locais explícitos não são sobrescritos
+pela análise automática. Confira e clique Salvar e gerar vídeo.
+Base é mais leve, Small é o padrão, Medium pode ajudar nos trechos
+mais difíceis e requer mais memória e download. O reconhecimento
+serve apenas como referência temporal; não substitui palavras.
+A segunda passagem compara versos semelhantes entre âncoras de tempo
+reconhecidas, mas não marca automaticamente correspondências ambíguas.
+Versos incertos continuam sem tempo até a revisão. Não é alinhamento
+fonético completo. Processamento real e interface Windows não testados.
