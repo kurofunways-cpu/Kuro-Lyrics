@@ -121,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/1.8 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/1.9 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -156,17 +156,23 @@ def online_cues(audio, log):
     return [],candidates
 
 def align_online_text(candidates, recognized, log):
-    """Align the provider's original spelling to recognized word timestamps."""
+    """Replace verified lyric spans; retain all other recognized audio words."""
     from difflib import SequenceMatcher
-    spoken=[]; timings=[]
-    for c in recognized:
+    spoken=[]; token_entry=[]; entries=[]
+    for group,c in enumerate(sorted(recognized,key=lambda x:x.start)):
         words=c.text.split()
-        if len(words)!=len(c.word_times): continue
+        if not words or len(words)!=len(c.word_times) or any(
+                not math.isfinite(a) or not math.isfinite(b) or b<=a for a,b in c.word_times):
+            entries.append((c.text,c.start,c.end,group,False,c))
+            continue
         for word,(a,b) in zip(words,c.word_times):
-            tokens=norm(word).split()
-            for token in tokens:
-                spoken.append(token); timings.append((a,b))
-    if len(spoken)<8: return []
+            idx=len(entries)
+            entries.append((word,a,b,group,True,c))
+            for token in norm(word).split():
+                spoken.append(token); token_entry.append(idx)
+    if len(spoken)<8:
+        log('Poucos tempos individuais disponíveis; mantendo a transcrição.')
+        return []
     best=None
     for plain,label in candidates:
         rows=[line.strip() for line in plain.splitlines()
@@ -174,59 +180,74 @@ def align_online_text(candidates, recognized, log):
         tokens=[]; ranges=[]
         for line in rows:
             w=norm(line).split()
-            if not w: continue
-            a=len(tokens); tokens.extend(w); ranges.append((a,len(tokens),line))
-        if len(tokens)<8 or len(tokens)>10000: continue
+            if w:
+                a=len(tokens); tokens.extend(w); ranges.append((a,len(tokens),line))
+        if not 8<=len(tokens)<=10000: continue
         matcher=SequenceMatcher(None,tokens,spoken,autojunk=False)
         mapping={}
         for block in matcher.get_matching_blocks():
             for n in range(block.size): mapping[block.a+n]=block.b+n
-        cover=len(mapping)/len(tokens)
-        heard=len(mapping)/len(spoken)
-        if cover<.70 or heard<.65: continue
-        aligned=[]; invalid=False
+        cover=len(mapping)/len(tokens); heard=len(mapping)/len(spoken)
+        log(f'Correspondência online: {cover:.0%} da letra, {heard:.0%} do áudio — {label}')
+        if len(mapping)<8 or cover<.45 or heard<.35: continue
+        spans=[]; matched=0; last_hi=-1
         for a,b,line in ranges:
             hits=[(i,mapping[i]) for i in range(a,b) if i in mapping]
-            if not hits or len(hits)/max(1,b-a)<.35:
-                invalid=True; break
-            first,last=hits[0][1],hits[-1][1]
-            # Limit extension around matched words; never stretch across long breaks.
-            lead=min(hits[0][0]-a,2); tail=min(b-1-hits[-1][0],2)
-            lo=max(0,first-lead); hi=min(len(timings)-1,last+tail)
-            if timings[first][0]-timings[lo][0]>1.4: lo=first
-            if timings[hi][1]-timings[last][1]>1.4: hi=last
-            begin,finish=timings[lo][0],timings[hi][1]
-            if aligned:
-                begin=max(begin,aligned[-1].end)
-            if finish<=begin or (aligned and begin-aligned[-1].start<.15):
-                invalid=True; break
-            # Preserve the original spelling, but only use word-level timing
-            # when each printed word has an exact, monotonic acoustic match.
-            per_word=[]
-            cursor=a
+            # Require both verse boundaries to be located in the recording.
+            # Interior words can be corrected if enough anchors agree.
+            if not hits or a not in mapping or b-1 not in mapping: continue
+            if len(hits)/max(1,b-a)<.65: continue
+            if b-a<=2 and len(hits)!=b-a: continue
+            first,last=mapping[a],mapping[b-1]
+            if len(hits)/max(1,last-first+1)<.65: continue
+            lo,hi=token_entry[first],token_entry[last]
+            if lo<=last_hi or any(not e[4] for e in entries[lo:hi+1]): continue
+            if first>0 and token_entry[first-1]==lo: continue
+            if last+1<len(token_entry) and token_entry[last+1]==hi: continue
+            begin,finish=entries[lo][1],entries[hi][2]
+            if finish<=begin or (spans and begin<spans[-1][2].end-.05): continue
+            # Reject large unexplained stretches inside a line.
+            if any(entries[token_entry[q]][1]-entries[token_entry[p]][2]>3.5
+                   for (_,p),(_,q) in zip(hits,hits[1:]) if q-p>1): continue
+            per_word=[]; cursor=a
             for word in line.split():
-                count=len(norm(word).split())
-                indices=list(range(cursor,cursor+count))
-                cursor+=count
+                count=len(norm(word).split()); indices=list(range(cursor,cursor+count)); cursor+=count
                 if not count or any(i not in mapping for i in indices):
                     per_word=[]; break
-                x,y=mapping[indices[0]],mapping[indices[-1]]
-                per_word.append((timings[x][0],timings[y][1]))
-            if len(per_word)!=len(line.split()) or any(x[0]<begin-.01 or x[1]>finish+.01 for x in per_word):
-                per_word=[]
-            # Repeated words may be ambiguous. Do not start a countdown at
-            # a boundary that was estimated rather than matched.
-            aligned.append(Cue(begin,finish,line,tuple(per_word),
-                               end_known=(b-1 in mapping),
-                               start_known=(a in mapping and begin==timings[first][0])))
-        if invalid or not aligned: continue
-        score=2*cover*heard/(cover+heard)
-        if best is None or score>best[0]: best=(score,aligned,label)
-    if best:
-        log('Letra online aplicada e sincronizada com o áudio: '+best[2])
-        return best[1]
-    if candidates: log('Não foi possível alinhar a letra online com segurança. Mantendo transcrição da IA.')
-    return []
+                x,y=token_entry[mapping[indices[0]]],token_entry[mapping[indices[-1]]]
+                per_word.append((entries[x][1],entries[y][2]))
+            if len(per_word)!=len(line.split()): per_word=[]
+            spans.append((lo,hi,Cue(begin,finish,line,tuple(per_word))))
+            last_hi=hi; matched+=len(hits)
+        # Score usable spans rather than rejecting a whole song for one bad verse.
+        if not spans or matched<8: continue
+        score=matched*(cover+heard)/2
+        if best is None or score>best[0]: best=(score,spans,label,len(ranges))
+    if not best:
+        log('Nenhum conjunto de versos pôde ser alinhado com segurança. Mantendo transcrição da IA.')
+        return []
+    _,spans,label,total=best
+    merged=[]; pending=[]
+    def flush():
+        if pending:
+            merged.append(Cue(pending[0][1],pending[-1][2],
+                              ' '.join(e[0] for e in pending),
+                              tuple((e[1],e[2]) for e in pending)))
+            pending.clear()
+    def retain(lo,hi):
+        for e in entries[lo:hi]:
+            if not e[4]:
+                flush(); merged.append(e[5]); continue
+            if pending and pending[-1][3]!=e[3]: flush()
+            pending.append(e)
+        flush()
+    pos=0
+    for lo,hi,c in spans:
+        retain(pos,lo)
+        merged.append(c); pos=hi+1
+    retain(pos,len(entries))
+    log(f'Letra online aplicada: {len(spans)}/{total} versos de {label}. Trechos não confirmados mantidos pela IA.')
+    return merged
 
 def get_cues(audio, model_size, language, log):
     lrc = audio.with_suffix('.lrc')
