@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.6**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.6.1**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -114,3 +114,6 @@ Modos Desativado (padrão), Por gênero (tag genre, sem inferência), Por artist
 
 ## Letras sem IA (2.6) — preferência obrigatória do usuário
 Não usar IA para corrigir, completar, transcrever, traduzir ou substituir letras. Whisper e alinhamento híbrido removidos do fluxo e requisitos. Não voltar a ativá-los sem pedido explícito. get_cues usa LRC escolhido, LRC de mesmo nome, letra LRC/SYLT embutida (mutagen), cache por SHA-256 do áudio ou LRCLIB. Consulta /api/get com álbum e duração, seguida de /api/search com variações de título/artista; só aceita letras sincronizadas de identidade compatível e duração até 2 s de diferença. Título/artista opcionais e escolha LRC na interface substituem os controles IA. Sem letra sincronizada confiável, interrompe geração em vez de inventar. Não junta versos automaticamente no ASS. Mantém texto da fonte, embora quebras visuais de linha possam mudar. Dependências novas numpy e mutagen; modelos antigos não são apagados. Limitação: mesma duração não comprova gravação idêntica, LRCLIB pode ter erros ou não possuir a música. Não testado com os arquivos do usuário nem no Windows. Documentação LRCLIB: https://lrclib.net/docs.
+
+## Busca de letras 2.6.1
+Caso relatado: Tavin - Namoral Cansei (Prod. Ciro Daniel).mp4. A busca incluía créditos de produção e não reconhecia a grafia Na Moral Cansei. Corrigido: normalização do título antes da limpeza, variantes de grafia, tentativa de crédito colaborador explícito, comparação sem espaços no título, logs de duração/candidatos. Botão Buscar LRC na web abre navegador com busca alternativa; não raspa sites de letras. LyricDown possui uma página LRC para Na Moral Cansei (Tavin), mas a compatibilidade com o arquivo do usuário não foi verificada. LRCLIB API não acessível pela ferramenta de pesquisa; não afirmar que a música foi encontrada nela. Sem IA, preserva a letra e a exigência de sincronização. Teste Windows pendente. Commit funcional: ba67c1cf3330e8138aa18b48f8983f48444fe349.
