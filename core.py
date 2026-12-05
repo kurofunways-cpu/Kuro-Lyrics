@@ -80,7 +80,7 @@ def audio_details(audio):
     m = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', info)
     duration = int(m[1])*3600 + int(m[2])*60 + float(m[3]) if m else None
     tags = {}
-    for key in ('title','artist'):
+    for key in ('title','artist','genre'):
         m = re.search(r'^\s*'+key+r'\s*:\s*(.+)$', info, re.M | re.I)
         if m: tags[key] = clean_name(m[1].strip())
     return tags, duration
@@ -1174,13 +1174,13 @@ def new_output(audio):
 def video_title(audio):
     return (re.sub(r'[<>\x00-\x1f]',' ',clean_name(audio.stem)).strip()[:86] or 'Música')+' • Lyrics'
 
-def credentials(log, interactive=True, allow_delete=False):
+def credentials(log, interactive=True, allow_delete=False, allow_playlist=False):
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     from google.auth.exceptions import RefreshError
     from google_auth_oauthlib.flow import InstalledAppFlow
-    scopes=SCOPES+['https://www.googleapis.com/auth/youtube.force-ssl'] if allow_delete else SCOPES
-    token=ROOT/'token_replace.json' if allow_delete else TOKEN
+    scopes=SCOPES+['https://www.googleapis.com/auth/youtube.force-ssl'] if allow_delete or allow_playlist else SCOPES
+    token=ROOT/'token_replace.json' if allow_delete else ROOT/'token_playlist.json' if allow_playlist else TOKEN
     creds=None
     if token.exists():
         try: creds=Credentials.from_authorized_user_file(str(token),scopes)
@@ -1197,6 +1197,103 @@ def credentials(log, interactive=True, allow_delete=False):
     token.write_text(creds.to_json(), encoding='utf-8')
     if os.name!='nt': token.chmod(0o600)
     return creds
+
+PLAYLIST_MODES=('Desativado','Por gênero','Por artista','Por estilo AMV','Manual')
+
+def playlist_metadata(audio,cues,mode):
+    try: tags,_=audio_details(audio)
+    except Exception: tags={}
+    artist=tags.get('artist','').strip()
+    if not artist and ' - ' in Path(audio).stem: artist=Path(audio).stem.split(' - ',1)[0].strip()
+    genre=tags.get('genre','').strip()
+    key=norm(genre)
+    aliases={'mpb':'MPB','musica popular brasileira':'MPB','brazilian popular music':'MPB','rock':'Rock','pop':'Pop','sertanejo':'Sertanejo','pagode':'Pagode','samba':'Samba','funk':'Funk','gospel':'Gospel','forro':'Forró','rap':'Rap','hip hop':'Hip-hop','hiphop':'Hip-hop','reggae':'Reggae','romantico':'Romântico'}
+    genre=aliases.get(key,genre)
+    profile=amv_profile(cues,mode) if mode in AMV_MODES else ''
+    return {'genre':genre[:100],'artist':artist[:100],'amv':profile}
+
+def playlist_target(record,mode,manual=''):
+    if mode=='Desativado': return ''
+    if mode=='Manual':
+        name=manual.strip()
+        if not name: raise ValueError('Informe o nome ou ID da playlist.')
+        return name[:150]
+    meta=(record or {}).get('playlist_meta',{})
+    if mode=='Por gênero': return 'Karaokê - '+(meta.get('genre') or 'Sem gênero')
+    if mode=='Por artista': return 'Karaokê - '+(meta.get('artist') or 'Artista desconhecido')
+    if mode=='Por estilo AMV':
+        return {'romance':'AMV Romance','acao':'AMV Ação','neutro':'AMV Variado'}.get(meta.get('amv'),'Karaokê - Geral')
+    return ''
+
+def playlist_service(log):
+    from googleapiclient.discovery import build
+    return build('youtube','v3',credentials=credentials(log,allow_playlist=True),cache_discovery=False)
+
+def owned_playlists(service):
+    rows=[]; page=None
+    while True:
+        response=service.playlists().list(part='snippet,status',mine=True,maxResults=50,**({'pageToken':page} if page else {})).execute()
+        rows.extend(response.get('items',[])); page=response.get('nextPageToken')
+        if not page: return rows
+
+def list_playlist_choices(log):
+    return [(row['id'],row['snippet']['title']) for row in owned_playlists(playlist_service(log))]
+
+def ensure_playlist_item(service,playlist_id,video_id):
+    existing=service.playlistItems().list(part='id',playlistId=playlist_id,videoId=video_id,maxResults=1).execute().get('items',[])
+    if not existing:
+        service.playlistItems().insert(part='snippet',body={'snippet':{'playlistId':playlist_id,'resourceId':{'kind':'youtube#video','videoId':video_id}}}).execute()
+
+def playlist_video_info(service,video_id):
+    items=service.videos().list(part='snippet,status',id=video_id).execute().get('items',[])
+    channels=service.channels().list(part='id',mine=True).execute().get('items',[])
+    if not items or items[0].get('snippet',{}).get('channelId') not in {row['id'] for row in channels}:
+        raise ValueError('A conta autorizada para playlists não corresponde ao canal do vídeo.')
+    return items[0]
+
+def check_playlist_visibility(row,video_privacy):
+    if row.get('status',{}).get('privacyStatus')!='private' and video_privacy!='public':
+        raise ValueError('Vídeo não público: use uma playlist privada para evitar exposição.')
+
+def add_video_playlist(video_id,target,log):
+    from urllib.parse import urlparse,parse_qs
+    if not target: return
+    service=playlist_service(log)
+    video=playlist_video_info(service,video_id)
+    rows=owned_playlists(service)
+    if target.startswith('https://') or target.startswith('http://'):
+        url=urlparse(target)
+        if url.hostname not in ('youtube.com','www.youtube.com','m.youtube.com'):
+            raise ValueError('URL de playlist inválida.')
+        target=parse_qs(url.query).get('list',[''])[0]
+        if not target: raise ValueError('URL sem ID de playlist.')
+        matches=[row for row in rows if row['id']==target]
+        if not matches: raise ValueError('Playlist não encontrada neste canal.')
+    elif target.startswith('ID:'):
+        target=target[3:].strip()
+        matches=[row for row in rows if row['id']==target]
+        if not matches: raise ValueError('Playlist não encontrada neste canal.')
+    else:
+        matches=[row for row in rows if row['id']==target]
+        if not matches: matches=[row for row in rows if row.get('snippet',{}).get('title','').casefold()==target.casefold()]
+        if not matches:
+            row=service.playlists().insert(part='snippet,status',body={'snippet':{'title':target[:150],'description':'Playlist organizada pelo Kuro Lyrics.'},'status':{'privacyStatus':'private'}}).execute()
+            matches=[row]
+    if len(matches)!=1: raise ValueError('Existem playlists com o mesmo nome. Selecione a playlist pelo ID.')
+    row=matches[0]
+    check_playlist_visibility(row,video.get('status',{}).get('privacyStatus'))
+    ensure_playlist_item(service,row['id'],video_id)
+    log('Adicionado à playlist: '+row.get('snippet',{}).get('title',row['id']))
+
+def transfer_video_playlists(service,old_id,new_id,new_privacy,log,rows):
+    # Discover actual memberships, including playlists edited manually.
+    for row in rows:
+        pid=row['id']
+        items=service.playlistItems().list(part='id',playlistId=pid,videoId=old_id,maxResults=1).execute().get('items',[])
+        if items:
+            check_playlist_visibility(row,new_privacy)
+            ensure_playlist_item(service,pid,new_id)
+            log('Playlist preservada: '+row.get('snippet',{}).get('title',pid))
 
 def upload_video(video, title, privacy, log):
     from googleapiclient.discovery import build
@@ -1263,13 +1360,13 @@ def read_record(video):
         pass
     return None
 
-def register_video(audio, cues, video):
+def register_video(audio, cues, video, mode='Estático'):
     audio,video=Path(audio),Path(video)
     lyric=norm(' '.join(c.text for c in sorted(cues,key=lambda x:x.start)))
     record={'schema':1,'file':video.name,'title':norm(clean_name(audio.stem)),
             'lyric_hash':hashlib.sha256(lyric.encode('utf-8')).hexdigest() if len(lyric.split())>=8 else '',
             'source_hash':file_digest(audio),'output_hash':file_digest(video),
-            'created':time.time(),'youtube_id':''}
+            'created':time.time(),'youtube_id':'','playlist_meta':playlist_metadata(audio,cues,mode)}
     write_record(record)
     return record
 
@@ -1358,6 +1455,8 @@ def replace_youtube(record,log):
         channel=new.get('snippet',{}).get('channelId')
         if not channel: return
         new_privacy=new.get('status',{}).get('privacyStatus')
+        # Failure to enumerate or copy memberships must preserve old uploads.
+        playlist_rows=owned_playlists(service)
         for old in old_records:
             if not remote_enabled(): return
             vid=old['youtube_id']
@@ -1373,6 +1472,7 @@ def replace_youtube(record,log):
                         log('Vídeo público preservado: exige autorização e substituto público processado: '+vid); continue
                 elif old_privacy not in ('private','unlisted'):
                     log('Visibilidade desconhecida; preservado: '+vid); continue
+                transfer_video_playlists(service,vid,new_id,new_privacy,log,playlist_rows)
                 if not remote_enabled(): return
                 service.videos().delete(id=vid).execute()
                 old['youtube_id']=''
@@ -1383,10 +1483,15 @@ def replace_youtube(record,log):
     except Exception as exc:
         log('Exclusão no YouTube não concluída; versões anteriores preservadas: '+str(exc)[:220])
 
-def finish_video(video,title,privacy,upload,local_replace,log,on_uploaded):
+def finish_video(video,title,privacy,upload,local_replace,log,on_uploaded,playlist_mode='Desativado',playlist_manual=''):
     record=read_record(video)
+    target=playlist_target(record,playlist_mode,playlist_manual)
     if upload:
-        url=upload_video(video,title,privacy,log)
+        existing=(record or {}).get('youtube_id','')
+        if existing and re.fullmatch(r'[A-Za-z0-9_-]{11}',existing):
+            url='https://www.youtube.com/watch?v='+existing
+            log('Envio já registrado; não será reenviado.')
+        else: url=upload_video(video,title,privacy,log)
         on_uploaded(url)
         if record:
             record['youtube_id']=url.rsplit('=',1)[-1]
@@ -1394,6 +1499,10 @@ def finish_video(video,title,privacy,upload,local_replace,log,on_uploaded):
             except OSError as exc:
                 log('Upload concluído, mas registro local não salvo; duplicados preservados: '+str(exc))
                 return
+        if target:
+            try: add_video_playlist(url.rsplit('=',1)[-1],target,log)
+            except Exception as exc:
+                log('Vídeo enviado, mas playlist pendente. Use Adicionar à playlist para tentar novamente: '+str(exc)[:220]); return
     if record and local_replace:
         try: replace_local(record,log)
         except Exception as exc: log('Não foi possível limpar as cópias anteriores: '+str(exc)[:180])
