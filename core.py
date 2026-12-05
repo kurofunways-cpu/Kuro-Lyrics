@@ -405,6 +405,114 @@ class LyricsNeedTiming(RuntimeError):
     """The source has no usable timing; the UI can offer manual synchronization."""
 
 
+def alignment_lines(text):
+    """Remove only explicit LRC timestamps; keep all supplied words."""
+    lines=[]
+    for line in text.splitlines():
+        line=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',line).strip()
+        if line: lines.append(line)
+    return lines
+
+
+def match_audio_word_times(lines,recognized,duration):
+    """Conservative monotonic token matching, not phonetic forced alignment.
+    Uncertain verses remain unmarked. Recognized words never become lyrics.
+    """
+    from difflib import SequenceMatcher
+    target=[]; spans=[]
+    for line in lines:
+        tokens=norm(line).split()
+        spans.append((len(target),len(target)+len(tokens)))
+        target.extend(tokens)
+    if not target or len(target)>12000: raise ValueError('Letra vazia ou longa demais.')
+    heard=[]; stamps=[]
+    for word,start,end,prob in recognized:
+        if not all(math.isfinite(x) for x in (start,end,prob)) or not 0<=start<end<=duration+.05: continue
+        if prob<.25: continue
+        tokens=norm(word).split()
+        for token in tokens:
+            heard.append(token); stamps.append((start,min(end,duration),prob))
+    if len(heard)>24000: raise ValueError('Áudio longo demais para sincronizar de uma vez.')
+    matches={}
+    if heard:
+        for a,b,n in SequenceMatcher(None,target,heard,autojunk=False).get_matching_blocks():
+            for k in range(n): matches[a+k]=b+k
+    rows=[]; previous=-1; count=0
+    for line,(a,b) in zip(lines,spans):
+        hits=[matches[k] for k in range(a,b) if k in matches]
+        valid=(b>a and a in matches and b-1 in matches and len(hits)>=math.ceil(.75*(b-a)))
+        if valid:
+            first,last=stamps[hits[0]],stamps[hits[-1]]
+            start=round(first[0],2); end=round(last[1],2)
+            # Guard against stretches across repeated choruses or long gaps.
+            valid=(start>previous and start<end<=duration+.005 and
+                   end-start<=max(5.,(b-a)*2.5) and
+                   hits[-1]-hits[0]+1<=max(4,math.ceil((b-a)*1.8)) and
+                   (b-a>1 or first[2]>=.65) and
+                   all(stamps[y][0]-stamps[x][1]<=2.5 for x,y in zip(hits,hits[1:])))
+            if valid: previous=start; count+=1
+        rows.append((line,(start,end) if valid else None))
+    result=[]
+    for i,(line,timing) in enumerate(rows):
+        if timing is None:
+            result.append(line); continue
+        start,end=timing
+        result.append(format_lrc_stamp(start)+line)
+        # Add an actual estimated end marker only when the adjacent verse
+        # is known and there is a gap; don't obscure unresolved verses.
+        following=rows[i+1][1] if i+1<len(rows) else None
+        if (following and following[0]-end>=.15) or (i+1==len(rows) and end>start):
+            result.append(format_lrc_stamp(end))
+    return '\n'.join(result)+'\n',count,len(lines)
+
+
+def align_lyrics_local(audio,text,log=print,language='pt'):
+    """Opt-in local acoustic timing. No transcription is saved or displayed."""
+    import sys
+    lines=alignment_lines(text)
+    if not lines or not any(norm(line) for line in lines):
+        raise ValueError('Cole a letra correta antes de sincronizar.')
+    if len(lines)>600 or sum(len(line) for line in lines)>60000:
+        raise ValueError('Letra muito longa para sincronização automática.')
+    _,duration=audio_details(audio)
+    if not duration or not math.isfinite(duration) or duration>1800:
+        raise ValueError('Selecione uma música de até 30 minutos com duração válida.')
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        log('Instalando dependência opcional Faster Whisper nesta instalação...')
+        kwargs={'capture_output':True,'text':True,'encoding':'utf-8','errors':'replace','timeout':900}
+        if os.name=='nt': kwargs['creationflags']=subprocess.CREATE_NO_WINDOW
+        proc=subprocess.run([sys.executable,'-m','pip','install','faster-whisper>=1.1,<2'],**kwargs)
+        if proc.returncode:
+            raise RuntimeError('Instalação do sincronizador falhou: '+(proc.stderr or proc.stdout)[-500:])
+        import importlib
+        importlib.invalidate_caches()
+        from faster_whisper import WhisperModel
+    log('Carregando modelo small (CPU). Na primeira vez, baixa o modelo; áudio permanece local.')
+    model=WhisperModel('small',device='cpu',compute_type='int8',
+                       cpu_threads=max(1,min(6,os.cpu_count() or 2)),
+                       download_root=str(ROOT/'modelos'/'whisper'))
+    recognized=[]
+    with tempfile.TemporaryDirectory(prefix='kuro_align_') as folder:
+        wav=Path(folder)/'voice.wav'
+        run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','1','-ar','16000','-c:a','pcm_s16le',wav])
+        log('Analisando áudio para localizar os versos. Nenhuma palavra será substituída.')
+        segments,_=model.transcribe(str(wav),language=language,word_timestamps=True,
+                                    beam_size=5,condition_on_previous_text=False,vad_filter=False)
+        last_percent=-10
+        for segment in segments:
+            for word in segment.words or []:
+                recognized.append((str(word.word),float(word.start),float(word.end),float(word.probability)))
+            percent=min(100,int(100*segment.end/duration))
+            if percent>=last_percent+10:
+                log(f'Sincronização local: {percent}% do áudio analisado.')
+                last_percent=percent
+    result,count,total=match_audio_word_times(lines,recognized,duration)
+    log(f'Sincronização: {count}/{total} versos com tempos estimados; texto original preservado.')
+    return result,count,total
+
+
 def resolve_pasted_lyrics(audio,text,log=print,*,lyric_file=None,search_title='',search_artist=''):
     text=text.strip()
     if len(text)>500000: raise ValueError('Letra muito longa.')
