@@ -36,7 +36,12 @@ def run_ffmpeg(args, cwd=None):
         raise RuntimeError('FFmpeg: ' + result.stderr[-3500:])
 
 def read_lrc(path):
-    return parse_lrc(path.read_text(encoding='utf-8-sig'))
+    raw=Path(path).read_bytes()
+    if raw.startswith((b'\xff\xfe',b'\xfe\xff')):
+        return parse_lrc(raw.decode('utf-16'))
+    try: text=raw.decode('utf-8-sig')
+    except UnicodeDecodeError: text=raw.decode('cp1252')
+    return parse_lrc(text)
 
 def parse_lrc(text):
     offset = re.search(r'\[offset:([+-]?\d+)\]', text, re.I)
@@ -92,7 +97,7 @@ def lyric_queries(audio,tags,override_title='',override_artist=''):
     # Strip common upload labels for matching only, never from lyric text.
     def variants(value):
         value=clean_name(value)
-        stripped=re.sub(r'(?i)\s*[\[(](?:ao vivo|live|remaster(?:ed)?(?: \d{4})?|official|acústico|acustico|acoustic|audio|vídeo|video|feat\.? [^\])]+)[\])]\s*$','',value).strip()
+        stripped=re.sub(r'(?i)\s*[\[(](?:ao vivo|live|remaster(?:ed)?(?: \d{4})?|official|acústico|acustico|acoustic|audio|vídeo|video|feat\.? [^\])]+)[\])]?$','',value).strip()
         return list(dict.fromkeys(v for v in (value,stripped) if v))
     parts=[p.strip() for p in re.split(r'\s+[-–—]\s*|\s*[-–—]\s+',name,maxsplit=1) if p.strip()]
     pairs=[]
