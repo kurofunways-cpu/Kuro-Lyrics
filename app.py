@@ -47,7 +47,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.8.5 — Rotação de clipes'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 2.8.6 — Letras de covers'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -222,6 +222,25 @@ class App(tk.Tk):
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
         except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
+    def resume_manual_timing(self,audio,pasted,search_title,search_artist,lyric_file,delay):
+        if self.busy: return
+        editor=ManualLyrics(self,audio,initial_text=pasted if pasted else None)
+        if pasted: editor.dirty=True
+        editor.status.set('Sem tempos compatíveis. Cole a letra e marque os versos com F8.')
+        self.wait_window(editor)
+        if editor.saved:
+            self.clear_lyric()
+            self.pasted_lyrics.delete('1.0','end')
+            self.lyric_delay.set('0.0')
+            self.last_timing=(audio,editor.saved_text)
+            self.log('Letra sincronizada manualmente e salva.')
+            if editor.generate: self.start(selected_audio=str(audio))
+        else:
+            self.lyric_title.set(search_title); self.lyric_artist.set(search_artist)
+            if lyric_file:
+                self.lyric_file.set(lyric_file)
+                self.lyric_label.set('LRC: '+Path(lyric_file).name[:80])
+            self.lyric_delay.set(str(delay))
     def review_timing(self):
         if not self.last_timing:
             self.edit_manual_lyric(); return
@@ -283,7 +302,9 @@ class App(tk.Tk):
     def launch(self,job):
         self.set_busy(True)
         def worker():
-            try: job(); self.events.put(('done',None))
+            try:
+                result=job()
+                if result is not False: self.events.put(('done',None))
             except Exception as e:
                 self.events.put(('error',str(e) or type(e).__name__)); self.log(traceback.format_exc())
         threading.Thread(target=worker,daemon=True).start()
@@ -325,11 +346,15 @@ class App(tk.Tk):
         self.lyric_delay.set('0.0')
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
-            if pasted:
-                cues=core.resolve_pasted_lyrics(audio,pasted,self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
-                self.events.put(('pasted_used',None))
-            else:
-                cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
+            try:
+                if pasted:
+                    cues=core.resolve_pasted_lyrics(audio,pasted,self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
+                    self.events.put(('pasted_used',None))
+                else:
+                    cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
+            except core.LyricsNeedTiming as exc:
+                self.events.put(('need_timing',(audio,pasted,str(exc),search_title,search_artist,lyric_file,delay)))
+                return False
             self.events.put(('timing',(audio,core.cues_to_manual_lrc(core.shift_lyric_cues(cues,delay)))))
             target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library,reading_mode=reading_mode,lyric_delay=delay); self.events.put(('video',(target,title)))
             try: core.register_video(audio,cues,target,mode)
@@ -388,6 +413,13 @@ class App(tk.Tk):
                     self.playlist_name.configure(values=list(self.playlist_choices))
                     self.playlist_mode.set('Manual')
                     self.log(f'{len(value)} playlists carregadas. Selecione uma ou digite um novo nome.')
+                elif kind=='need_timing':
+                    self.set_busy(False)
+                    audio,pasted,reason,search_title,search_artist,lyric_file,delay=value
+                    self.status.set('Letra sem tempos compatíveis. Sincronize no editor.')
+                    self.log(reason)
+                    self.after_idle(lambda a=audio,p=pasted,t=search_title,b=search_artist,f=lyric_file,d=delay:self.resume_manual_timing(a,p,t,b,f,d))
+                    break
                 elif kind=='timing': self.last_timing=value
                 elif kind=='pasted_used':
                     self.pasted_lyrics.configure(state='normal'); self.pasted_lyrics.delete('1.0','end'); self.pasted_lyrics.configure(state='disabled' if self.busy else 'normal')
