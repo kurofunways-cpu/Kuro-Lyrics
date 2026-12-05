@@ -176,7 +176,7 @@ def validate_online_lrc(row,duration):
     cues=[Cue(c.start,min(c.end,duration),c.text,c.word_times,c.end_known,c.start_known) for c in cues]
     return (diff,cues,removed),''
 
-def online_cues(audio,log,override_title='',override_artist=''):
+def online_cues(audio,log,override_title='',override_artist='',allow_plain=False):
     """Only use published LRC timings for a matching recording; never transcribe."""
     from urllib.error import HTTPError
     tags,duration=audio_details(audio)
@@ -257,6 +257,21 @@ def online_cues(audio,log,override_title='',override_artist=''):
         log(f"Letra original LRCLIB: {row.get('trackName')} — {row.get('artistName')} (diferença {diff:.1f}s).")
         if diff>2.0: log('Atenção: duração próxima (até 3s); confira os tempos em Revisar tempos antes de publicar.')
         return cues,cues_to_manual_lrc(cues)
+    if allow_plain:
+        # Without published times, accept text only from a strong identity
+        # and a compatible duration. Never silently choose conflicting text.
+        plain=[]
+        for row in records.values():
+            try: diff=abs(float(row.get('duration'))-duration)
+            except (TypeError,ValueError): continue
+            raw=row.get('plainLyrics')
+            if identity(row)!=3 or not math.isfinite(diff) or diff>3 or not isinstance(raw,str) or not raw.strip(): continue
+            plain.append((diff,raw,row))
+        plain.sort(key=lambda item:item[0])
+        if plain and len({norm(item[1]) for item in plain if item[0]<=plain[0][0]+.5})==1:
+            _,raw,row=plain[0]
+            log(f"Letra sem tempos da LRCLIB: {row.get('trackName')} — {row.get('artistName')}.")
+            raise LyricsNeedTiming('Letra encontrada sem tempos compatíveis; sincronize com o áudio.',text=raw)
     if any(row.get('plainLyrics') or row.get('syncedLyrics') for row in records.values()):
         def duration_distance(row):
             try: return abs(float(row.get('duration'))-duration)
@@ -403,6 +418,9 @@ def match_pasted_lyrics(text,reference):
 
 class LyricsNeedTiming(RuntimeError):
     """The source has no usable timing; the UI can offer manual synchronization."""
+    def __init__(self,message,text=""):
+        super().__init__(message)
+        self.text=text
 
 
 def alignment_lines(text):
@@ -452,6 +470,46 @@ def match_audio_word_times(lines,recognized,duration):
                    all(stamps[y][0]-stamps[x][1]<=2.5 for x,y in zip(hits,hits[1:])))
             if valid: previous=start; count+=1
         rows.append((line,(start,end) if valid else None))
+    # A second pass tries unmatched lines inside the space between reliable
+    # neighboring anchors, with bounded fuzzy comparisons. Boundaries must
+    # still correspond to acoustically recognized words; no interpolation.
+    for i,(line,timing) in enumerate(rows):
+        if timing is not None: continue
+        a,b=spans[i]; words=target[a:b]; n=len(words)
+        if n<3 or n>60: continue
+        left=next((v[1][1] for v in reversed(rows[:i]) if v[1] is not None),0.)
+        right=next((v[1][0] for v in rows[i+1:] if v[1] is not None),duration)
+        candidates=[]
+        # Avoid searching an unbounded interval in a repetitive chorus.
+        if right-left>max(25.,n*3.5): continue
+        def similar(x,y):
+            return x==y or (min(len(x),len(y))>=4 and SequenceMatcher(None,x,y,autojunk=False).ratio()>=.82)
+        for j,(start,_,prob) in enumerate(stamps):
+            if start<left-.02 or start>=right or prob<.4 or not similar(words[0],heard[j]): continue
+            for length in range(max(2,math.ceil(n*.75)),min(len(heard)-j,math.ceil(n*1.25))+1):
+                k=j+length-1; end=stamps[k][1]
+                if end>right+.02 or end-start>max(5.,n*2.5) or stamps[k][2]<.4: continue
+                if not similar(words[-1],heard[k]): continue
+                if any(stamps[z+1][0]-stamps[z][1]>2.5 for z in range(j,k)): continue
+                token_score=SequenceMatcher(None,words,heard[j:k+1],autojunk=False).ratio()
+                char_score=SequenceMatcher(None,' '.join(words),' '.join(heard[j:k+1]),autojunk=False).ratio()
+                score=.45*token_score+.55*char_score
+                if token_score>=.6 and char_score>=.85 and score>=.76:
+                    candidates.append((score,round(start,2),round(end,2)))
+        candidates.sort(reverse=True)
+        if candidates:
+            score,start,end=candidates[0]
+            alternative=next((v for v in candidates[1:] if abs(v[1]-start)>.35),None)
+            if start<end and (alternative is None or score-alternative[0]>=.08):
+                rows[i]=(line,(start,end)); count+=1
+    # Remove overlap caused by uncertain word boundaries. Preserve both
+    # original verses, leaving the less certain later one for review.
+    previous=None
+    for i,(line,timing) in enumerate(rows):
+        if timing is None: continue
+        if previous is not None and timing[0]<=previous[0]:
+            rows[i]=(line,None); count-=1
+        else: previous=timing
     result=[]
     for i,(line,timing) in enumerate(rows):
         if timing is None:
@@ -469,16 +527,16 @@ def match_audio_word_times(lines,recognized,duration):
 _alignment_lock=threading.Lock()
 _alignment_cache=None
 
-def align_lyrics_local(audio,text,log=print,language='pt'):
+def align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
     """Only one local recognition job per application process."""
     if not _alignment_lock.acquire(blocking=False):
         raise RuntimeError('Já existe uma sincronização em andamento neste aplicativo.')
     try:
-        return _align_lyrics_local(audio,text,log,language)
+        return _align_lyrics_local(audio,text,log,language,model_size)
     finally:
         _alignment_lock.release()
 
-def _align_lyrics_local(audio,text,log=print,language='pt'):
+def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
     """Opt-in local acoustic timing. No transcription is saved or displayed."""
     import sys
     global _alignment_cache
@@ -490,7 +548,8 @@ def _align_lyrics_local(audio,text,log=print,language='pt'):
     _,duration=audio_details(audio)
     if not duration or not math.isfinite(duration) or duration>1800:
         raise ValueError('Selecione uma música de até 30 minutos com duração válida.')
-    cache_key=(file_digest(audio),language,'small')
+    if model_size not in ('base','small','medium'): raise ValueError('Modelo de sincronização inválido.')
+    cache_key=(file_digest(audio),language,model_size)
     if _alignment_cache is not None and _alignment_cache[0]==cache_key:
         log('Reaproveitando os tempos reconhecidos nesta sessão; não é necessário analisar o áudio novamente.')
         result,count,total=match_audio_word_times(lines,_alignment_cache[1],duration)
@@ -508,8 +567,8 @@ def _align_lyrics_local(audio,text,log=print,language='pt'):
         import importlib
         importlib.invalidate_caches()
         from faster_whisper import WhisperModel
-    log('Carregando modelo small (CPU). Na primeira vez, baixa o modelo; áudio permanece local.')
-    model=WhisperModel('small',device='cpu',compute_type='int8',
+    log(f'Carregando modelo {model_size} (CPU). Na primeira vez, baixa o modelo; áudio permanece local.')
+    model=WhisperModel(model_size,device='cpu',compute_type='int8',
                        cpu_threads=max(1,min(6,os.cpu_count() or 2)),
                        download_root=str(ROOT/'modelos'/'whisper'))
     recognized=[]
@@ -558,7 +617,7 @@ def resolve_pasted_lyrics(audio,text,log=print,*,lyric_file=None,search_title=''
     log(f'Letra colada aplicada: {len(cues)} versos, tempos reaproveitados do LRC; nenhuma IA.')
     return read_lrc(path)
 
-def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,search_title='',search_artist=''):
+def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,search_title='',search_artist='',allow_plain=False):
     audio=Path(audio)
     # Explicitly selected local file takes priority; never modify its text.
     if not lyric_file:
@@ -588,7 +647,7 @@ def get_cues(audio,model_size=None,language=None,log=print,*,lyric_file=None,sea
                 if cues:
                     log('Usando letra LRCLIB previamente encontrada para este arquivo.'); return cues
         except (OSError,ValueError): cache=None
-    cues,original=online_cues(audio,log,search_title,search_artist)
+    cues,original=online_cues(audio,log,search_title,search_artist,allow_plain=allow_plain)
     if cues:
         if cache:
             try:
