@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.0
+KURO LYRICS — versão 3.1
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -358,3 +358,18 @@ A segunda passagem compara versos semelhantes entre âncoras de tempo
 reconhecidas, mas não marca automaticamente correspondências ambíguas.
 Versos incertos continuam sem tempo até a revisão. Não é alinhamento
 fonético completo. Processamento real e interface Windows não testados.
+
+25. CRÉDITOS NO YOUTUBE (3.1)
+Todo vídeo novo recebe um arquivo .fontes.txt com a descrição, incluindo
+metadados da música, origem da letra quando conhecida, créditos visuais,
+licenças e links disponíveis. Sem metadados suficientes, o nome do arquivo
+é apresentado como identificação não verificada, sem adivinhar autores.
+O botão Créditos... permite inserir autores, intérpretes, estúdios e URLs
+adicionais para o próximo vídeo. O campo é limpo após a renderização.
+Os títulos dos grupos de clipes locais não comprovam autoria/licença;
+confira e complemente os créditos. Não envie informações privadas.
+A descrição é aplicada tanto no upload automático quanto ao publicar
+um MP4 salvo. Vídeos antigos aproveitam o .fontes.txt existente e seu
+título. Não altera vídeos já publicados. Se a descrição superar 5.000
+bytes, revise .fontes.txt antes de enviar; o app não corta atribuições.
+Créditos não substituem autorização dos titulares das obras.
