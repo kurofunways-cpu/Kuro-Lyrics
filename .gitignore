@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+models/
+videos/
+client_secret*.json
+token*.json
+.versao-github
+*.mp4
+*.mp3
