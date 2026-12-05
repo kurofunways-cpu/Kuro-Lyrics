@@ -46,7 +46,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.3.1 — AMV romântico e ação'); self.geometry('870x720'); self.minsize(750,640)
+        super().__init__(); self.title('Kuro Lyrics 2.4 — Importador AMV'); self.geometry('900x760'); self.minsize(750,680)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -70,12 +70,15 @@ class App(tk.Tk):
         self.mode_box=ttk.Combobox(row,textvariable=self.background_mode,values=core.BACKGROUND_MODES,state='readonly',width=24); self.mode_box.pack(side='left')
         self.library_btn=ttk.Button(row,text='Biblioteca...',command=self.pick_library); self.library_btn.pack(side='right')
         self.open_library_btn=ttk.Button(row,text='Abrir fundos',command=self.open_library); self.open_library_btn.pack(side='right',padx=4)
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(0,4))
+        self.import_zip_btn=ttk.Button(row,text='Importar ZIP de animes',command=self.import_zip); self.import_zip_btn.pack(side='left')
+        self.import_dir_btn=ttk.Button(row,text='Importar pasta de clipes',command=self.import_dir); self.import_dir_btn.pack(side='left',padx=5)
         row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
         ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.log_box=tk.Text(frame,height=7,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True,pady=8)
         row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.check,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.model_box,self.lang_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.model,self.language,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library):
             variable.trace_add('write',self.save_preferences)
@@ -128,6 +131,18 @@ class App(tk.Tk):
     def account_status(self):
         self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
     def log(self,msg): self.events.put(('log',str(msg)))
+    def import_zip(self):
+        paths=filedialog.askopenfilenames(title='Selecione os ZIPs de clipes que você pode utilizar',filetypes=[('Arquivos ZIP','*.zip')])
+        if paths: self.import_clips(paths)
+    def import_dir(self):
+        path=filedialog.askdirectory(title='Selecione a pasta de clipes que você pode utilizar (inclui subpastas)')
+        if path: self.import_clips([path])
+    def import_clips(self,paths):
+        library=self.background_library.get() or None
+        if self.background_mode.get() not in core.AMV_MODES: self.background_mode.set(core.AMV_MODE)
+        self.status.set('Importando clipes e analisando movimento...')
+        self.log('Importação local: os arquivos originais serão preservados.')
+        self.launch(lambda:core.import_anime_clips(paths,library,self.log))
     def pick_library(self):
         path=filedialog.askdirectory(title='Pasta de fotos e vídeos organizados por tema',initialdir=self.background_library.get() or str(core.ROOT))
         if path:
