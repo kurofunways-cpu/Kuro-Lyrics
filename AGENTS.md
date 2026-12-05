@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.2**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.3**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -129,3 +129,6 @@ Usuário prefere colar a letra diretamente no HUD, sem abrir editor. Campo ao la
 
 ## Revisão de sincronização (2.8.2)
 Usuário relatou que destaque passa ao verso seguinte antes de terminar o canto. Em vídeo anexado de 21,43 s, quadros mostram troca do verso longo sobre o tempo da maldade para Agora era fatal; não foi possível confirmar o instante acústico de término do canto. Adicionado botão Revisar tempos: usa tempos da última geração da sessão, inclusive deslocamento global; editor colore verso ativo durante reprodução, permite ouvir desde 3 s antes da linha e alterar um timestamp por vez em passos -0,25/+0,25/+0,50 s, sem ultrapassar vizinhos. Salva por hash e permite gerar novamente. Editor também tenta carregar cache LRCLIB existente. Sem IA, não detecta automaticamente o fim do canto. Alteração não corrige LRC automaticamente; exige conferência auditiva. Commit funcional 99f6fc0566bec037c31f9d1075d948c577b6c76e. Teste Windows e prévia de áudio pendentes.
+
+## Validação LRC (2.8.3)
+Caso relatado: O Sol e a Lua — Pequeno Cidadão, arquivo 227,6 s; candidato LRCLIB 228 s rejeitado apesar da diferença de 0,4 s, outros 230 s. O código anterior também rejeitava qualquer início de verso após a duração. Não foi possível confirmar o conteúdo exato do LRC rejeitado. Nova validação ignora somente marcadores finais explícitos (notas musicais, fim/outro/instrumental entre parênteses/colchetes), limita fins à duração real, rejeita versos reais fora do áudio ou tempos coincidentes. Prefere até 2 s; fallback até 3 s com aviso de revisão. Diagnóstico ordena candidatos pela duração e informa motivo. Sem IA e sem inventar início de verso. Commit funcional ad67c35198b691d5269f18199c2ccb3383c7a2d8. Não testado com a gravação ou LRCLIB real.
