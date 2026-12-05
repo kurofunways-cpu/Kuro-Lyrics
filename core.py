@@ -517,7 +517,17 @@ def _align_lyrics_local(audio,text,log=print,language='pt'):
         wav=Path(folder)/'voice.wav'
         run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','1','-ar','16000','-c:a','pcm_s16le',wav])
         log('Analisando áudio para localizar os versos. Nenhuma palavra será substituída.')
-        segments,_=model.transcribe(str(wav),language=language,word_timestamps=True,
+        # FFmpeg already decoded the audio. Pass mono 16 kHz float32 samples
+        # directly, avoiding incompatible PyAV av.open keyword arguments.
+        import wave
+        import numpy as np
+        with wave.open(str(wav),'rb') as pcm:
+            if (pcm.getnchannels(),pcm.getsampwidth(),pcm.getframerate(),pcm.getcomptype())!=(1,2,16000,'NONE'):
+                raise RuntimeError('Formato PCM inesperado na preparação do áudio.')
+            samples=np.frombuffer(pcm.readframes(pcm.getnframes()),dtype='<i2').astype(np.float32)/32768.0
+        if not samples.size: raise RuntimeError('O áudio decodificado está vazio.')
+        log('Áudio PCM preparado pelo FFmpeg. Iniciando reconhecimento local.')
+        segments,_=model.transcribe(samples,language=language,word_timestamps=True,
                                     beam_size=5,condition_on_previous_text=False,vad_filter=False)
         last_percent=-10
         for segment in segments:
