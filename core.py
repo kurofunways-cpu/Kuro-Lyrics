@@ -1932,8 +1932,80 @@ def tag_cost(tags):
     return sum(len(t)+(2 if ' ' in t else 0) for t in tags)+max(0,len(tags)-1)
 
 
+def natural_video_description(description,base,is_lyric):
+    """Short, informal structure; retain personal comments and actual credits."""
+    original=description
+    base=credit_clean(base)
+    if not base: return original
+    display=re.sub(r'\s+[–—-]\s+',' — ',base)
+    base_key=norm(base)
+    generic={norm('Acompanhe a letra de '+base+' e cante junto.'),
+             norm('Confira '+base+'.')}
+    rows=[]
+    has_song=False
+    for line in description.splitlines():
+        stripped=line.strip()
+        if stripped in ('Lyric video gerado para prática de canto.',
+                        'Lyric video para prática de canto.'):
+            continue
+        if stripped=='Lyric video para prática de canto. Edição e sincronização: Kuro Lyrics.':
+            line='Edição e sincronização: Kuro Lyrics.'
+        elif norm(stripped) in generic:
+            continue
+        elif stripped.startswith('Identificação pelo título: ') and norm(stripped[len('Identificação pelo título: '):])==base_key:
+            continue
+        elif stripped.startswith('Identificação pelo título do vídeo (não verificada): '):
+            identified=stripped[len('Identificação pelo título do vídeo (não verificada): '):]
+            identified=re.sub(r'(?i)\s*[•|–—-]\s*lyrics\s*$','',identified)
+            if norm(identified)==base_key: continue
+        elif stripped=='Fonte da letra: não identificada automaticamente.':
+            continue
+        if stripped=='CRÉDITOS DA MÚSICA': line='Créditos da música:'
+        elif stripped=='CRÉDITOS VISUAIS': line='Créditos dos clipes e imagens:'
+        elif stripped=='CRÉDITOS ADICIONAIS INFORMADOS PELO USUÁRIO': line='Créditos adicionais:'
+        if norm(line)==base_key or (norm(line).startswith('musica ') and norm(line)==('musica '+base_key)):
+            if has_song: continue
+            has_song=True
+        rows.append(line)
+    # Remove empty automatic credit headings, not actual credit entries.
+    cleaned=[]
+    for i,line in enumerate(rows):
+        if line.strip()=='Créditos da música:':
+            following=next((v.strip() for v in rows[i+1:] if v.strip()),'')
+            if not following or following.startswith(('Créditos dos clipes','Créditos adicionais','Os direitos','Edição e sincronização','#')):
+                continue
+        cleaned.append(line)
+    text=re.sub(r'\n{3,}','\n\n','\n'.join(cleaned)).strip()
+    if not has_song:
+        # Keep personal text first; insert the track before automatic credit blocks.
+        match=re.search(r'(?m)^(?:Edição e sincronização: Kuro Lyrics\.|Créditos da música:|Créditos dos clipes e imagens:|Créditos adicionais:)',text)
+        if match:
+            first=text[:match.start()].strip(); rest=text[match.start():].strip()
+            text='\n\n'.join(v for v in (first,display,rest) if v)
+        else:
+            text='\n\n'.join(v for v in (text,display) if v)
+    parts=[v.strip() for v in re.split(r'\s+[–—-]\s+',base) if v.strip()]
+    hashtag_parts=parts if len(parts)==2 else [base]
+    hashtags=[]
+    for part in hashtag_parts:
+        # Avoid guessing who is artist or song; use only terms in the title.
+        words=re.findall(r'[^\W_]+',part,flags=re.UNICODE)
+        token=''.join(w[:1].upper()+w[1:] for w in words)
+        if 2<=len(token)<=45: hashtags.append('#'+token)
+    if is_lyric: hashtags.append('#Letra')
+    existing={m.casefold() for m in re.findall(r'#[\w]+',text)}
+    added=[]
+    for tag in hashtags:
+        if tag.casefold() not in existing:
+            added.append(tag); existing.add(tag.casefold())
+    if added: text+='\n\n'+' '.join(added)
+    if len(text.encode('utf-8'))>5000 or '<' in text or '>' in text:
+        return original
+    return text
+
+
 def suggest_video_metadata(snippet,force_lyric=False,registered=False):
-    """Suggest music metadata without inventing credits or replacing personal text."""
+    """Short Portuguese metadata, without fabricated opinions or credits."""
     title=str(snippet.get('title',''))
     description=str(snippet.get('description',''))
     tags=list(snippet.get('tags') or [])
@@ -1944,19 +2016,7 @@ def suggest_video_metadata(snippet,force_lyric=False,registered=False):
     if not is_music: return {'title':title,'description':description,'tags':tags}
     base=re.sub(suffix,'',title).strip() or title
     new_title=base+' (Letra)' if is_lyric and len(base)+8<=100 else title
-    intro=('Acompanhe a letra de '+base+' e cante junto.' if is_lyric else 'Confira '+base+'.')
-    for prefix in old_intros:
-        if description.startswith(prefix):
-            description=intro+description[len(prefix):]; break
-    if not description.strip(): description=intro
-    # Keep personal descriptions intact. Append a concise identification
-    # only if it is not already present; the title is not proof of authorship.
-    if norm(base) not in norm(description):
-        description=description.rstrip()+'\n\n'+intro
-    if not re.search(r'(?im)^\s*(?:créditos da música|música\s*:|identificação (?:da música|pelo título))',description):
-        description+='\n\nIdentificação pelo título: '+credit_clean(base)+'.'
-    if len(description.encode('utf-8'))>5000 or '<' in description or '>' in description:
-        description=str(snippet.get('description',''))
+    description=natural_video_description(description,base,is_lyric)
     candidates=[base]
     parts=[v.strip() for v in re.split(r'\s+[–—-]\s+',base) if v.strip()]
     candidates.extend(parts)
