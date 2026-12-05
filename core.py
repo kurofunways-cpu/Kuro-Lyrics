@@ -1742,7 +1742,12 @@ def new_output(audio):
     return OUTPUT / f'{stem} - Lyrics - {uuid.uuid4().hex[:6]}.mp4'
 
 def video_title(audio):
-    return (re.sub(r'[<>\x00-\x1f]',' ',clean_name(audio.stem)).strip()[:86] or 'Música')+' • Lyrics'
+    base=tidy_music_title(re.sub(r'[<>\x00-\x1f]',' ',clean_name(audio.stem)).strip()) or 'Música'
+    if len(base)>91:
+        shorter=base[:91].rsplit(' ',1)[0].strip(' -–—') or base[:91]
+        if shorter.count('(')>shorter.count(')'): shorter=shorter.rsplit('(',1)[0].strip() or shorter[:90]+')'
+        base=shorter
+    return base+' (Letra)'
 
 def credentials(log, interactive=True, allow_delete=False, allow_playlist=False):
     from google.oauth2.credentials import Credentials
@@ -1977,7 +1982,7 @@ def natural_video_description(description,base,is_lyric):
     base_key=key(base)
     generic={norm('Acompanhe a letra de '+base+' e cante junto.'),
              norm('Confira '+base+'.')}
-    rows=[]
+    rows=[]; previous_hashtags=[]
     has_song=False
     for line in description.splitlines():
         stripped=line.strip()
@@ -2001,8 +2006,8 @@ def natural_video_description(description,base,is_lyric):
             for piece in re.split(r'\s+[–—-]\s+',raw_base):
                 token=''.join(w[:1].upper()+w[1:] for w in re.findall(r'[^\W_]+',piece))
                 if len(token)>25: legacy.append(('#'+token).casefold())
-            line=' '.join(t for t in stripped.split() if t.casefold() not in legacy)
-            if not line: continue
+            previous_hashtags.extend(t for t in stripped.split() if t.casefold() not in legacy)
+            continue
         if stripped in ('Lyric video gerado para prática de canto.',
                         'Lyric video para prática de canto.'):
             continue
@@ -2046,7 +2051,7 @@ def natural_video_description(description,base,is_lyric):
     hashtags=music_hashtags(base,is_lyric)
     existing={m.casefold() for m in re.findall(r'#[\w]+',text)}
     added=[]
-    for tag in hashtags:
+    for tag in previous_hashtags+hashtags:
         if tag.casefold() not in existing:
             added.append(tag); existing.add(tag.casefold())
     if added: text+='\n\n'+' '.join(added)
