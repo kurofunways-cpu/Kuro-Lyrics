@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.3
+KURO LYRICS — versão 3.4
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -393,3 +393,15 @@ são salvas. Base, Small, Medium e Large-v3-turbo continuam disponíveis.
 O reconhecimento usa CPU int8 local, sem enviar áudio. A letra original
 continua protegida. A precisão em músicas depende da gravação; revise
 os versos pendentes. Não foi realizado teste real desta versão no Windows.
+
+28. EDITAR VÍDEOS PUBLICADOS (3.4)
+Use Editar publicados... para carregar vídeos do canal autorizado.
+Sugestões locais tornam títulos de lyric videos mais naturais em português,
+adicionam tags relacionadas ao título e substituem somente introduções
+genéricas conhecidas, preservando créditos, links e avisos existentes.
+Revise e edite os campos; marque apenas os vídeos que deseja alterar.
+Aplicar alterações selecionadas atualiza metadados sem reenviar, excluir
+ou alterar visibilidade dos vídeos. Pode pedir autorização do Google.
+Os metadados originais são guardados em videos/.metadata_backups antes
+de cada atualização. Alterações conflitantes são recusadas. Não há
+consulta à IA, identificação musical nova ou garantia de ranqueamento.
