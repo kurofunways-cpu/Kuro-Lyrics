@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.3**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.4**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -159,3 +159,6 @@ Relato real: INSANE cover PTBR 180,3 s; Small marcou 26/44, Medium 34/44, duas l
 
 ## Modelo Large-v3 (3.3)
 Usuário afirmou que o PC aguenta modelos pesados e pediu priorizar qualidade. Whisper Large-v3 completo escolhido como padrão (não Turbo), confirmado suporte no Faster Whisper upstream. core.ALIGN_MODELS e DEFAULT_ALIGN_MODEL centralizam opções Base/Small/Medium/Large-v3-turbo/Large-v3. Migração única via align_model_revision=1 para substituir padrão antigo; escolhas posteriores persistem. Mantém CPU int8, cache por modelo, PCM local, segunda passagem nos pendentes e texto protegido. Primeiro uso baixa novos pesos (~3 GB). Não adiciona separação de vocais nem alinhamento fonético nesta versão. Ganho real em canto não verificado; sem teste integral no Windows. Commit funcional 87189968949c11614835de8c6ca93746335ec038.
+
+## Metadados do YouTube (3.4)
+Usuário quer títulos/descrições naturais e tags nos vídeos publicados. Não há acesso direto ao canal pela conversa; implementação local usa playlist_service (OAuth youtube.force-ssl), lista uploads da conta, gera sugestões determinísticas apenas para lyric videos identificáveis, preserva créditos/avisos e tags existentes, troca sufixo Lyrics por (Letra), introdução genérica conhecida por texto referente à música. Editor revisa campos e seleção antes de aplicar. update_channel_metadata verifica propriedade e mudanças desde leitura, valida limites, salva backup .metadata_backups, envia somente snippet com categoria e idiomas existentes. Não reenvia, apaga nem altera visibilidade. Documentação API videos.update consultada. Não testado com conta real ou Windows. Commit funcional f0a05a9b902f9962614e9e6e377e5374f4dbe719.
