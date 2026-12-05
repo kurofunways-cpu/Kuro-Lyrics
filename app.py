@@ -47,7 +47,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.8.3 — Busca de letras'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 2.8.4 — Acesso rápido'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -60,6 +60,11 @@ class App(tk.Tk):
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Karaokê com fundos cinematográficos e modo AMV.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
         self.choose=ttk.Button(frame,text='Escolher música e gerar',style='Primary.TButton',command=self.start); self.choose.pack(fill='x',pady=(0,10))
+        row=ttk.Frame(frame); row.pack(fill='x',pady=(0,6))
+        ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left')
+        self.publish_btn=ttk.Button(row,text='Publicar vídeo salvo...',command=self.publish_saved); self.publish_btn.pack(side='left',padx=4)
+        self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=4)
+        self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
         ttk.Label(row,text='Playlist: ').pack(side='left')
@@ -113,8 +118,7 @@ class App(tk.Tk):
         paste_scroll.pack(side='right',fill='y'); self.pasted_lyrics.pack(side='left',fill='both',expand=True)
         ttk.Label(right,text='Registro de atividades',style='Sub.TLabel').pack(anchor='w')
         self.log_box=tk.Text(right,height=7,width=38,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True)
-        row=ttk.Frame(frame); row.pack(fill='x'); ttk.Button(row,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='left'); self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=5); self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
-        self.controls=[self.choose,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.publish_btn,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
@@ -331,6 +335,33 @@ class App(tk.Tk):
             try: core.register_video(audio,cues,target,mode)
             except Exception as exc: self.log('Registro de duplicados indisponível: '+str(exc)[:180])
             core.finish_video(target,title,privacy,upload,local_replace,self.log,lambda url:self.events.put(('url',url)),*settings)
+        self.launch(job)
+    def publish_saved(self):
+        if self.busy: return
+        core.OUTPUT.mkdir(parents=True,exist_ok=True)
+        p=filedialog.askopenfilename(title='Escolha um vídeo salvo pelo Kuro Lyrics',initialdir=str(core.OUTPUT),filetypes=[('Vídeo MP4','*.mp4')])
+        if not p: return
+        video=Path(p)
+        if video.parent.resolve()!=core.OUTPUT.resolve() or video.suffix.lower()!='.mp4' or video.name.endswith('.partial.mp4'):
+            messagebox.showinfo('Publicar vídeo','Escolha um MP4 concluído na pasta de vídeos do Kuro Lyrics.'); return
+        try: record=core.read_record(video)
+        except (OSError,ValueError) as exc: messagebox.showerror('Publicar vídeo',str(exc)); return
+        if not record:
+            messagebox.showinfo('Publicar vídeo','Este arquivo não possui registro local do Kuro Lyrics. Para evitar envios duplicados, use o YouTube Studio.'); return
+        if record.get('youtube_id'):
+            messagebox.showinfo('Publicar vídeo','Este vídeo já tem um envio registrado no YouTube.'); return
+        settings=self.playlist_settings()
+        if settings is None: return
+        privacy=self.privacy_value()
+        if not messagebox.askyesno('Publicar vídeo',f'Enviar {video.name} como {self.privacy.get()}? Verifique antes se ele já está no YouTube Studio.'): return
+        title=core.video_title(video)
+        self.last_video=None; self.last_url=None
+        self.status.set('Enviando vídeo salvo...')
+        def job():
+            if core.file_digest(video)!=record.get('output_hash'):
+                raise ValueError('O arquivo mudou desde a geração. Envio interrompido para proteger o registro.')
+            self.events.put(('video',(video,title)))
+            core.finish_video(video,title,privacy,True,False,self.log,lambda url:self.events.put(('url',url)),*settings)
         self.launch(job)
     def retry(self):
         if not self.last_video: return
