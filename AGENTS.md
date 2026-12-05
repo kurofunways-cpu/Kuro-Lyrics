@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.7**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -120,3 +120,6 @@ Caso relatado: Tavin - Namoral Cansei (Prod. Ciro Daniel).mp4. A busca incluía 
 
 ## Leitura rápida e ajuste de sincronização (2.7)
 Usuário relatou avanço de frase antes do fim do canto e dificuldade de ler letras rápidas. Novos modos Automático (heurística de densidade de versos e palavras por segundo, sem IA), Normal e Leitura rápida. ASS sem animação de rolagem; verso anterior imediato branco legível; atual amarelo; próximos versos antecipados (dois no normal, três no rápido); painel translúcido e contornos reforçados no rápido. Se fim explícito da fonte sobrepõe próximo verso, mantém ambos destacados. Sem criar tempos por palavra. Campo Ajuste da letra (s) entre -10 e +10: positivo atrasa, negativo adianta, padrão zero, reinicia por geração. Não altera áudio, LRC, texto ou hashes de origem. Modo leitura persistido. Desvio não constante exige LRC da gravação correta; não afirmar que detecta fim de canto pelo áudio. Commit funcional 3580ad531f5a018a8cad09c6a15481613195b73a; documentação c1c6f3bb56eba6e593ed1f9e1593ab0945e3e570. Não foi possível baixar o código para teste local neste ambiente; renderização Windows e verificação auditiva pendentes.
+
+## Editor de letra manual (2.8)
+Usuário pediu opção de colar a letra manualmente. Botão Letra manual seleciona a música e abre editor de texto com importação TXT/LRC, carga da letra encontrada (sem IA), reprodução local, busca por posição e marcação F8 de início de verso e F9 de fim/pausa. Validação de timestamps crescentes e dentro da duração, sem distribuição artificial dos tempos. LRC manual salvo atomicamente em letras/manuais/<SHA-256 do áudio>.lrc, priorizado em get_cues salvo LRC explícito. Salvar e gerar reutiliza a música escolhida e respeita as preferências de upload/visibilidade existentes. pygame>=2.6.1,<3 para prévia OGG temporária via FFmpeg. Não altera palavras automaticamente. Dependência e reprodução Windows ainda não testadas; sincronização é manual e sujeita à precisão da marcação. Commit funcional 025cd1f2400dbe01e51e2e707c8a53ebd4060838.
