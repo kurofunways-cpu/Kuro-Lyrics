@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.3 — Whisper Large-v3'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.4 — Metadados do YouTube'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -68,6 +68,7 @@ class App(tk.Tk):
         self.retry_btn=ttk.Button(row,text='Enviar último vídeo',command=self.retry,state='disabled'); self.retry_btn.pack(side='left',padx=4)
         self.url_btn=ttk.Button(row,text='Ver no YouTube',command=self.open_url,state='disabled'); self.url_btn.pack(side='right')
         self.credits_btn=ttk.Button(row,text='Créditos...',command=self.edit_credits); self.credits_btn.pack(side='right',padx=4)
+        self.metadata_btn=ttk.Button(row,text='Editar publicados...',command=self.load_channel_metadata); self.metadata_btn.pack(side='left',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
         ttk.Label(row,text='Playlist: ').pack(side='left')
@@ -126,7 +127,7 @@ class App(tk.Tk):
         paste_scroll.pack(side='right',fill='y'); self.pasted_lyrics.pack(side='left',fill='both',expand=True)
         ttk.Label(right,text='Registro de atividades',style='Sub.TLabel').pack(anchor='w')
         self.log_box=tk.Text(right,height=7,width=38,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True)
-        self.controls=[self.choose,self.publish_btn,self.credits_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
@@ -349,6 +350,24 @@ class App(tk.Tk):
         self.status.set('Conectando conta...'); self.launch(lambda: (core.credentials(self.log),self.log('Conta autorizada.')))
     def disconnect(self):
         core.TOKEN.unlink(missing_ok=True); (core.ROOT/'token_replace.json').unlink(missing_ok=True); (core.ROOT/'token_playlist.json').unlink(missing_ok=True); self.account_status(); self.status.set('Autorização local removida. Para revogar acesso, use sua conta Google.')
+    def load_channel_metadata(self):
+        if self.busy: return
+        self.status.set('Carregando os vídeos do canal...')
+        def job():
+            self.events.put(('metadata_review',core.list_channel_metadata(self.log)))
+            return False
+        self.launch(job)
+
+    def review_channel_metadata(self,rows):
+        if not rows:
+            messagebox.showinfo('Metadados','Nenhum vídeo encontrado na conta autorizada.')
+            return
+        dialog=MetadataReview(self,rows)
+        self.wait_window(dialog)
+        if dialog.edits:
+            self.status.set('Atualizando títulos, descrições e tags...')
+            self.launch(lambda:core.update_channel_metadata(dialog.edits,self.log))
+
     def edit_credits(self):
         value=simpledialog.askstring('Créditos adicionais','Créditos do próximo vídeo: compositores, intérpretes, estúdios, links e fontes. Não informe dados privados.',initialvalue=self.extra_credits,parent=self)
         if value is not None:
@@ -460,6 +479,10 @@ class App(tk.Tk):
                     self.playlist_name.configure(values=list(self.playlist_choices))
                     self.playlist_mode.set('Manual')
                     self.log(f'{len(value)} playlists carregadas. Selecione uma ou digite um novo nome.')
+                elif kind=='metadata_review':
+                    self.set_busy(False)
+                    self.after_idle(lambda rows=value:self.review_channel_metadata(rows))
+                    break
                 elif kind=='alignment_review':
                     self.set_busy(False)
                     self.status.set('Sincronização por IA: revise os tempos antes de gerar.')
@@ -486,6 +509,94 @@ class App(tk.Tk):
         if self.busy and not messagebox.askyesno('Sair','Há uma tarefa em andamento. Fechar mesmo assim?'): return
         self.save_preferences()
         self.destroy()
+
+class MetadataReview(tk.Toplevel):
+    def __init__(self,parent,rows):
+        super().__init__(parent)
+        self.parent=parent; self.rows=rows; self.edits=[]; self.current=None
+        self.proposals=[core.suggest_video_metadata(v['snippet']) for v in rows]
+        self.title('Revisar títulos, descrições e tags do YouTube')
+        self.geometry('920x680'); self.minsize(720,520); self.transient(parent); self.grab_set()
+        self.protocol('WM_DELETE_WINDOW',self.destroy)
+        frame=ttk.Frame(self,padding=12); frame.pack(fill='both',expand=True)
+        ttk.Label(frame,text='Selecione um vídeo para revisar a sugestão. Nenhuma alteração é enviada até aplicar.',wraplength=870).pack(anchor='w')
+        pane=ttk.Panedwindow(frame,orient='horizontal'); pane.pack(fill='both',expand=True,pady=8)
+        left=ttk.Frame(pane); right=ttk.Frame(pane); pane.add(left,weight=1); pane.add(right,weight=2)
+        self.listbox=tk.Listbox(left,exportselection=False,width=42)
+        scroll=ttk.Scrollbar(left,command=self.listbox.yview); self.listbox.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y'); self.listbox.pack(fill='both',expand=True)
+        self.selected=tk.BooleanVar(value=False); self.included=set()
+        for i,v in enumerate(rows):
+            old=v['snippet']; new=self.proposals[i]
+            if any(new[k]!=old.get(k,[] if k=='tags' else '') for k in ('title','description','tags')):
+                self.included.add(i)
+            self.listbox.insert('end',self.label(i))
+        self.original=tk.StringVar()
+        ttk.Label(right,textvariable=self.original,wraplength=510).pack(anchor='w')
+        self.title_value=tk.StringVar()
+        ttk.Label(right,text='Título proposto').pack(anchor='w',pady=(8,0))
+        ttk.Entry(right,textvariable=self.title_value).pack(fill='x')
+        ttk.Label(right,text='Descrição (preserve créditos e avisos necessários)').pack(anchor='w',pady=(8,0))
+        self.description=tk.Text(right,wrap='word',height=10,undo=True); self.description.pack(fill='both',expand=True)
+        ttk.Label(right,text='Tags separadas por vírgula').pack(anchor='w',pady=(8,0))
+        self.tags=tk.Text(right,wrap='word',height=4); self.tags.pack(fill='x')
+        ttk.Checkbutton(right,text='Incluir este vídeo na atualização',variable=self.selected,command=self.toggle).pack(anchor='w')
+        row=ttk.Frame(frame); row.pack(fill='x')
+        ttk.Button(row,text='Desmarcar todos',command=self.clear_selection).pack(side='left')
+        ttk.Button(row,text='Cancelar',command=self.destroy).pack(side='right')
+        ttk.Button(row,text='Aplicar alterações selecionadas',command=self.apply).pack(side='right',padx=5)
+        self.listbox.bind('<<ListboxSelect>>',self.switch)
+        self.listbox.selection_set(0); self.switch()
+
+    def label(self,i):
+        return ('[X] ' if i in self.included else '[ ] ')+self.rows[i]['snippet'].get('title','Sem título')
+
+    def refresh_label(self,i):
+        selected=self.listbox.curselection()
+        self.listbox.delete(i); self.listbox.insert(i,self.label(i))
+        if selected: self.listbox.selection_set(selected[0])
+
+    def stash(self):
+        if self.current is None: return
+        self.proposals[self.current]={'title':self.title_value.get().strip(),
+            'description':self.description.get('1.0','end-1c'),
+            'tags':list(dict.fromkeys(t.strip() for t in self.tags.get('1.0','end-1c').split(',') if t.strip()))}
+
+    def switch(self,event=None):
+        selection=self.listbox.curselection()
+        if not selection: return
+        i=selection[0]
+        if i==self.current: return
+        self.stash(); self.current=i
+        old=self.rows[i]['snippet']; new=self.proposals[i]
+        self.original.set('Atual: '+old.get('title',''))
+        self.title_value.set(new['title'])
+        self.description.delete('1.0','end'); self.description.insert('1.0',new['description'])
+        self.tags.delete('1.0','end'); self.tags.insert('1.0',', '.join(new['tags']))
+        self.selected.set(i in self.included)
+
+    def toggle(self):
+        if self.current is None: return
+        if self.selected.get(): self.included.add(self.current)
+        else: self.included.discard(self.current)
+        self.refresh_label(self.current)
+
+    def clear_selection(self):
+        self.included.clear(); self.selected.set(False)
+        for i in range(len(self.rows)): self.refresh_label(i)
+
+    def apply(self):
+        self.stash()
+        changes=[]
+        for i in sorted(self.included):
+            old=self.rows[i]; new=self.proposals[i]
+            if any(new[k]!=old['snippet'].get(k,[] if k=='tags' else '') for k in ('title','description','tags')):
+                changes.append((old,new))
+        if not changes:
+            messagebox.showinfo('Metadados','Nenhuma alteração selecionada.',parent=self); return
+        if not messagebox.askyesno('Aplicar alterações',f'Atualizar título, descrição e tags de {len(changes)} vídeo(s) no canal? Os vídeos não serão reenviados nem excluídos. Revise as sugestões e mantenha os créditos.',parent=self): return
+        self.edits=changes; self.destroy()
+
 
 class ManualLyrics(tk.Toplevel):
     def __init__(self,parent,audio,initial_text=None,auto_align=False):
