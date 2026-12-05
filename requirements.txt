@@ -3,3 +3,4 @@ mutagen>=1.47,<2
 imageio-ffmpeg>=0.6,<1
 google-api-python-client>=2.160,<3
 google-auth-oauthlib>=1.2,<2
+pygame>=2.6.1,<3
