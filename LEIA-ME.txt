@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.9
+KURO LYRICS — versão 2.9.2
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -336,3 +336,9 @@ Confira os tempos no editor, complete os pendentes e clique Salvar e
 A busca normal de LRC continua sem IA e não instala o modelo.
 Teste isolado da lógica de correspondência: cinco casos simulados
  passaram. Não testado o modelo com canto real nem a interface Windows.
+
+23. CORREÇÃO DE COMPATIBILIDADE (2.9.2)
+A sincronização agora lê o WAV PCM mono 16 kHz preparado pelo FFmpeg
+como amostras NumPy float32, evitando a chamada incompatível av.open
+com metadata_errors. Não é necessário baixar novamente o modelo Small.
+A IA continua limitada à sincronização; o texto colado é preservado.
