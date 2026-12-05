@@ -121,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.2 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -575,7 +575,7 @@ PHOTO_SEARCHES={
     'abstrato':('nebula space','aurora night sky','mountain fog landscape')
 }
 COMMONS_CACHE=ROOT/'fundos'/'.commons_cache'
-COMMONS_AGENT='KuroLyrics/2.2 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
+COMMONS_AGENT='KuroLyrics/2.2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
 
 def commons_photos(query,log,anime=False):
     """Only CC0 / explicitly public-domain photographs; no account or API key."""
@@ -800,15 +800,6 @@ def open_anime_video(log):
         finally: partial.unlink(missing_ok=True)
     raise RuntimeError('Não foi possível baixar o curta: '+str(last_error))
 
-def amv_credit_overlay(path,duration):
-    # Credit remains inside the video even when uploaded independently.
-    end=min(float(duration or 8),8)
-    line=(r'{\an2\pos(960,1060)\fs25\bord2\shad1\1c&HFFFFFF&}'
-          r'Sol Levante — Netflix / Production I.G / Akira Saitoh (encode: Alexis Lours)\N'
-          r'CC BY 4.0 — creativecommons.org/licenses/by/4.0 — opencontent.netflix.com — trechos editados, sem áudio original')
-    with path.open('a',encoding='utf-8') as f:
-        f.write(f'Dialogue: 2,0:00:00.00,{ass_time(end)},Lyrics,,0,0,0,,{line}\n')
-
 def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None):
     """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
@@ -935,7 +926,6 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         if background_mode in BACKGROUND_MODES[1:]:
             try:
                 smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits,audio=audio)
-                if any(row.get('amv_open') for row in credits): amv_credit_overlay(temp/'lyrics.ass',duration)
             except Exception as exc:
                 log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear(); smart=None
                 write_ass(temp/'lyrics.ass',cues,duration)
@@ -952,11 +942,12 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         log('Renderizando o vídeo MP4...')
         try:
             run_ffmpeg([*visual,'-i',audio,'-map','0:v:0','-map','1:a:0','-vf',vf,'-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',partial], cwd=temp)
-            os.replace(partial,dest)
+            # Keep attribution outside the picture, and save it before the
+            # video is eligible for automatic upload or duplicate replacement.
             if credits:
-                try:
-                    dest.with_suffix('.fontes.txt').write_text('\n'.join(f"{row['title']} — {row['license']} — {row['source']}" for row in credits)+'\n',encoding='utf-8')
-                except OSError as exc: log('Não foi possível salvar as fontes das fotos: '+str(exc)[:100])
+                dest.with_suffix('.fontes.txt').write_text('\n'.join(f"{row['title']} — {row['license']} — {row['source']}" for row in credits)+'\n',encoding='utf-8')
+                log('Créditos salvos para a descrição do YouTube.')
+            os.replace(partial,dest)
         finally:
             partial.unlink(missing_ok=True)
     log(f'Vídeo salvo: {dest}')
