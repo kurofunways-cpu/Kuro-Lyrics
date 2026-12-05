@@ -474,6 +474,7 @@ class ManualLyrics(tk.Toplevel):
         value=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',value)
         self.text.delete(f'{line}.0',f'{line}.end')
         self.text.insert(f'{line}.0',core.format_lrc_stamp(self.current_time())+value)
+        if line==last: self.text.insert('end-1c','\n')
         self.text.mark_set('insert',f'{line+1}.0')
         self.text.tag_remove('next','1.0','end')
         self.text.tag_add('next',f'{line+1}.0',f'{line+1}.end')
