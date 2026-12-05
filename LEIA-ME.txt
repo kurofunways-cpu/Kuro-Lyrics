@@ -150,3 +150,17 @@ Referências pesquisadas: A Droga do Amor (Toradora), Cheia de Manias
 (AMV de skidzze), BIBI PHONK BR e tutoriais brasileiros de cortes e
 marcação de batidas. Não são copiados ou baixados esses AMVs.
 Créditos permanecem apenas na descrição e arquivo .fontes.txt.
+
+9. DUPLICADOS PÚBLICOS (2.3.1)
+A opção Excluir duplicados do YouTube continua sendo necessária.
+Ative também Incluir vídeos públicos duplicados para autorizar exclusão
+de versões públicas anteriores. A opção nova vem desativada e exige
+autorização específica. Só remove públicos quando o substituto público
+já foi confirmado como processado, e ambos pertencem ao mesmo canal.
+A limpeza continua limitada aos registros locais e às correspondências
+de hash de origem/saída ou nome e letra. Não apaga por título apenas.
+Use Limpar duplicados existentes e escolha o MP4 local mais recente
+que já foi enviado e que deseja manter. Não faz novo upload. Se não
+houver registro, confirmação de processamento ou permissão, preserva
+os vídeos anteriores. Exclusão definitiva; não transfere visualizações.
+Desabilitar exclusão remota desabilita também inclusão de públicos.
