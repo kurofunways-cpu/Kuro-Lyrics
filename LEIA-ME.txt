@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.8.3
+KURO LYRICS — versão 2.8.4
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -282,3 +282,13 @@ explícitos de encerramento ou notas musicais no final do LRC não são
 versos e podem ser ignorados. Não altera palavras nem inventa tempos.
 Versos reais após o fim do áudio ou com tempos coincidentes continuam
 exigindo revisão. O log explica a rejeição de cada candidato mais próximo.
+
+19. ACESSO RÁPIDO AOS VÍDEOS (2.8.4)
+Os botões Abrir pasta de vídeos, Publicar vídeo salvo, Enviar último
+vídeo e Ver no YouTube ficam logo abaixo de Escolher música e gerar.
+Publicar vídeo salvo aceita MP4 concluído e registrado pelo programa,
+inclusive de sessões anteriores. Verifica o hash e não reenvia vídeo
+com ID já registrado. Respeita a visibilidade e playlist escolhidas;
+confirme no Studio que o vídeo não foi enviado em tentativa anterior.
+Não remove cópias locais por essa ação; a política de substituição
+remota já autorizada continua aplicável. Não é necessário renderizar.
