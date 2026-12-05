@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.2.1**.
-Último commit funcional revisado para este resumo: `cb19d00e6961a066fa548bfd6990e0aa75b8a222`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.3**.
+Último commit funcional revisado para este resumo: `1e2d17ba084e51bf198da84c6c9aed0870cb0449`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -55,6 +55,13 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 - Usuário quer aparência adulta, cortes variados, cenas de anime e movimento; manter outros modos.
 - Pendente: testar download real da transcodificação Commons, créditos legíveis, renderização e sincronização de cortes no Windows. Não declarar teste completo realizado.
 
+## Perfis de edição AMV (2.3)
+
+- Referências consultadas: A Droga do Amor (Toradora), Cheia de Manias (skidzze), BIBI PHONK BR e tutoriais brasileiros sobre marcação de batidas, cortes e transições. Pesquisa baseada em descrições e metadados; não foi possível assistir aos vídeos quadro a quadro. Não copiar ou baixar os AMVs de referência.
+- AMV (anime) escolhe perfil por palavras da letra; AMV (romântico) e AMV (ação) permitem escolha explícita. Em romance, intervalos mais longos (~3–5 s), zoom lento, cores suaves, fades e ajuste a entradas dos versos. Em ação, cortes diretos mais rápidos (~1,3–3 s), contraste moderado e zoom mais rápido, sem flashes intensos.
+- Análise de acentos por fluxo espectral e energia RMS; não garante sincronização perfeita à batida. Classifica movimento visual dos trechos de Sol Levante para favorecer cenas calmas ou dinâmicas, sem reconhecimento semântico de casais, batalhas ou personagens. Pastas locais romance e acao permitem seleção temática mais precisa.
+- Créditos continuam apenas na descrição e arquivo local. Não foram realizados testes de renderização Windows ou upload desta versão.
+
 ## Configurações e dados locais
 
 - videos/.kuro_preferences.json: modelo, idioma, fundo, modo, biblioteca, privacidade, upload, substituição local e última pasta de músicas. Salva alterações automaticamente.
@@ -93,3 +100,5 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 ## Como iniciar outro chat
 
 Leia este documento e os arquivos relevantes do repositório conectado. Confirme a versão real na branch main e no log/título do programa. Continue da solicitação atual do usuário; não reinstale ou recrie tudo. Se faltar algum diagnóstico indispensável, peça apenas o log ou exemplo necessário. Ao concluir uma mudança importante, atualize este documento com versão, commit funcional, alterações, testes reais e pendências. Não registre informações pessoais ou credenciais neste documento público.
+
+2.3: perfis AMV automático, romântico e ação; pesquisa de referências brasileiras; análise aproximada de acentos e movimento visual.
