@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.2**.
-Último commit funcional revisado para este resumo: `470ce315355d05d4587bb2b1bd0f297e7fffa6ef`.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.2.1**.
+Último commit funcional revisado para este resumo: `cb19d00e6961a066fa548bfd6990e0aa75b8a222`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -50,7 +50,7 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 
 - Novo modo AMV (anime) no menu. Biblioteca fundos/anime/<tema>/ para mídias autorizadas, incluindo clipes e imagens.
 - Cortes aproximados de 3 a 6 s conforme energia/onsets do áudio (RMS de PCM 8kHz); não é detecção precisa de batida.
-- Fonte automática: curta Sol Levante, Netflix/Production I.G/Akira Saitoh, encode Alexis Lours, CC BY 4.0. Consulta derivatives da API Commons e baixa transcode VP9 720p/480p limitado a 85 MB; cache fundos/.amv_cache. Seleciona trechos diferentes, não faz reconhecimento semântico do curta. Remove áudio original, mantém letra da música. Créditos em ASS, arquivo .fontes.txt e descrição YouTube. Fonte https://commons.wikimedia.org/wiki/File:Sol_Levante.webm e licença https://creativecommons.org/licenses/by/4.0/.
+- Fonte automática: curta Sol Levante, Netflix/Production I.G/Akira Saitoh, encode Alexis Lours, CC BY 4.0. Consulta derivatives da API Commons e baixa transcode VP9 720p/480p limitado a 85 MB; cache fundos/.amv_cache. Seleciona trechos diferentes, não faz reconhecimento semântico do curta. Remove áudio original, mantém letra da música. A partir de 2.2.1, créditos apenas no arquivo .fontes.txt e descrição YouTube, nunca sobrepostos ao vídeo, por preferência do usuário. Salvar atribuição antes de disponibilizar o vídeo para upload. Para envio manual, copiar a atribuição do arquivo local. Fonte https://commons.wikimedia.org/wiki/File:Sol_Levante.webm e licença https://creativecommons.org/licenses/by/4.0/.
 - Busca alternativa por artes anime CC0/domínio público, PNG/JPEG/WebP. Se indisponíveis, fallback abstrato. Não gera anime novo por IA nem baixa episódios comerciais.
 - Usuário quer aparência adulta, cortes variados, cenas de anime e movimento; manter outros modos.
 - Pendente: testar download real da transcodificação Commons, créditos legíveis, renderização e sincronização de cortes no Windows. Não declarar teste completo realizado.
@@ -79,6 +79,7 @@ Aplicativo Windows para criar vídeos de karaokê para uso pessoal. O fluxo idea
 2.0: quatro modos de fundo inteligente.
 2.1: cenas de 5 segundos, fotos online de domínio público/CC0, fallback abstrato e menor repetição.
 2.2: modo AMV, clipes autorizados, ritmo aproximado e créditos.
+2.2.1: remoção de créditos sobrepostos; atribuição na descrição e arquivo local. Não altera vídeos já renderizados. Pendente teste real no Windows e upload (limite do YouTube atingido anteriormente).
 
 ## Testes prioritários e pendências
 
