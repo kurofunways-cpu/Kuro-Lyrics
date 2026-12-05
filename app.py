@@ -46,7 +46,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 2.0 — Fundo inteligente'); self.geometry('870x720'); self.minsize(750,640)
+        super().__init__(); self.title('Kuro Lyrics 2.1 — Fundo cinematográfico'); self.geometry('870x720'); self.minsize(750,640)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -55,7 +55,7 @@ class App(tk.Tk):
         self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo: '+Path(self.background.get()).name[:38] if self.background.get() else 'Fundo padrão: azul escuro'); self.account=tk.StringVar()
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
-        ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Karaokê automático com fundos temáticos. Escolha a música.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
+        ttk.Label(frame,text='KURO LYRICS',style='Title.TLabel').pack(anchor='w'); ttk.Label(frame,text='Karaokê com fotos temáticas e cenas variadas. Escolha a música.',style='Sub.TLabel').pack(anchor='w',pady=(0,12))
         self.choose=ttk.Button(frame,text='Escolher música e gerar',style='Primary.TButton',command=self.start); self.choose.pack(fill='x',pady=(0,10))
         row=ttk.Frame(frame); row.pack(fill='x'); self.check=ttk.Checkbutton(row,text='Enviar automaticamente ao YouTube',variable=self.auto); self.check.pack(side='left'); self.privacy_box=ttk.Combobox(row,textvariable=self.privacy,values=('Privado','Não listado','Público'),state='readonly',width=13); self.privacy_box.pack(side='right'); ttk.Label(row,text='Visibilidade: ').pack(side='right')
         row=ttk.Frame(frame); row.pack(fill='x',pady=(5,0))
