@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **2.8.1**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -123,3 +123,6 @@ Usuário relatou avanço de frase antes do fim do canto e dificuldade de ler let
 
 ## Editor de letra manual (2.8)
 Usuário pediu opção de colar a letra manualmente. Botão Letra manual seleciona a música e abre editor de texto com importação TXT/LRC, carga da letra encontrada (sem IA), reprodução local, busca por posição e marcação F8 de início de verso e F9 de fim/pausa. Validação de timestamps crescentes e dentro da duração, sem distribuição artificial dos tempos. LRC manual salvo atomicamente em letras/manuais/<SHA-256 do áudio>.lrc, priorizado em get_cues salvo LRC explícito. Salvar e gerar reutiliza a música escolhida e respeita as preferências de upload/visibilidade existentes. pygame>=2.6.1,<3 para prévia OGG temporária via FFmpeg. Não altera palavras automaticamente. Dependência e reprodução Windows ainda não testadas; sincronização é manual e sujeita à precisão da marcação. Commit funcional 025cd1f2400dbe01e51e2e707c8a53ebd4060838.
+
+## Campo de letra na tela principal (2.8.1)
+Usuário prefere colar a letra diretamente no HUD, sem abrir editor. Campo ao lado do log, opcional, aceita texto simples ou LRC. Texto simples usa comparação determinística difflib e programação dinâmica limitada para reaproveitar tempos existentes: similaridade global >=85%, grupos locais >=67%, permite agrupamento de até quatro versos adjacentes sem atravessar pausas explícitas maiores que 0,5 s. Preserva palavras fornecidas e não inventa tempos nem usa IA. Em incompatibilidade, mantém texto e interrompe geração; editor manual recebe texto colado. Em sucesso salva LRC manual por hash e limpa campo. Não comprova correspondência acústica, nem garante alinhamento perfeito. Commit funcional e932e4da1d0823907c2d6ac91debd321e690285f. Sem testes no Windows ou com o LRC real do usuário.
