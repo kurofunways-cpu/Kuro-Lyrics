@@ -121,7 +121,7 @@ def online_cues(audio, log):
         query=urlencode(params)
         if query in seen: continue
         seen.add(query)
-        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
+        req=Request('https://lrclib.net/api/search?'+query,headers={'User-Agent':'KuroLyrics/2.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)','Accept':'application/json'})
         try:
             with urlopen(req,timeout=8) as response:
                 data=json.loads(response.read(4_000_000))
@@ -427,7 +427,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path.write_text(header+'\n'.join(lines)+'\n',encoding='utf-8-sig')
 
 AMV_MODE='AMV (anime)'
-BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)',AMV_MODE)
+AMV_ROMANCE='AMV (romântico)'
+AMV_ACTION='AMV (ação)'
+AMV_MODES=(AMV_MODE,AMV_ROMANCE,AMV_ACTION)
+BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)',*AMV_MODES)
 BACKGROUND_ROOT=ROOT/'fundos'
 THEMES={
     'amor':'amor amar coracao beijo beijar carinho paixao flores love heart kiss romance',
@@ -441,6 +444,7 @@ THEMES={
     'natureza':'natureza floresta arvore campo montanha jardim sol flor forest mountain garden',
     'mar':'mar oceano onda ondas praia barco areia sea ocean beach waves',
     'festa':'festa danca dancar alegria feliz carnaval party dance happy',
+    'acao':'luta lutar batalha combate guerreiro guerra poder forca vencer inimigo ataque espada coragem fight battle warrior power victory sword',
     'abstrato':''
 }
 PHOTO_EXT={'.jpg','.jpeg','.png','.webp','.bmp'}
@@ -575,7 +579,7 @@ PHOTO_SEARCHES={
     'abstrato':('nebula space','aurora night sky','mountain fog landscape')
 }
 COMMONS_CACHE=ROOT/'fundos'/'.commons_cache'
-COMMONS_AGENT='KuroLyrics/2.2.1 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
+COMMONS_AGENT='KuroLyrics/2.3 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
 
 def commons_photos(query,log,anime=False):
     """Only CC0 / explicitly public-domain photographs; no account or API key."""
@@ -707,16 +711,29 @@ AMV_ART_SEARCHES={
     'natureza':('anime landscape forest','scenic valley anime'),
     'mar':('anime landscape ocean','anime illustration sea'),
     'festa':('anime illustration fireworks','anime city lights'),
+    'acao':('anime fantasy warrior illustration','anime action landscape illustration'),
     'abstrato':('anime landscape illustration','fantastic background illustration Stable Diffusion')
 }
 
 def prepare_amv_library(root):
     root=Path(root)/'anime'
-    for theme in THEMES: (root/theme).mkdir(parents=True,exist_ok=True)
+    for theme in (*THEMES,'romance'): (root/theme).mkdir(parents=True,exist_ok=True)
     return root
 
-def amv_scenes(audio,temp,cues,duration,log):
-    """Approximate beat accents by short-time energy changes; not BPM-perfect."""
+def amv_profile(cues,mode):
+    if mode==AMV_ROMANCE: return 'romance'
+    if mode==AMV_ACTION: return 'acao'
+    words=norm(' '.join(c.text for c in cues)).split()
+    romantic=set(('amor amar amo amei amada amado coracao beijo beijar carinho paixao saudade abraco casal namorar sorriso sentir falta love kiss heart lonely romance darling').split())
+    action=set(THEMES['acao'].split())
+    romance_score=sum(w in romantic for w in words)
+    action_score=sum(w in action for w in words)
+    if action_score>=2 and action_score>romance_score*1.35: return 'acao'
+    if romance_score>=2 and romance_score>=action_score: return 'romance'
+    return 'neutro'
+
+def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
+    """Estimate accent timing from spectral flux and RMS, without altering audio."""
     import numpy as np
     total=max(1,math.ceil(duration*24))
     peaks=np.array([],dtype=float); energy=np.array([],dtype=float); median=0.0
@@ -726,31 +743,62 @@ def amv_scenes(audio,temp,cues,duration,log):
         samples=np.fromfile(pcm,dtype='<f4')
         n=len(samples)//400
         if n>5:
-            energy=np.sqrt(np.mean(samples[:n*400].reshape(n,400)**2,axis=1))
+            windows=samples[:n*400].reshape(n,400)
+            energy=np.sqrt(np.mean(windows**2,axis=1))
             median=float(np.median(energy))
+            spectrum=np.log1p(np.abs(np.fft.rfft(windows*np.hanning(400),axis=1)))
+            flux=np.mean(np.maximum(0,np.diff(spectrum,axis=0)),axis=1)
             change=np.maximum(0,np.diff(np.log(energy+1e-4)))
-            threshold=max(.10,float(np.quantile(change,.83)))
-            peaks=(np.flatnonzero((change[1:-1]>=change[:-2]) & (change[1:-1]>=change[2:]) & (change[1:-1]>=threshold))+2)*.05
-        log('AMV: cortes ajustados aos acentos de energia do áudio.')
+            scale=max(1e-5,float(np.quantile(flux,.90)))
+            accent=flux/scale+.25*change
+            threshold=max(.12,float(np.quantile(accent,.78)))
+            peaks=(np.flatnonzero((accent[1:-1]>=accent[:-2]) & (accent[1:-1]>=accent[2:]) & (accent[1:-1]>=threshold))+2)*.05
+        log('AMV: cortes ajustados a acentos musicais estimados.')
     except Exception as exc:
         log('AMV: ritmo não identificado; cortes em intervalos regulares. '+str(exc)[:80])
     scenes=[]; start=0
     while start<total:
         i=int(start/24/.05)
-        current=float(np.mean(energy[i:i+100])) if len(energy[i:i+100]) else 0
-        target=3.4 if median>1e-5 and current>median*1.25 else 5.0
+        current=float(np.mean(energy[i:i+50])) if len(energy[i:i+50]) else 0
+        intense=median>1e-5 and current>median*1.20
+        target=(1.65 if intense else 2.8) if profile=='acao' else (3.4 if intense else 5.0) if profile=='romance' else (2.8 if intense else 4.5)
         proposed=min(total,start+round(target*24))
         if proposed<total and peaks.size:
-            close=peaks[abs(peaks-proposed/24)<=.6]
+            tolerance=.32 if profile=='acao' else .5
+            close=peaks[abs(peaks-proposed/24)<=tolerance]
             if close.size: proposed=int(round(float(close[np.argmin(abs(close-proposed/24))])*24))
+        if profile=='romance' and proposed<total:
+            # Preserve the emotional phrasing when a lyric boundary is nearby.
+            nearby=[round(c.start*24) for c in cues if abs(c.start-proposed/24)<.40 and c.start*24>start+60]
+            if nearby: proposed=min(nearby,key=lambda f:abs(f-proposed))
         end=min(total,max(start+1,proposed))
-        if total-end<48: end=total
+        if total-end<(18 if profile=='acao' else 30): end=total
         a,b=start/24,end/24
         text=' '.join(c.text for c in cues if c.start<b and c.end>a)
         theme=theme_for(text)
-        if theme=='abstrato' and scenes and text.strip(): theme=scenes[-1][2]
+        if theme=='abstrato' and profile=='acao': theme='acao'
+        elif theme=='abstrato' and profile=='romance': theme='amor'
+        elif theme=='abstrato' and scenes and text.strip(): theme=scenes[-1][2]
         scenes.append((start,end,theme)); start=end
     return scenes
+
+def anime_motion_slots(video,temp,profile,log):
+    """Rank source excerpts by coarse visual motion, not character/emotion recognition."""
+    import numpy as np
+    step=3 if profile=='acao' else 6
+    slots=list(range(12,219,step))
+    try:
+        raw=temp/'anime_motion.gray'
+        run_ffmpeg(['-i',video,'-an','-sn','-vf','fps=3,scale=96:54,format=gray','-f','rawvideo',raw])
+        data=np.fromfile(raw,dtype=np.uint8)
+        frames=data[:len(data)//5184*5184].reshape(-1,5184).astype(np.int16)
+        motion=np.mean(np.abs(np.diff(frames,axis=0)),axis=1)
+        scores={t:float(np.mean(motion[t*3:min(len(motion),(t+step)*3)])) for t in slots if t*3<len(motion)}
+        slots=sorted(scores,key=scores.get,reverse=profile=='acao') if profile in ('acao','romance') else slots
+        log('AMV: analisado movimento visual do curta para escolher trechos.')
+    except Exception as exc:
+        log('AMV: análise visual indisponível: '+str(exc)[:90])
+    return slots
 
 def open_anime_video(log):
     """Download only the small Commons transcode of the licensed short."""
@@ -807,17 +855,35 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     w,h=size
     root=Path(library) if library else BACKGROUND_ROOT
     if root==BACKGROUND_ROOT: prepare_background_library()
-    amv=mode==AMV_MODE
-    if amv: root=prepare_amv_library(root)
-    scenes=amv_scenes(audio,temp,cues,duration,log) if amv and audio else background_scenes(cues,duration)
+    amv=mode in AMV_MODES
+    profile=amv_profile(cues,mode) if amv else 'neutro'
+    if amv:
+        root=prepare_amv_library(root)
+        log('AMV: estilo '+{'romance':'romântico','acao':'ação','neutro':'equilibrado'}[profile])
+    scenes=amv_scenes(audio,temp,cues,duration,log,profile) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
-    anime_video=None; anime_tried=False; anime_segments=set(); open_used=False
+    anime_video=None; anime_tried=False; anime_segments=set(); open_used=False; motion_slots=[]
+    def anime_asset(index):
+        nonlocal anime_video,anime_tried,motion_slots
+        if not anime_tried:
+            anime_tried=True
+            try:
+                anime_video=open_anime_video(log)
+                motion_slots=anime_motion_slots(anime_video,temp,profile,log)
+            except Exception as exc: log('Curta anime indisponível: '+str(exc)[:130])
+        fresh=[t for t in motion_slots if t not in anime_segments]
+        if not anime_video or not fresh: return None,0
+        # Favor best motion matches, but vary within the top group.
+        choice=fresh[index%min(5,len(fresh))]
+        anime_segments.add(choice)
+        return anime_video,choice
     for index,(start,end,theme) in enumerate(scenes):
         frames=end-start; seconds=frames/24
         photos=[]; videos=[]
-        for folder in dict.fromkeys((root/theme,root/'abstrato')):
+        preferred=(root/profile,) if amv and profile in ('romance','acao') else ()
+        for folder in dict.fromkeys((root/theme,*preferred,root/'abstrato')):
             if not folder.is_dir(): continue
-            files=sorted(p for p in folder.iterdir() if p.is_file())
+            files=sorted(p for p in folder.iterdir() if p.is_file() and str(p.resolve()) not in used)
             photos.extend(p for p in files if p.suffix.lower() in PHOTO_EXT)
             videos.extend(p for p in files if p.suffix.lower() in VIDEO_EXT)
             if (amv and (photos or videos)) or (mode=='Inteligente (fotos)' and photos) or (mode=='Inteligente (animação)' and videos) or (mode=='Inteligente (misto)' and (photos or videos)):
@@ -827,23 +893,14 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         # In mixed mode prefer photos in two scenes out of three, then clips.
         if mode=='Inteligente (misto)':
             pool=(videos or photos) if index%3==2 else (photos or videos)
-        if amv: pool=videos+photos
+        if amv: pool=(videos or photos) if profile=='acao' or index%3!=1 else (photos or videos)
         clip=temp/f'scene_{index:05d}.mp4'
         fresh=[p for p in pool if str(p.resolve()) not in used]
         asset=fresh[index%len(fresh)] if fresh else None
         online_row=None; offset=0; licensed_clip=False
-        if asset is None and amv and index%3!=1:
-            if not anime_tried:
-                anime_tried=True
-                try: anime_video=open_anime_video(log)
-                except Exception as exc: log('Curta anime indisponível: '+str(exc)[:130])
-            if anime_video:
-                # Spread excerpts through the film; avoid intro/outro and repeated offsets.
-                slots=list(range(12,219,7)); choice=(index*11)%len(slots)
-                for n in range(len(slots)):
-                    candidate=slots[(choice+n)%len(slots)]
-                    if candidate not in anime_segments:
-                        offset=candidate; anime_segments.add(candidate); asset=anime_video; licensed_clip=True; break
+        if asset is None and amv and (profile=='acao' or index%3!=1):
+            asset,offset=anime_asset(index)
+            licensed_clip=asset is not None
         if asset is None and network_failures<2:
             queries=(AMV_ART_SEARCHES.get(theme,AMV_ART_SEARCHES['abstrato']) if amv else PHOTO_SEARCHES.get(theme,PHOTO_SEARCHES['abstrato']))
             for query in (*queries[index%len(queries):],*queries[:index%len(queries)]):
@@ -864,29 +921,23 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                         if network_failures>=2: break
                 if asset or network_failures>=2: break
         if asset is None and amv:
-            if not anime_tried:
-                anime_tried=True
-                try: anime_video=open_anime_video(log)
-                except Exception as exc: log('Curta anime indisponível: '+str(exc)[:130])
-            if anime_video:
-                slots=list(range(12,219,7)); choice=(index*11)%len(slots)
-                for n in range(len(slots)):
-                    candidate=slots[(choice+n)%len(slots)]
-                    if candidate not in anime_segments:
-                        offset=candidate; anime_segments.add(candidate); asset=anime_video; licensed_clip=True; break
+            asset,offset=anime_asset(index)
+            licensed_clip=asset is not None
         def encode(asset):
             photo=asset.suffix.lower() not in VIDEO_EXT
             if photo:
                 inp=['-i',asset]
-                speed=0.00055 if mode=='Inteligente (fotos)' else 0.00078
+                speed=.0015 if profile=='acao' else .00048 if profile=='romance' else .00055 if mode=='Inteligente (fotos)' else .00078
                 zoom=f'1.02+on*{speed}' if index%2==0 else f'max(1.02,1.13-on*{speed})'
                 vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
                     f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
             else:
                 inp=['-stream_loop','-1']+(['-ss',str(offset)] if licensed_clip else [])+['-i',asset]
                 vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
-            fade=min(.10,seconds/4) if not amv else (.12 if seconds>=4.5 else 0)
-            vf+=f',setsar=1,eq=brightness=-0.13:saturation={0.95 if amv else 0.82}'
+            fade=min(.10,seconds/4) if not amv else min(.16,seconds/5) if profile=='romance' else 0 if profile=='acao' else (.10 if seconds>=4.5 else 0)
+            saturation=1.04 if profile=='acao' else .86 if profile=='romance' else .95 if amv else .82
+            contrast=1.10 if profile=='acao' else .96 if profile=='romance' else 1.0
+            vf+=f',setsar=1,eq=brightness=-0.13:saturation={saturation}:contrast={contrast}'
             if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
             vf+=',format=yuv420p'
             run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
