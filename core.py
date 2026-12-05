@@ -428,7 +428,7 @@ def alignment_lines(text):
     lines=[]
     for line in text.splitlines():
         line=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',line).strip()
-        if line: lines.append(line)
+        if norm(line): lines.append(line)
     return lines
 
 
@@ -524,19 +524,76 @@ def match_audio_word_times(lines,recognized,duration):
     return '\n'.join(result)+'\n',count,len(lines)
 
 
+def complete_pending_times(text,duration,recognize,log=print):
+    """Retry only unmarked verses, bounded by existing timestamps.
+    Keep all existing markers and sung text; ignore decorative separators.
+    recognize(begin,end) supplies words with absolute acoustic timestamps.
+    """
+    stamp=re.compile(r'^\s*\[(\d+):([0-5]\d)(?:[.:](\d{1,3}))?\](.*)$')
+    rows=[]
+    for raw in text.splitlines():
+        m=stamp.match(raw)
+        if m:
+            minute,second,fraction,line=m.groups()
+            t=int(minute)*60+int(second)+(float('0.'+fraction) if fraction else 0)
+            if line.strip() and not norm(line): continue
+            rows.append((raw,t,line.strip()))
+        elif norm(raw):
+            rows.append((raw,None,raw.strip()))
+    # Existing anchors must be valid; don't guess around conflicting times.
+    anchors=[t for _,t,_ in rows if t is not None]
+    if any(not 0<=t<=duration+.005 for t in anchors) or any(b<=a for a,b in zip(anchors,anchors[1:])):
+        raise ValueError('Revise os tempos existentes: há marcas fora de ordem ou da duração.')
+    total=sum(bool(line) for _,_,line in rows)
+    result=[]; i=0; tries=0
+    while i<len(rows):
+        if rows[i][1] is not None:
+            result.append(rows[i][0]); i+=1; continue
+        j=i+1
+        while j<len(rows) and rows[j][1] is None: j+=1
+        lines=[row[2] for row in rows[i:j]]
+        left=rows[i-1][1] if i else 0.
+        right=rows[j][1] if j<len(rows) else duration
+        if tries>=14 or right-left<.15 or right-left>45:
+            result.extend(lines); i=j; continue
+        tries+=1
+        log(f'Reanalisando {len(lines)} verso(s): {format_lrc_stamp(left)} a {format_lrc_stamp(right)}.')
+        heard=recognize(left,right)
+        proposed,_,_=match_audio_word_times(lines,heard,duration)
+        proposals=[]; k=0; last=left if i else -1.
+        for raw in proposed.splitlines():
+            m=stamp.match(raw)
+            if m:
+                minute,second,fraction,line=m.groups()
+                t=int(minute)*60+int(second)+(float('0.'+fraction) if fraction else 0)
+                if not line.strip(): continue  # preserve existing pauses only
+                valid=last<t<right and k<len(lines) and line.strip()==lines[k]
+                proposals.append(format_lrc_stamp(t)+lines[k] if valid else lines[k])
+                if valid: last=t
+                k+=1
+            elif raw.strip():
+                if k<len(lines): proposals.append(lines[k]); k+=1
+        # Reject any unexpected text/line count before accepting new timing.
+        if k!=len(lines): result.extend(lines)
+        else: result.extend(proposals)
+        i=j
+    count=sum(bool(stamp.match(line) and norm(stamp.match(line).group(4))) for line in result)
+    return '\n'.join(result)+'\n',count,total
+
+
 _alignment_lock=threading.Lock()
 _alignment_cache=None
 
-def align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
+def align_lyrics_local(audio,text,log=print,language='pt',model_size='small',pending_only=False):
     """Only one local recognition job per application process."""
     if not _alignment_lock.acquire(blocking=False):
         raise RuntimeError('Já existe uma sincronização em andamento neste aplicativo.')
     try:
-        return _align_lyrics_local(audio,text,log,language,model_size)
+        return _align_lyrics_local(audio,text,log,language,model_size,pending_only)
     finally:
         _alignment_lock.release()
 
-def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
+def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small',pending_only=False):
     """Opt-in local acoustic timing. No transcription is saved or displayed."""
     import sys
     global _alignment_cache
@@ -550,7 +607,7 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
         raise ValueError('Selecione uma música de até 30 minutos com duração válida.')
     if model_size not in ('base','small','medium'): raise ValueError('Modelo de sincronização inválido.')
     cache_key=(file_digest(audio),language,model_size)
-    if _alignment_cache is not None and _alignment_cache[0]==cache_key:
+    if not pending_only and _alignment_cache is not None and _alignment_cache[0]==cache_key:
         log('Reaproveitando os tempos reconhecidos nesta sessão; não é necessário analisar o áudio novamente.')
         result,count,total=match_audio_word_times(lines,_alignment_cache[1],duration)
         log(f'Sincronização: {count}/{total} versos com tempos estimados; texto original preservado.')
@@ -586,6 +643,18 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
             samples=np.frombuffer(pcm.readframes(pcm.getnframes()),dtype='<i2').astype(np.float32)/32768.0
         if not samples.size: raise RuntimeError('O áudio decodificado está vazio.')
         log('Áudio PCM preparado pelo FFmpeg. Iniciando reconhecimento local.')
+        def recognize_window(begin,end):
+            first=max(0,round(begin*16000)); last=min(len(samples),round(end*16000))
+            if last<=first: return []
+            segments,_=model.transcribe(samples[first:last],language=language,word_timestamps=True,
+                                       beam_size=5,condition_on_previous_text=False,vad_filter=False)
+            offset=first/16000
+            return [(str(w.word),float(w.start)+offset,float(w.end)+offset,float(w.probability))
+                    for segment in segments for w in segment.words or []]
+        if pending_only:
+            result,count,total=complete_pending_times(text,duration,recognize_window,log)
+            log(f'Sincronização: {count}/{total} versos marcados; tempos anteriores preservados.')
+            return result,count,total
         segments,_=model.transcribe(samples,language=language,word_timestamps=True,
                                     beam_size=5,condition_on_previous_text=False,vad_filter=False)
         last_percent=-10
@@ -596,9 +665,15 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size='small'):
             if percent>=last_percent+10:
                 log(f'Sincronização local: {percent}% do áudio analisado.')
                 last_percent=percent
-    log('Análise acústica concluída. Comparando os tempos com a letra colada...')
-    _alignment_cache=(cache_key,tuple(recognized))
-    result,count,total=match_audio_word_times(lines,recognized,duration)
+        log('Análise acústica concluída. Comparando os tempos com a letra colada...')
+        _alignment_cache=(cache_key,tuple(recognized))
+        result,count,total=match_audio_word_times(lines,recognized,duration)
+        if 0<count<total:
+            log('Segunda passagem: analisando apenas os versos pendentes.')
+            try:
+                refined,new_count,_=complete_pending_times(result,duration,recognize_window,log)
+                if new_count>count: result,count=refined,new_count
+            except Exception as exc: log('Segunda passagem não concluída; tempos iniciais preservados: '+str(exc)[:140])
     log(f'Sincronização: {count}/{total} versos com tempos estimados; texto original preservado.')
     return result,count,total
 
