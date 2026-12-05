@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.9.1 — Busca de letras'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.9.2 — Editor de letras'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -621,29 +621,39 @@ class ManualLyrics(tk.Toplevel):
     def __init__(self,parent,audio,initial_text=None,auto_align=False):
         super().__init__(parent)
         self.parent=parent; self.audio=audio; self.saved=False; self.generate=False; self.saved_text=''; self.preview_rows=[]; self.preview_active=None
-        self.title('Letra manual — '+audio.name); self.geometry('850x700'); self.minsize(630,480)
+        self.title('Letra manual — '+audio.name)
+        # Fit the dialog to the available display, including Windows DPI scaling.
+        width=max(320,min(900,self.winfo_screenwidth()-60))
+        height=max(300,min(760,self.winfo_screenheight()-110))
+        self.geometry(f'{width}x{height}')
+        self.minsize(min(700,width),min(500,height))
         self.transient(parent); self.grab_set(); self.protocol('WM_DELETE_WINDOW',self.close)
         self.duration=0.; self.position=0.; self.playing=False; self.started=0.; self.base=0.
         self.mixer=None; self.temp=tempfile.TemporaryDirectory(prefix='kuro_manual_')
         self.preview=Path(self.temp.name)/'preview.ogg'
         self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align; self.align_started=0.; self.align_message=''
         self.timer=None
-        frame=ttk.Frame(self,padding=14); frame.pack(fill='both',expand=True)
-        ttk.Label(frame,text='Cole a letra, um verso por linha. Ou carregue a letra encontrada para editar.',wraplength=790).pack(anchor='w')
-        ttk.Label(frame,text='Sincronize com IA (só tempos) ou marque versos com F8. Confira ouvindo a música.',wraplength=790).pack(anchor='w',pady=(4,8))
+        frame=ttk.Frame(self,padding=10); frame.pack(fill='both',expand=True)
+        # Reserve the footer before allocating space to the expanding text box.
+        footer=ttk.Frame(frame); footer.pack(side='bottom',fill='x')
+        save_row=ttk.Frame(footer); save_row.pack(side='bottom',fill='x',pady=(5,0))
+        ttk.Button(save_row,text='Salvar letra',command=lambda:self.save(False)).pack(side='left')
+        ttk.Button(save_row,text='Salvar e gerar vídeo',command=lambda:self.save(True)).pack(side='left',padx=6)
+        ttk.Button(save_row,text='Fechar',command=self.close).pack(side='right')
+        ttk.Label(frame,text='Cole a letra ou carregue a letra encontrada. F8: verso; F9: fim/pausa.',wraplength=max(240,width-36)).pack(anchor='w',pady=(0,5))
         top=ttk.Frame(frame); top.pack(fill='x')
         self.fetch_btn=ttk.Button(top,text='Carregar letra encontrada',command=self.fetch_lyrics,state='disabled'); self.fetch_btn.pack(side='left')
         ttk.Button(top,text='Abrir TXT/LRC...',command=self.open_text).pack(side='left',padx=6)
         self.status=tk.StringVar(value='Preparando áudio local...')
-        ttk.Label(top,textvariable=self.status,wraplength=400).pack(side='right')
+        ttk.Label(frame,textvariable=self.status,wraplength=max(240,width-36)).pack(fill='x',anchor='w',pady=(3,0))
         alignment=ttk.Frame(frame); alignment.pack(fill='x',pady=(4,0))
-        self.align_btn=ttk.Button(alignment,text='Sincronizar automaticamente (IA)',command=self.align_automatic,state='disabled'); self.align_btn.pack(side='left')
+        self.align_btn=ttk.Button(alignment,text='Sincronizar (IA)',command=self.align_automatic,state='disabled'); self.align_btn.pack(side='left')
         self.align_language=tk.StringVar(value='Português'); self.align_model=tk.StringVar(value=parent.align_model.get())
         ttk.Combobox(alignment,textvariable=self.align_language,values=('Português','Automático','Inglês','Espanhol'),state='readonly',width=12).pack(side='left',padx=5)
         ttk.Combobox(alignment,textvariable=self.align_model,values=core.ALIGN_MODELS,state='readonly',width=14).pack(side='left',padx=4)
         self.pending_btn=ttk.Button(alignment,text='Completar pendentes',command=lambda:self.align_automatic(pending_only=True),state='disabled'); self.pending_btn.pack(side='left',padx=4)
-        area=ttk.Frame(frame); area.pack(fill='both',expand=True,pady=8)
-        self.text=tk.Text(area,wrap='word',undo=True,font=('Consolas',12),bg='#0e1422',fg='#f2f4fa',insertbackground='white')
+        area=ttk.Frame(frame)
+        self.text=tk.Text(area,width=40,height=5,wrap='word',undo=True,font=('Consolas',12),bg='#0e1422',fg='#f2f4fa',insertbackground='white')
         scroll=ttk.Scrollbar(area,command=self.text.yview); self.text.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y'); self.text.pack(side='left',fill='both',expand=True)
         self.text.tag_configure('next',background='#345077',foreground='white')
@@ -651,29 +661,29 @@ class ManualLyrics(tk.Toplevel):
         self.text.tag_raise('singing')
         self.text.bind('<<Modified>>',self.changed)
         self.bind('<F8>',self.mark_event); self.bind('<F9>',self.pause_event)
-        player=ttk.Frame(frame); player.pack(fill='x')
+        player=ttk.Frame(footer); player.pack(fill='x')
         self.play_btn=ttk.Button(player,text='Reproduzir',command=self.toggle_play,state='disabled'); self.play_btn.pack(side='left')
         self.back_btn=ttk.Button(player,text='−5 s',command=lambda:self.seek(self.current_time()-5),state='disabled'); self.back_btn.pack(side='left',padx=4)
         self.forward_btn=ttk.Button(player,text='+5 s',command=lambda:self.seek(self.current_time()+5),state='disabled'); self.forward_btn.pack(side='left')
         self.clock=tk.StringVar(value='00:00.00 / 00:00.00'); ttk.Label(player,textvariable=self.clock).pack(side='right')
-        self.countdown=tk.StringVar(value=''); ttk.Label(frame,textvariable=self.countdown,foreground='#ffe36c',font=('Arial',12,'bold')).pack(anchor='center')
-        self.slider=ttk.Scale(frame,from_=0,to=1,orient='horizontal',state='disabled'); self.slider.pack(fill='x',pady=6)
+        self.countdown=tk.StringVar(value=''); ttk.Label(footer,textvariable=self.countdown,foreground='#ffe36c',font=('Arial',12,'bold')).pack(anchor='center')
+        self.slider=ttk.Scale(footer,from_=0,to=1,orient='horizontal',state='disabled'); self.slider.pack(fill='x',pady=3)
         self.slider.bind('<ButtonRelease-1>',lambda e:self.seek(self.slider.get()))
         self.slider.bind('<KeyRelease>',lambda e:self.seek(self.slider.get()))
         self.dragging=False
         self.slider.bind('<ButtonPress-1>',lambda e:setattr(self,'dragging',True))
-        row=ttk.Frame(frame); row.pack(fill='x',pady=4)
+        row=ttk.Frame(footer); row.pack(fill='x',pady=2)
         self.mark_btn=ttk.Button(row,text='Marcar verso (F8)',command=self.mark,state='disabled'); self.mark_btn.pack(side='left')
         self.pause_btn=ttk.Button(row,text='Marcar fim/pausa (F9)',command=self.mark_pause,state='disabled'); self.pause_btn.pack(side='left',padx=5)
-        ttk.Button(row,text='Salvar letra',command=lambda:self.save(False)).pack(side='right')
-        ttk.Button(row,text='Salvar e gerar vídeo',command=lambda:self.save(True)).pack(side='right',padx=5)
-        review=ttk.Frame(frame); review.pack(fill='x',pady=4)
+        self.follow=tk.BooleanVar(value=True); ttk.Checkbutton(row,text='Acompanhar letra',variable=self.follow).pack(side='right')
+        review=ttk.Frame(footer); review.pack(fill='x',pady=2)
         ttk.Label(review,text='Verso selecionado:').pack(side='left')
         ttk.Button(review,text='−0,25 s',command=lambda:self.adjust_selected(-.25)).pack(side='left',padx=2)
         ttk.Button(review,text='+0,25 s',command=lambda:self.adjust_selected(.25)).pack(side='left',padx=2)
         ttk.Button(review,text='+0,50 s',command=lambda:self.adjust_selected(.5)).pack(side='left',padx=2)
         ttk.Button(review,text='Ouvir trecho',command=self.listen_selected).pack(side='left',padx=5)
-        self.follow=tk.BooleanVar(value=True); ttk.Checkbutton(review,text='Acompanhar letra',variable=self.follow).pack(side='right')
+        # Pack the lyric area last; only this area shrinks when space is limited.
+        area.pack(fill='both',expand=True,pady=(5,5))
         self.text.focus_set()
         if initial_text is not None: self.set_text(initial_text)
         def load():
