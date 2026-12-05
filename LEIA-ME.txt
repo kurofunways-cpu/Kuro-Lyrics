@@ -1,4 +1,4 @@
-KURO LYRICS — versão 2.8.4
+KURO LYRICS — versão 2.8.5
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -292,3 +292,17 @@ com ID já registrado. Respeita a visibilidade e playlist escolhidas;
 confirme no Studio que o vídeo não foi enviado em tentativa anterior.
 Não remove cópias locais por essa ação; a política de substituição
 remota já autorizada continua aplicável. Não é necessário renderizar.
+
+20. ROTAÇÃO DE CLIPES AMV (2.8.5)
+A biblioteca AMV agora inclui vídeos indexados e vídeos copiados em
+subpastas de anime/. Prioriza clipes menos utilizados, com sorteio
+ponderado pelo movimento, duração e tema entre clipes igualmente usados.
+Evita repetir um arquivo na mesma montagem até esgotar os disponíveis.
+O histórico .kuro_usage.json fica na raiz anime da biblioteca selecionada
+ e é salvo após a montagem do fundo. Não precisa importar novamente.
+O log informa o total de clipes encontrados, inéditos e distintos usados.
+Se um clipe falhar, tenta até três alternativas locais antes do fundo
+abstrato. Clipes sem índice não têm movimento/duração analisados.
+Histórico anterior à versão 2.8.5 não existe; a rotação começa agora.
+Teste isolado: 500 clipes simulados, cinco montagens de 100 cenas sem
+repetição. Renderização real e interface Windows ainda não testadas.
