@@ -2571,7 +2571,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     if path in temporal:
                         best_window=max(temporal[path],key=lambda window:amv_visual_affinity(window[2],profile,theme))
                         scores=best_window[2]
-                    label=max(scores,key=scores.get) if scores else 'sem IA visual'
+                    category_keys=AMV_PARTY_PROMPTS if profile=='festa' and amv_has_party_scores(scores) else AMV_BASE_KEYS
+                    relevant={k:scores[k] for k in category_keys if k in scores}
+                    label=max(relevant,key=relevant.get) if relevant else 'sem IA visual'
                     log(f'Clipe: {path.name} | {label} | uso registrado {usage[key]}')
                 if licensed_clip:
                     open_used=True
