@@ -10,19 +10,20 @@ DEFAULTS = {'model':'small','language':'Automático','privacy':'Privado',
 
 def load_preferences():
     result=DEFAULTS.copy()
+    result.update(performance_mode='Máximo',fast_encode=False)
     try:
         data=json.loads(PREFERENCES.read_text(encoding='utf-8'))
     except (OSError,ValueError):
         return result
     if not isinstance(data,dict): return result
-    choices={'model':('base','small','medium'),'align_model':core.ALIGN_MODELS,
+    choices={'performance_mode':core.PERFORMANCE_MODES,'model':('base','small','medium'),'align_model':core.ALIGN_MODELS,
              'language':('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),
              'privacy':('Privado','Não listado','Público'),'background_mode':core.BACKGROUND_MODES,'playlist_mode':core.PLAYLIST_MODES,'reading_mode':core.READING_MODES}
     for key,allowed in choices.items():
         if data.get(key) in allowed: result[key]=data[key]
     # Migrate existing installations once, then honor later user selections.
     if data.get('align_model_revision')!=1: result['align_model']=core.DEFAULT_ALIGN_MODEL
-    for key in ('auto','replace_local','auto_align','review_before_render'):
+    for key in ('auto','replace_local','auto_align','review_before_render','fast_encode'):
         if isinstance(data.get(key),bool): result[key]=data[key]
     for key in ('background','music_folder','background_library'):
         value=data.get(key)
@@ -49,9 +50,11 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.17.2 — Notificações'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.18 — Desempenho CUDA'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
+        self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
+        core.configure_performance(self.performance_mode.get(),self.fast_encode.get())
         self.music_folder=prefs['music_folder']
         self.playlist_mode=tk.StringVar(value=prefs['playlist_mode']); self.playlist_manual=tk.StringVar(value=prefs['playlist_manual']); self.playlist_choices={}
         self.background_mode=tk.StringVar(value=prefs['background_mode']); self.background_library=tk.StringVar(value=prefs['background_library'])
@@ -113,6 +116,12 @@ class App(tk.Tk):
         self.complete_ai_btn=ttk.Button(row,text='IA completa',command=self.analyze_complete_clips); self.complete_ai_btn.pack(side='left',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
+        perf_row=ttk.Frame(frame); perf_row.pack(fill='x',pady=(4,0))
+        ttk.Label(perf_row,text='Desempenho: ').pack(side='left')
+        self.performance_box=ttk.Combobox(perf_row,textvariable=self.performance_mode,values=core.PERFORMANCE_MODES,state='readonly',width=13); self.performance_box.pack(side='left')
+        self.performance_box.bind('<<ComboboxSelected>>',self.change_performance)
+        self.fast_encode_check=ttk.Checkbutton(perf_row,text='Render rápido (NVENC)',variable=self.fast_encode,command=self.change_performance); self.fast_encode_check.pack(side='left',padx=8)
+        self.prepare_gpu_btn=ttk.Button(perf_row,text='Preparar GPU',command=self.prepare_gpu); self.prepare_gpu_btn.pack(side='right')
         status_row=ttk.Frame(frame); status_row.pack(fill='x',pady=(12,3))
         ttk.Button(status_row,text='Testar notificação',command=self.test_notification).pack(side='right',padx=(8,0))
         ttk.Label(status_row,textvariable=self.status,wraplength=590).pack(side='left',fill='x',expand=True)
@@ -134,13 +143,21 @@ class App(tk.Tk):
         paste_scroll.pack(side='right',fill='y'); self.pasted_lyrics.pack(side='left',fill='both',expand=True)
         ttk.Label(right,text='Registro de atividades',style='Sub.TLabel').pack(anchor='w')
         self.log_box=tk.Text(right,height=7,width=38,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True)
-        self.controls=[self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.review_check,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.visual_btn,self.video_ai_btn,self.complete_ai_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.performance_box,self.fast_encode_check,self.prepare_gpu_btn,self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.review_check,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.visual_btn,self.video_ai_btn,self.complete_ai_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
+    def change_performance(self,*_):
+        core.configure_performance(self.performance_mode.get(),self.fast_encode.get())
+        self.save_preferences()
+        self.log(f'Desempenho: {self.performance_mode.get()}; CPU até {core.performance_threads()} threads; NVENC opcional: '+('sim' if self.fast_encode.get() else 'não'))
+    def prepare_gpu(self):
+        if self.busy: return
+        self.status.set('Preparando aceleração NVIDIA CUDA...')
+        self.launch(lambda:core.prepare_gpu(self.log))
     def save_preferences(self,*_):
         try:
-            store_preferences({'background':self.background.get(),'privacy':self.privacy.get(),
+            store_preferences({'performance_mode':self.performance_mode.get(),'fast_encode':self.fast_encode.get(),'background':self.background.get(),'privacy':self.privacy.get(),
                                'auto':self.auto.get(),'replace_local':self.replace_local.get(),'auto_align':self.auto_align.get(),'review_before_render':self.review_before_render.get(),'align_model':self.align_model.get(),'align_model_revision':1,
                                'music_folder':self.music_folder,'background_mode':self.background_mode.get(),'background_library':self.background_library.get(),'playlist_mode':self.playlist_mode.get(),'reading_mode':self.reading_mode.get(),'playlist_manual':('ID:'+self.playlist_choices[self.playlist_manual.get()] if self.playlist_manual.get() in self.playlist_choices else self.playlist_manual.get())[:150]})
             self.pref_warning=False
