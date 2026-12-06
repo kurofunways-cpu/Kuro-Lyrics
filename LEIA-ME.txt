@@ -539,3 +539,15 @@ com desaceleração 0,94x, deriva suave e dissolução de 0,18 s a partir de
 um quadro próximo ao fim da cena anterior. Não é crossfade integral
 entre duas cenas em movimento. Letras e áudio não sofrem esses efeitos.
 Sem cache visual a montagem continua com nomes/movimento.
+
+42. IA DE VÍDEO EXPERIMENTAL (3.16)
+Clique IA de vídeo para análise temporal X-CLIP (Microsoft).
+Analisa 8 quadros em sequência por janela de até 8 segundos, com até
+12 janelas por clipe. Clipes longos são amostrados, não vistos integralmente.
+Primeira utilização baixa o modelo; caso instale dependências, reinicie
+e clique novamente. Processamento CPU local, sem enviar os clipes.
+O cache separado .kuro_video_visual.json é salvo periodicamente.
+A montagem prioriza janelas adequadas ao estilo e com duração suficiente,
+usando a IA de imagens ou movimento como alternativa. A classificação
+é experimental; não identifica personagens, casais específicos nem
+compreende uma narrativa inteira. Pode levar bastante tempo em CPU.
