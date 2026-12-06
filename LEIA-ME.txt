@@ -564,3 +564,6 @@ preservar os créditos obrigatórios. Vídeos antigos não são alterados.
 O botão IA completa executa a análise de imagens e de vídeo, aproveitando
 os caches existentes. A seleção combina afinidades (35% imagens,
 65% vídeo) quando há dados compatíveis dos dois modelos.
+
+44. CORREÇÃO IA DE VÍDEO (3.17.1)
+Log real: 0/1785 clipes X-CLIP, três erros NoneType object has no attribute shape; CLIP completou 1785. Nova entrada direta pixel_values float32 1x8x3x224x224, normalizada por mean/std ImageNet conforme preprocessor_config oficial microsoft/xclip-base-patch32; AutoTokenizer separado, log versão transformers e traceback após três falhas iniciais. Evita incompatibilidades de XCLIPProcessor, causa exata ainda não confirmada sem traceback anterior. Caches intactos. Seleção penaliza concentração por nome de anime, limita diferença de contagem entre grupos elegíveis quando há alternativas; não garante classificação romântica correta. Não testado modelo real/Windows. Core ba0cae6426c34c14f4e793ad8d07b986e5ca04fd.
