@@ -1376,7 +1376,7 @@ def import_anime_clips(sources,library,log):
     max_clip=512*1024*1024
     def clean_part(value):
         return re.sub(r'[^\w .-]+','_',str(value),flags=re.UNICODE).strip(' .')[:55] or 'Clipes'
-    def add(stream,name,group,size,temp):
+    def add(stream,name,group,size,temp,source_parts=()):
         if not 0<size<=max_clip:
             counts['skipped']+=1; return
         ext=Path(name).suffix.lower()
@@ -1405,7 +1405,7 @@ def import_anime_clips(sources,library,log):
                 dest=folder/(sha+ext)
             shutil.copyfile(work,dest)
             rel=dest.relative_to(store).as_posix()
-            index[rel]={**info,'sha256':sha,'anime':group[:150]}
+            index[rel]={**info,'sha256':sha,'anime':group[:150],'source_parts':[str(v)[:180] for v in source_parts[:30]]}
             save_anime_index(root,index)
             known.add(sha); counts['added']+=1
             log(f"Clipe {counts['added']}: {group} | {info['duration']:.1f}s | movimento {info['motion']:.1f}")
@@ -1426,7 +1426,7 @@ def import_anime_clips(sources,library,log):
                     try:
                         rel=path.relative_to(src)
                         group=rel.parts[0] if len(rel.parts)>1 else src.name
-                        with path.open('rb') as f: add(f,path.name,group,path.stat().st_size,temp)
+                        with path.open('rb') as f: add(f,path.name,group,path.stat().st_size,temp,[src.name,*rel.parts[:-1]])
                     except OSError as exc: log('Arquivo ignorado: '+str(exc)[:100])
             elif src.suffix.lower()=='.zip':
                 try:
@@ -1442,7 +1442,7 @@ def import_anime_clips(sources,library,log):
                             budget+=item.file_size
                             group=parts[-2] if len(parts)>1 else src.stem
                             try:
-                                with z.open(item) as f: add(f,parts[-1],group,item.file_size,temp)
+                                with z.open(item) as f: add(f,parts[-1],group,item.file_size,temp,[src.stem,*parts[:-1]])
                             except Exception as exc: log('Entrada ZIP ignorada: '+str(exc)[:100])
                 except (OSError,zipfile.BadZipFile) as exc: log('ZIP inválido: '+str(exc)[:120])
     log(f"Importação concluída: {counts['added']} novos, {counts['duplicate']} repetidos, {counts['skipped']} ignorados.")
@@ -1571,8 +1571,8 @@ def classify_anime_library(library,log=print):
         proc=subprocess.run([sys.executable,'-m','pip','install','transformers>=4.50,<5','Pillow>=10'],**kwargs)
         if proc.returncode: raise RuntimeError('Instalação IA visual: '+(proc.stderr or proc.stdout)[-500:])
         # Restart avoids mixed imported module versions after pip installation.
-        log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em Analisar clipes (IA).')
-        return
+        log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em IA imagens ou IA completa.')
+        return 'restart'
     log('Carregando CLIP local (primeiro uso baixa o modelo; nenhum clipe será enviado).')
     torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
     cache=str(ROOT/'modelos'/'visual')
@@ -1695,8 +1695,8 @@ def classify_anime_video_library(library,log=print):
         if proc.returncode: raise RuntimeError('Instalação PyTorch: '+(proc.stderr or proc.stdout)[-500:])
         proc=subprocess.run([sys.executable,'-m','pip','install','transformers>=4.50,<5','Pillow>=10'],**kwargs)
         if proc.returncode: raise RuntimeError('Instalação IA de vídeo: '+(proc.stderr or proc.stdout)[-500:])
-        log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em IA de vídeo.')
-        return
+        log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em IA de vídeo ou IA completa.')
+        return 'restart'
     log('Carregando X-CLIP local (primeiro uso baixa o modelo; vídeos não são enviados).')
     torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
     cache=str(ROOT/'modelos'/'visual')
@@ -1746,6 +1746,16 @@ def classify_anime_video_library(library,log=print):
                     break
         save_amv_video(root,entries)
     log(f'IA de vídeo: {done} novos clipes analisados, {failed} falhas; cache salvo.')
+
+
+def classify_anime_complete(library,log=print):
+    log('IA completa: etapa 1/2 — imagens.')
+    try:
+        if classify_anime_library(library,log)=='restart': return
+    except Exception as exc:
+        log('IA de imagens indisponível: '+str(exc)[:240])
+    log('IA completa: etapa 2/2 — sequências de vídeo.')
+    classify_anime_video_library(library,log)
 
 
 def amv_video_affinity(windows,profile,theme=''):
@@ -1798,7 +1808,10 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
         if path in temporal:
             needed=seconds*(1.12 if profile=='acao' and seconds<=1.8 else .94 if profile=='romance' else 1.)
             eligible=[window for window in temporal[path] if window[1]-window[0]>=needed-.01]
-            return amv_video_affinity(eligible,profile,theme)
+            video_score=amv_video_affinity(eligible,profile,theme)
+            if eligible and path in visual:
+                return .65*video_score+.35*amv_visual_affinity(visual[path],profile,theme)
+            if eligible: return video_score
         return amv_visual_affinity(visual.get(path),profile,theme)
     if profile in ('acao','romance'):
         # Prefer strong visual evidence without treating CLIP similarity as certainty.
@@ -2023,7 +2036,81 @@ def open_anime_video(log):
         finally: partial.unlink(missing_ok=True)
     raise RuntimeError('Não foi possível baixar o curta: '+str(last_error))
 
-def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None):
+def anime_credit_identity(path,group='',source_parts=()):
+    """Extract only explicit name, season and episode hints from local metadata."""
+    season_rx=r'(?i)\b(?:season|temporada|s)\s*0*(\d{1,3})(?!\d)(?=\b|e\d)'
+    episode_rx=r'(?i)(?:\b(?:episode|episodio|episódio|ep|e)\s*\.?\s*0*(\d{1,4})\b|(?<=\d)e0*(\d{1,4})\b)'
+    def clean(value):
+        value=re.sub(r'_[0-9a-f]{16}$','',str(value),flags=re.I)
+        value=re.sub(r'(?i)^anime[_ ]+','',value)
+        value=value.replace('_',' ')
+        return re.sub(r'\s+',' ',value).strip(' -–—.()[]')
+    values=[clean(Path(path).stem),clean(group),clean(Path(path).parent.name)]
+    values.extend(clean(part) for part in source_parts if isinstance(part,str))
+    def explicit(rx):
+        nums={int(next(v for v in m.groups() if v is not None)) for text in values for m in re.finditer(rx,text)}
+        return next(iter(nums)) if len(nums)==1 else None
+    season=explicit(season_rx); episode=explicit(episode_rx)
+    def title(value):
+        value=re.split(r'(?i)\b(?:season|temporada|s)\s*\d+|\b(?:episode|episodio|episódio|ep|e)\s*\.?\s*\d+',value,maxsplit=1)[0]
+        value=re.sub(r'(?i)\s*(?:[- ]+)?(?:clip|clipe|scene|cena)\s*\d+\s*$','',value)
+        value=re.sub(r'\s*\(\s*\d+\s*\)\s*$|\s+\d+\s*$','',value)
+        return value.strip(' -–—.()[]')
+    generic={'anime','animes','clip','clips','clipe','clipes','variados','importados','acao','action','romance','romantico','sem identificacao','videos','video',''}
+    candidates=[title(v) for v in values]
+    name=''
+    # Prefer the filename if it explicitly identifies an episode; otherwise
+    # retain the imported group, except generic folders and season-only names.
+    order=[0,1,2,*range(3,len(values))] if re.search(episode_rx,values[0]) or not candidates[1] else [1,0,2,*range(3,len(values))]
+    for i in order:
+        candidate=candidates[i]
+        if norm(candidate) not in generic and not re.fullmatch(r'[\d\s-]+',candidate):
+            name=candidate; break
+    # Normalize only known spelling variants; never infer a season or episode.
+    if norm(name) in ('atack on titan','attack on titan','shingeki no kyojin'):
+        name='Attack on Titan'
+    name=credit_clean(name)[:140] or 'Anime não identificado'
+    label=name
+    if season is not None: label+=f' Season {season}'
+    if episode is not None: label+=f' Ep {episode}'
+    return {'anime':name,'season':season,'episode':episode,'label':label}
+
+
+def amv_timeline_stamp(seconds):
+    seconds=max(0,int(seconds))
+    hours,rest=divmod(seconds,3600); minutes,seconds=divmod(rest,60)
+    return f'{hours}:{minutes:02d}:{seconds:02d}' if hours else f'{minutes:02d}:{seconds:02d}'
+
+
+def amv_timeline_lines(timeline):
+    """Collapse consecutive identical credits, but preserve nonadjacent uses."""
+    lines=[]; previous=None; last_end=None
+    for row in timeline:
+        label=row['label']
+        if label!=previous or last_end!=row['start_frame']:
+            lines.append(amv_timeline_stamp(row['start_frame']/24)+' '+label)
+        previous=label; last_end=row['end_frame']
+    return lines
+
+
+def add_amv_timeline(description,timeline):
+    """Optional time index must not displace required source attribution."""
+    lines=amv_timeline_lines(timeline)
+    if not lines: return description
+    header='\n\nAnimes e trechos (identificação pelos arquivos):\n'
+    full=description+header+'\n'.join(lines)
+    # Reserve room for natural title/hashtags in upload metadata.
+    if len(full.encode('utf-8'))<=4600: return full
+    notice='\n(Timeline resumida; lista completa no arquivo local .clipes.json.)'
+    kept=[]
+    for line in lines:
+        trial=description+header+'\n'.join(kept+[line])+notice
+        if len(trial.encode('utf-8'))>4600: break
+        kept.append(line)
+    return description+header+'\n'.join(kept)+notice if kept else description
+
+
+def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None,timeline=None):
     """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
         raise ValueError('Não foi possível determinar a duração do áudio.')
@@ -2044,6 +2131,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     usage=read_anime_usage(usage_root) if amv else {}
     visual=amv_visual_entries(usage_root,imported) if amv else {}
     temporal=amv_video_entries(usage_root,imported) if amv else {}
+    clip_index=read_anime_index(usage_root) if amv else {}
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
         log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
@@ -2188,9 +2276,18 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                         scores=best_window[2]
                     label=max(scores,key=scores.get) if scores else 'sem IA visual'
                     log(f'Clipe: {path.name} | {label} | uso registrado {usage[key]}')
-                if licensed_clip: open_used=True
+                if licensed_clip:
+                    open_used=True
+                    if timeline is not None: timeline.append({'anime':'Sol Levante','season':None,'episode':None,'label':'Sol Levante','start_frame':start,'end_frame':end,'start':round(start/24,3),'end':round(end/24,3),'source_offset':round(offset,3)})
                 elif imported_row:
                     local_groups.add(imported_row[3] or 'Sem identificação'); local_visual_used=True
+                    if timeline is not None:
+                        path=imported_row[0]
+                        rel=path.relative_to(usage_root).as_posix()
+                        info=clip_index.get(path.relative_to(usage_root/'importados').as_posix(),{}) if path.is_relative_to(usage_root/'importados') else {}
+                        parts=info.get('source_parts',[]) if isinstance(info,dict) else []
+                        identity=anime_credit_identity(path,imported_row[3],parts if isinstance(parts,list) else [])
+                        timeline.append({**identity,'start_frame':start,'end_frame':end,'start':round(start/24,3),'end':round(end/24,3),'file':rel,'source_offset':round(offset,3)})
                 elif not online_row: local_visual_used=True
                 if online_row and credits is not None: credits.append(online_row)
                 break
@@ -2236,12 +2333,12 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         display_cues=shift_lyric_cues(cues,lyric_delay)
         log('Leitura: '+('rápida' if reading_profile(display_cues,reading_mode) else 'normal')+f'; ajuste da letra {lyric_delay:+.2f}s.')
         write_ass(temp/'lyrics.ass',display_cues,duration,reading_mode)
-        smart=None; credits=[]
+        smart=None; credits=[]; timeline=[]
         if background_mode in BACKGROUND_MODES[1:]:
             try:
-                smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits,audio=audio)
+                smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits,audio=audio,timeline=timeline)
             except Exception as exc:
-                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear(); smart=None
+                log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear(); timeline.clear(); smart=None
                 write_ass(temp/'lyrics.ass',display_cues,duration,reading_mode)
         if smart:
             visual=['-i',smart]
@@ -2261,6 +2358,9 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
             if not smart and background:
                 credits.append({'title':'Imagem de fundo fornecida pelo usuário','license':'Autoria e licença não verificadas automaticamente','source':'Biblioteca local','local':True})
             description=build_credit_description(audio,credits,credit_title,credit_artist,extra_credits,lyric_source)
+            description=add_amv_timeline(description,timeline)
+            if timeline:
+                dest.with_suffix('.clipes.json').write_text(json.dumps({'fps':24,'identification':'Nomes de arquivos e pastas; não verificados','clips':timeline},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
             dest.with_suffix('.fontes.txt').write_text(description+'\n',encoding='utf-8')
             log('Créditos salvos para a descrição do YouTube.')
             os.replace(partial,dest)
