@@ -1591,7 +1591,7 @@ def classify_anime_library(library,log=print):
                 for fraction in (.15,.38,.62,.85):
                     frame=temp/'frame.png'
                     frame.unlink(missing_ok=True)
-                    run_ffmpeg(['-ss',str(min(duration-.05,max(0.,duration*fraction))),'-i',path,'-map','0:v:0','-an','-sn','-frames:v','1','-vf','scale=384:384:force_original_aspect_ratio=decrease',frame])
+                    run_ffmpeg(['-ss',str(max(0.,min(duration-.05,duration*fraction))),'-i',path,'-map','0:v:0','-an','-sn','-frames:v','1','-vf','scale=384:384:force_original_aspect_ratio=decrease',frame])
                     if frame.is_file():
                         with Image.open(frame) as img: images.append(img.convert('RGB'))
                 if not images: raise ValueError('Sem quadros disponíveis.')
@@ -1698,6 +1698,7 @@ def amv_clip_offset(row,seconds,temp,profile):
     if duration is None:
         try: _,duration=audio_details(path)
         except Exception: return 0.
+    if profile=='acao' and seconds<=1.8: seconds*=1.12
     if not duration or not math.isfinite(duration) or duration<=seconds: return 0.
     fallback=random.uniform(0,max(0,duration-seconds))
     if profile not in ('acao','romance') or duration-seconds<.5: return fallback
@@ -2000,7 +2001,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             if profile=='romance': vf+=',colorbalance=rs=.025:bs=-.025:rm=.025:bm=-.02'
             if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
             vf+=',format=yuv420p'
-            output_args=['-an','-sn','-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip]
+            output_args=['-an','-sn','-r','24','-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip]
             if amv and profile=='romance' and index>0 and clips and seconds>=1:
                 # A short dissolve from the previous shot's final frame. This
                 # does not overlap or shorten the planned scene boundaries.
@@ -2008,7 +2009,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 try:
                     run_ffmpeg(['-sseof','-0.15','-i',clips[-1],'-an','-frames:v','1',previous],cwd=temp)
                     transition=.18
-                    blend=f"[0:v]{vf},setpts=PTS-STARTPTS[current];[1:v]scale={w}:{h},fps=24,format=yuv420p,setsar=1[previous];[current][previous]blend=all_expr='A*min(T/{transition},1)+B*(1-min(T/{transition},1))':shortest=1[out]"
+                    blend=f"[0:v]{vf},setpts=PTS-STARTPTS[current];[1:v]scale={w}:{h},fps=24,format=yuv420p,setsar=1[previous];[current][previous]blend=all_expr='A*min(T/{transition},1)+B*(1-min(T/{transition},1))':shortest=1,settb=1/24,setpts=N[out]"
                     run_ffmpeg([*inp,'-loop','1','-framerate','24','-i',previous,'-filter_complex_threads','1','-filter_complex',blend,'-map','[out]',*output_args],cwd=temp)
                     return
                 except Exception as exc:
