@@ -551,3 +551,16 @@ A montagem prioriza janelas adequadas ao estilo e com duração suficiente,
 usando a IA de imagens ou movimento como alternativa. A classificação
 é experimental; não identifica personagens, casais específicos nem
 compreende uma narrativa inteira. Pode levar bastante tempo em CPU.
+
+43. CRÉDITOS AMV E IA COMPLETA (3.17)
+A descrição inclui horários de início dos trechos de anime, por exemplo:
+00:41 Attack on Titan Season 4 Ep 12
+O nome, temporada e episódio são extraídos dos nomes disponíveis,
+sem inventar dados ausentes ou conflitantes. Trechos consecutivos com
+mesma identificação são agrupados na descrição; o arquivo .clipes.json
+guarda todos os clipes locais usados e seus intervalos planejados.
+Se a descrição ficar longa, a lista de horários será resumida para
+preservar os créditos obrigatórios. Vídeos antigos não são alterados.
+O botão IA completa executa a análise de imagens e de vídeo, aproveitando
+os caches existentes. A seleção combina afinidades (35% imagens,
+65% vídeo) quando há dados compatíveis dos dois modelos.
