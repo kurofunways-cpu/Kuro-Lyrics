@@ -1493,8 +1493,18 @@ def save_anime_usage(root,usage):
         os.replace(tmp,path)
     finally: tmp.unlink(missing_ok=True)
 
+def amv_clip_labels(row):
+    """Use explicit filename/folder hints, not guesses about anime characters."""
+    path,_,_,group=row
+    words=set(norm(path.stem+' '+path.parent.name+' '+group).split())
+    action=set('acao action fight fighting battle combat luta batalha combate chase pursuit corrida explosion explosions explosao attack ataque sword espada punch kick power transformation sakuga'.split())
+    romance=set('romance romantic romantico romantica love amor kiss kissing beijo couple casal date dating hug hugging abraco confession confissao wedding casamento carinho'.split())
+    calm=set('calm quiet peaceful slow scenery landscape sunset chuva rain paisagem sunset emotional sad crying tristeza choro'.split())
+    return bool(words&action),bool(words&romance),bool(words&calm)
+
+
 def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None):
-    """Least-used-first rotation across the complete library, with weighted style."""
+    """Prefer appropriate scenes, then rotate among similarly suitable clips."""
     import random
     if not pool: return None
     usage=usage if usage is not None else {}
@@ -1504,23 +1514,86 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     if not rows: rows=list(pool)
     if len(rows)>1 and last_path is not None:
         rows=[row for row in rows if row[0]!=last_path] or rows
+    # Prefer excerpts long enough to avoid visible repetitions.
+    sufficient=[row for row in rows if row[2] is None or row[2]>=seconds-.05]
+    if sufficient: rows=sufficient
+    labels={row[0]:amv_clip_labels(row) for row in rows}
+    if profile in ('acao','romance'):
+        preferred=[row for row in rows if labels[row[0]][0 if profile=='acao' else 1]]
+        safe=[row for row in rows if not labels[row[0]][1 if profile=='acao' else 0]]
+        # When explicit labels exist, strongly prefer them. Otherwise use visual motion.
+        rows=preferred or safe or rows
+        measured=sorted(row[1] for row in rows if row[1] is not None)
+        if len(measured)>=6 and not preferred:
+            pivot=measured[len(measured)//2]
+            suitable=[row for row in rows if row[1] is None or (row[1]>=pivot if profile=='acao' else row[1]<=pivot)]
+            if suitable: rows=suitable
     minimum=min(usage.get(key(row),0) for row in rows)
-    rows=[row for row in rows if usage.get(key(row),0)==minimum]
-    # Style is a preference, not a permanent filter that starves other clips.
+    # Allow one extra use for style/continuity, but keep a rotation preference.
+    rows=[row for row in rows if usage.get(key(row),0)<=minimum+1]
     weights=[]
-    for path,motion,duration,anime in rows:
-        weight=1.0
-        if anime!=last_anime: weight*=1.6
-        if duration is not None and duration>=seconds-.05: weight*=2.0
-        elif duration is not None: weight*=.45
+    for row in rows:
+        path,motion,duration,anime=row
+        action,romance,calm=labels[path]
+        weight=1./(1+3*(usage.get(key(row),0)-minimum))
+        if profile=='romance':
+            weight*=2.6 if anime==last_anime and index%3!=0 else 1.4 if anime!=last_anime else 1.
+            if romance: weight*=4
+            if calm: weight*=1.8
+        else:
+            if anime!=last_anime: weight*=1.8
+            if action and profile=='acao': weight*=4
+        if duration is not None and duration>=seconds-.05: weight*=1.5
+        elif duration is not None: weight*=.4
         if motion is not None:
             strength=max(0.,min(1.,motion/25.))
-            if profile=='acao': weight*=1+3*strength
-            elif profile=='romance': weight*=1+3*(1-strength)
-        if profile in ('romance','acao') and norm(path.parent.name)==norm(profile): weight*=2.5
-        if theme and norm(path.parent.name)==norm(theme): weight*=1.6
+            if profile=='acao': weight*=1+4*strength
+            elif profile=='romance': weight*=1+4*(1-strength)
+        if theme and norm(path.parent.name)==norm(theme): weight*=1.8
         weights.append(weight)
     return random.choices(rows,weights=weights,k=1)[0]
+
+
+def amv_clip_offset(row,seconds,temp,profile):
+    """Find a moving or calm excerpt within a bounded sample of a chosen clip."""
+    import random
+    import numpy as np
+    path,motion,duration,_=row
+    if duration is None:
+        try: _,duration=audio_details(path)
+        except Exception: return 0.
+    if not duration or not math.isfinite(duration) or duration<=seconds: return 0.
+    fallback=random.uniform(0,max(0,duration-seconds))
+    if profile not in ('acao','romance') or duration-seconds<.5: return fallback
+    raw=temp/'amv_excerpt.gray'
+    sample=min(duration,max(seconds+5,18))
+    begin=random.uniform(0,max(0,duration-sample))
+    try:
+        run_ffmpeg(['-ss',str(begin),'-i',path,'-map','0:v:0','-an','-sn','-t',str(sample),'-vf','fps=3,scale=96:54,format=gray','-f','rawvideo',raw])
+        data=np.fromfile(raw,dtype=np.uint8)
+        frames=data[:len(data)//5184*5184].reshape(-1,5184).astype(np.int16)
+        if len(frames)<max(3,math.ceil(seconds*3)): return fallback
+        movement=np.mean(np.abs(np.diff(frames,axis=0)),axis=1)
+        window=max(2,math.ceil(seconds*3))
+        options=[]
+        for i in range(0,len(movement)-window+1,2):
+            offset=begin+i/3
+            if offset+seconds>duration: continue
+            values=movement[i:i+window]
+            average=float(np.mean(values))
+            # Penalize hard scene changes inside a calm excerpt, and
+            # prefer sustained movement over one isolated transition.
+            score=float(np.median(values)) if profile=='acao' else -(average+.5*float(np.max(values)))
+            if average<.15: score-=10
+            options.append((score,offset))
+        if options:
+            options.sort(reverse=True)
+            return random.choice(options[:min(3,len(options))])[1]
+    except Exception:
+        pass
+    finally:
+        raw.unlink(missing_ok=True)
+    return fallback
 
 
 def amv_profile(cues,mode):
@@ -1539,7 +1612,7 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
     """Estimate accent timing from spectral flux and RMS, without altering audio."""
     import numpy as np
     total=max(1,math.ceil(duration*24))
-    peaks=np.array([],dtype=float); energy=np.array([],dtype=float); median=0.0
+    peaks=np.array([],dtype=float); strengths=np.array([],dtype=float); energy=np.array([],dtype=float); median=0.0
     try:
         pcm=temp/'amv_rhythm.f32'
         run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-ac','1','-ar','8000','-f','f32le',pcm])
@@ -1553,9 +1626,14 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
             flux=np.mean(np.maximum(0,np.diff(spectrum,axis=0)),axis=1)
             change=np.maximum(0,np.diff(np.log(energy+1e-4)))
             scale=max(1e-5,float(np.quantile(flux,.90)))
-            accent=flux/scale+.25*change
+            # Bass attacks are useful for action cuts, but do not assume every peak is a beat.
+            bass=np.mean(spectrum[:,1:10],axis=1)
+            bass_attack=np.maximum(0,np.diff(bass))
+            bass_scale=max(1e-5,float(np.quantile(bass_attack,.90)))
+            accent=flux/scale+.25*change+(.65 if profile=='acao' else .25)*bass_attack/bass_scale
             threshold=max(.12,float(np.quantile(accent,.78)))
-            peaks=(np.flatnonzero((accent[1:-1]>=accent[:-2]) & (accent[1:-1]>=accent[2:]) & (accent[1:-1]>=threshold))+2)*.05
+            peak_idx=np.flatnonzero((accent[1:-1]>=accent[:-2]) & (accent[1:-1]>=accent[2:]) & (accent[1:-1]>=threshold))+1
+            peaks=(peak_idx+1)*.05; strengths=accent[peak_idx]
         log('AMV: cortes ajustados a acentos musicais estimados.')
     except Exception as exc:
         log('AMV: ritmo não identificado; cortes em intervalos regulares. '+str(exc)[:80])
@@ -1564,12 +1642,17 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
         i=int(start/24/.05)
         current=float(np.mean(energy[i:i+50])) if len(energy[i:i+50]) else 0
         intense=median>1e-5 and current>median*1.20
-        target=(1.65 if intense else 2.8) if profile=='acao' else (3.4 if intense else 5.0) if profile=='romance' else (2.8 if intense else 4.5)
+        quiet=median>1e-5 and current<median*.65
+        target=(1.35 if intense else 2.15 if not quiet else 3.2) if profile=='acao' else (3.8 if intense else 5.4 if not quiet else 6.4) if profile=='romance' else (2.8 if intense else 4.5)
         proposed=min(total,start+round(target*24))
         if proposed<total and peaks.size:
             tolerance=.32 if profile=='acao' else .5
-            close=peaks[abs(peaks-proposed/24)<=tolerance]
-            if close.size: proposed=int(round(float(close[np.argmin(abs(close-proposed/24))])*24))
+            close=np.flatnonzero(abs(peaks-proposed/24)<=tolerance)
+            if close.size:
+                distance=abs(peaks[close]-proposed/24)/tolerance
+                rank=strengths[close]/max(1e-5,float(np.max(strengths[close])))
+                choice=close[int(np.argmax(rank*(.8 if profile=='acao' else .4)-distance*.65))]
+                proposed=int(round(float(peaks[choice])*24))
         if profile=='romance' and proposed<total:
             # Preserve the emotional phrasing when a lyric boundary is nearby.
             nearby=[round(c.start*24) for c in cues if abs(c.start-proposed/24)<.40 and c.start*24>start+60]
@@ -1579,8 +1662,8 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
         a,b=start/24,end/24
         text=' '.join(c.text for c in cues if c.start<b and c.end>a)
         theme=theme_for(text)
-        if theme=='abstrato' and profile=='acao': theme='acao'
-        elif theme=='abstrato' and profile=='romance': theme='amor'
+        if profile=='acao' and theme not in ('acao','festa','noite','cidade'): theme='acao'
+        elif profile=='romance' and theme not in ('amor','tristeza','chuva','noite','natureza','sonho'): theme='amor'
         elif theme=='abstrato' and scenes and text.strip(): theme=scenes[-1][2]
         scenes.append((start,end,theme)); start=end
     return scenes
@@ -1672,7 +1755,8 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     usage=read_anime_usage(usage_root) if amv else {}
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
-        log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação entre músicas ativa.')
+        log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
+        log('AMV: seleção por nomes/pastas e movimento; trechos escolhidos por movimento local.')
         if not imported: log('Nenhum clipe local encontrado nesta biblioteca. Confira Biblioteca... ou Importar ZIP.')
     def anime_asset(index):
         nonlocal anime_video,anime_tried,motion_slots
@@ -1716,7 +1800,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             if imported_row:
                 import random
                 asset=imported_row[0]
-                offset=random.uniform(0,max(0,imported_row[2]-seconds)) if imported_row[2] is not None else 0
+                offset=amv_clip_offset(imported_row,seconds,temp,profile)
             elif asset is not None and asset.suffix.lower() in VIDEO_EXT:
                 asset=None
         if asset is None and amv and (profile=='acao' or index%3!=1):
@@ -1753,12 +1837,17 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
                     f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
             else:
-                inp=['-stream_loop','-1']+(['-ss',str(offset)] if licensed_clip or imported_row else [])+['-i',asset]
+                inp=([] if imported_row else ['-stream_loop','-1'])+(['-ss',str(offset)] if licensed_clip or imported_row else [])+['-i',asset]
                 vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
-            fade=min(.10,seconds/4) if not amv else min(.16,seconds/5) if profile=='romance' else 0 if profile=='acao' else (.10 if seconds>=4.5 else 0)
-            saturation=1.04 if profile=='acao' else .86 if profile=='romance' else .95 if amv else .82
-            contrast=1.10 if profile=='acao' else .96 if profile=='romance' else 1.0
-            vf+=f',setsar=1,eq=brightness=-0.13:saturation={saturation}:contrast={contrast}'
+                # Avoid repeating the same shot inside a short scene. Pad a
+                # short local excerpt to the requested exact frame count.
+                if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
+            fade=min(.10,seconds/4) if not amv else min(.08,seconds/12) if profile=='romance' else 0 if profile=='acao' else (.10 if seconds>=4.5 else 0)
+            saturation=1.10 if profile=='acao' else .90 if profile=='romance' else .95 if amv else .82
+            contrast=1.13 if profile=='acao' else .95 if profile=='romance' else 1.0
+            brightness=-.12 if profile=='acao' else -.08 if profile=='romance' else -.13
+            vf+=f',setsar=1,eq=brightness={brightness}:saturation={saturation}:contrast={contrast}'
+            if profile=='romance': vf+=',colorbalance=rs=.025:bs=-.025:rm=.025:bm=-.02'
             if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
             vf+=',format=yuv420p'
             run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
@@ -1791,7 +1880,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     if imported_row:
                         import random
                         asset=imported_row[0]
-                        offset=random.uniform(0,max(0,imported_row[2]-seconds)) if imported_row[2] is not None else 0
+                        offset=amv_clip_offset(imported_row,seconds,temp,profile)
                         log('Tentando outro clipe local: '+asset.name)
         if asset is None:
             art=temp/f'art_{index:05d}.ppm'
