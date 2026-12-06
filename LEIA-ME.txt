@@ -516,3 +516,10 @@ lutas ou casais. A rotação prioriza clipes adequados ao estilo; não
 necessariamente usa toda a biblioteca em cada estilo. Clipes locais
 curtos podem manter o quadro final em vez de repetir o trecho.
 A análise adicional pode aumentar o tempo de geração. Originais intactos.
+
+40. NOTIFICAÇÕES (3.14)
+Quando o MP4 termina de ser gerado, o programa emite um som e tenta
+mostrar uma notificação do Windows, mesmo minimizado. O aviso ocorre
+antes de eventual envio ao YouTube, não em publicações de MP4 antigo.
+Não requer instalar dependência nova. O Windows pode silenciar ou
+ocultar notificações conforme suas configurações.
