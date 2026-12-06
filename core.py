@@ -2005,7 +2005,7 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     return random.choices(rows,weights=weights,k=1)[0]
 
 
-def amv_clip_offset(row,seconds,temp,profile):
+def amv_clip_offset(row,seconds,temp,profile,threads=None):
     """Find a moving or calm excerpt within a bounded sample of a chosen clip."""
     import random
     import numpy as np
@@ -2021,7 +2021,7 @@ def amv_clip_offset(row,seconds,temp,profile):
     sample=min(duration,max(seconds+5,18))
     begin=random.uniform(0,max(0,duration-sample))
     try:
-        run_ffmpeg(['-ss',str(begin),'-i',path,'-map','0:v:0','-an','-sn','-t',str(sample),'-vf','fps=3,scale=96:54,format=gray','-f','rawvideo',raw])
+        run_ffmpeg([*(['-threads',str(threads),'-filter_threads','1'] if threads else []),'-ss',str(begin),'-i',path,'-map','0:v:0','-an','-sn','-t',str(sample),'-vf','fps=3,scale=96:54,format=gray','-f','rawvideo',raw])
         data=np.fromfile(raw,dtype=np.uint8)
         frames=data[:len(data)//5184*5184].reshape(-1,5184).astype(np.int16)
         if len(frames)<max(3,math.ceil(seconds*3)): return fallback
@@ -2260,6 +2260,154 @@ def add_amv_timeline(description,timeline):
     return description+header+'\n'.join(kept)+notice if kept else description
 
 
+def encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,imported_row,licensed_clip,offset,previous_clip,log,threads=None):
+    w,h=size; seconds=frames/24
+    photo=asset.suffix.lower() not in VIDEO_EXT
+    if photo:
+        inp=['-i',asset]
+        speed=.0015 if profile=='acao' else .00048 if profile=='romance' else .00055 if mode=='Inteligente (fotos)' else .00078
+        zoom=f'1.02+on*{speed}' if index%2==0 else f'max(1.02,1.13-on*{speed})'
+        vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
+            f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
+    else:
+        inp=([] if imported_row else ['-stream_loop','-1'])+(['-ss',str(offset)] if licensed_clip or imported_row else [])+['-i',asset]
+        vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}'
+        if amv and profile=='acao' and seconds<=1.8:
+            # Small speed boost on short accent-driven shots; no strobe.
+            vf+=',setpts=(PTS-STARTPTS)/1.12'
+            if index%3==0:
+                vw=int(math.ceil(w*1.04/2)*2); vh=int(math.ceil(h*1.04/2)*2)
+                vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)/2+4*sin(2*PI*t/0.55)*exp(-4*t)':y='(in_h-out_h)/2+3*sin(2*PI*t/0.4)*exp(-4*t)'"
+        elif amv and profile=='romance':
+            # Gentle slow motion and a slow drift, rather than aggressive shaking.
+            vf+=',setpts=(PTS-STARTPTS)/0.94'
+            if index%2==0:
+                vw=int(math.ceil(w*1.035/2)*2); vh=int(math.ceil(h*1.035/2)*2)
+                vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)*(.35+.3*min(t/{seconds:.4f},1))':y='(in_h-out_h)/2'"
+        vf+=',fps=24'
+        # Avoid repeating the same shot inside a short scene. Pad a
+        # short local excerpt to the requested exact frame count.
+        if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
+    fade=min(.10,seconds/4) if not amv else (min(.20,seconds/8) if profile=='romance' and index==0 else 0) if profile in ('romance','acao') else (.10 if seconds>=4.5 else 0)
+    saturation=1.10 if profile=='acao' else .90 if profile=='romance' else .95 if amv else .82
+    contrast=1.13 if profile=='acao' else .95 if profile=='romance' else 1.0
+    brightness=-.12 if profile=='acao' else -.08 if profile=='romance' else -.13
+    vf+=f',setsar=1,eq=brightness={brightness}:saturation={saturation}:contrast={contrast}'
+    if profile=='romance': vf+=',colorbalance=rs=.025:bs=-.025:rm=.025:bm=-.02'
+    if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
+    vf+=',format=yuv420p'
+    output_args=['-an','-sn','-r','24','-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',*(['-threads',str(threads)] if threads else []),clip]
+    if amv and profile=='romance' and index>0 and previous_clip is not None and seconds>=1:
+        # A short dissolve from the previous shot's final frame. This
+        # does not overlap or shorten the planned scene boundaries.
+        previous=temp/'amv_previous.png'
+        try:
+            run_ffmpeg(['-sseof','-0.15','-i',previous_clip,'-an','-frames:v','1',previous],cwd=temp)
+            transition=.18
+            blend=f"[0:v]{vf},setpts=PTS-STARTPTS[current];[1:v]scale={w}:{h},fps=24,format=yuv420p,setsar=1[previous];[current][previous]blend=all_expr='A*min(T/{transition},1)+B*(1-min(T/{transition},1))':shortest=1,settb=1/24,setpts=N[out]"
+            run_ffmpeg([*inp,'-loop','1','-framerate','24','-i',previous,'-filter_complex_threads','1','-filter_complex',blend,'-map','[out]',*output_args],cwd=temp)
+            return
+        except Exception as exc:
+            log('Transição suave indisponível; usando corte simples: '+str(exc)[:70])
+        finally: previous.unlink(missing_ok=True)
+    run_ffmpeg([*(['-filter_threads',str(min(2,threads)),'-threads',str(threads)] if threads else []),*inp,'-an','-sn','-vf',vf,*output_args[2:]],cwd=temp)
+
+def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,usage,visual,temporal,clip_index,log,credits,timeline):
+    """Plan in timeline order, render independent shots concurrently, then commit credits.
+    Romance retains its previous-shot dissolve, so only offset analysis is parallel.
+    Any failed shot discards the provisional plan and lets the normal pipeline recover.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    if not imported or len(scenes)<2 or _performance_mode=='Econômico':
+        return None
+    workers=min(len(scenes),4 if _performance_mode=='Máximo' else 2,max(1,performance_threads()//2))
+    if workers<2: return None
+    threads=max(1,performance_threads()//workers)
+    plan=[]; planned_usage=dict(usage); used=set(); counts={}; last_anime=''; last_path=None
+    directory=temp/'parallel_local'
+    directory.mkdir(exist_ok=True)
+    try:
+        log(f'AMV: planejando {len(scenes)} cortes; {workers} tarefas paralelas, até {threads} threads de codificação por tarefa.')
+        for index,(start,end,theme) in enumerate(scenes):
+            frames=end-start
+            row=choose_imported_clip(imported,profile,frames/24,used,last_anime,index,planned_usage,usage_root,theme,last_path,visual,temporal,counts)
+            if row is None: return None
+            path=row[0]; key=path.relative_to(usage_root).as_posix()
+            used.add(path); last_path=path; last_anime=row[3]
+            info=clip_index.get(path.relative_to(usage_root/'importados').as_posix(),{}) if path.is_relative_to(usage_root/'importados') else {}
+            parts=info.get('source_parts',[]) if isinstance(info,dict) else []
+            source_parts=list(parts) if isinstance(parts,list) else []
+            source_parts.extend(path.relative_to(usage_root).parts[:-1])
+            identity=anime_credit_identity(path,row[3],source_parts)
+            series=norm(anime_credit_identity(path,row[3])['anime'])
+            counts[series]=counts.get(series,0)+1
+            planned_usage[key]=planned_usage.get(key,0)+1
+            plan.append((index,start,end,theme,row,key,identity,planned_usage[key]))
+        def prepare(item):
+            index,start,end,theme,row,key,identity,count=item
+            work=directory/f'work_{index:05d}'
+            work.mkdir(exist_ok=True)
+            seconds=(end-start)/24
+            offset=amv_video_offset(temporal.get(row[0],[]),row[2],seconds,profile,theme)
+            if offset is None:
+                offset=amv_clip_offset(row,seconds,work,profile,threads=threads)
+            return offset
+        def encode(item,offset,previous=None):
+            index,start,end,theme,row,key,identity,count=item
+            clip=directory/f'scene_{index:05d}.mp4'
+            work=directory/f'work_{index:05d}'
+            # The existing filters, exact requested frame counts and CRF 22 stay unchanged.
+            encode_background_scene(row[0],clip,work,size,index,end-start,mode,profile,True,row,False,offset,previous,log,threads if profile!='romance' else None)
+            if not clip.is_file() or clip.stat().st_size==0: raise RuntimeError('Clipe intermediário ausente.')
+            return clip,offset
+        results=[None]*len(plan)
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            if profile=='romance':
+                log('AMV romântico: análise de trechos em paralelo; transições preservadas em ordem.')
+                offsets=executor.map(prepare,plan)
+                previous=None
+                for item,offset in zip(plan,offsets):
+                    results[item[0]]=encode(item,offset,previous)
+                    previous=results[item[0]][0]
+                    log(f'Fundo {item[0]+1}/{len(plan)} concluído — {item[2]-item[1]} quadros | {item[4][0].name}')
+            else:
+                from concurrent.futures import as_completed
+                def job(item): return encode(item,prepare(item))
+                futures={executor.submit(job,item):item[0] for item in plan}
+                try:
+                    for done,future in enumerate(as_completed(futures),1):
+                        index=futures[future]
+                        results[index]=future.result()
+                        log(f'Fundos concluídos: {done}/{len(plan)} | trecho {index+1} — {plan[index][4][0].name}')
+                except Exception:
+                    for future in futures: future.cancel()
+                    raise
+        listing=directory/'background_concat.txt'
+        listing.write_text(''.join(f"file '{clip.name}'\n" for clip,offset in results),encoding='ascii')
+        output=temp/'smart_background.mp4'
+        run_ffmpeg(['-f','concat','-safe','1','-i',listing,'-c','copy',output],cwd=directory)
+        if not output.is_file() or output.stat().st_size==0: raise RuntimeError('Montagem intermediária vazia.')
+        # Only commit usage and credits after every planned scene and concat succeeded.
+        rows=[]; groups=set()
+        for item,(_,offset) in zip(plan,results):
+            index,start,end,theme,row,key,identity,count=item
+            groups.add(identity['anime'])
+            rows.append({**identity,'start_frame':start,'end_frame':end,'start':round(start/24,3),'end':round(end/24,3),'file':key,'source_offset':round(offset,3)})
+        try: save_anime_usage(usage_root,planned_usage)
+        except OSError as exc: log('Não foi possível salvar histórico de clipes: '+str(exc)[:120])
+        if timeline is not None: timeline.extend(rows)
+        if credits is not None:
+            credits.append({'title':'Clipes/imagens da biblioteca local — grupos: '+', '.join(sorted(groups)),'license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
+        log(f'AMV: {len(used)} clipes locais diferentes usados; montagem paralela concluída.')
+        return output
+    except Exception as exc:
+        log('Montagem paralela indisponível; retomando montagem sequencial: '+str(exc)[:220])
+        (temp/'smart_background.mp4').unlink(missing_ok=True)
+        return None
+    finally:
+        shutil.rmtree(directory,ignore_errors=True)
+
+
 def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None,timeline=None):
     """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
@@ -2287,6 +2435,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
         log(f'AMV: {len(temporal)} clipes com análise temporal, {len(visual)} com análise de imagens; demais usam nomes e movimento.')
         if not imported: log('Nenhum clipe local encontrado nesta biblioteca. Confira Biblioteca... ou Importar ZIP.')
+        if imported:
+            parallel=parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,usage,visual,temporal,clip_index,log,credits,timeline)
+            if parallel is not None: return parallel
     def anime_asset(index):
         nonlocal anime_video,anime_tried,motion_slots
         if not anime_tried:
@@ -2359,55 +2510,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             asset,offset=anime_asset(index)
             licensed_clip=asset is not None
         def encode(asset):
-            photo=asset.suffix.lower() not in VIDEO_EXT
-            if photo:
-                inp=['-i',asset]
-                speed=.0015 if profile=='acao' else .00048 if profile=='romance' else .00055 if mode=='Inteligente (fotos)' else .00078
-                zoom=f'1.02+on*{speed}' if index%2==0 else f'max(1.02,1.13-on*{speed})'
-                vf=(f'scale={w*2}:{h*2}:force_original_aspect_ratio=increase,crop={w*2}:{h*2},'
-                    f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
-            else:
-                inp=([] if imported_row else ['-stream_loop','-1'])+(['-ss',str(offset)] if licensed_clip or imported_row else [])+['-i',asset]
-                vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}'
-                if amv and profile=='acao' and seconds<=1.8:
-                    # Small speed boost on short accent-driven shots; no strobe.
-                    vf+=',setpts=(PTS-STARTPTS)/1.12'
-                    if index%3==0:
-                        vw=int(math.ceil(w*1.04/2)*2); vh=int(math.ceil(h*1.04/2)*2)
-                        vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)/2+4*sin(2*PI*t/0.55)*exp(-4*t)':y='(in_h-out_h)/2+3*sin(2*PI*t/0.4)*exp(-4*t)'"
-                elif amv and profile=='romance':
-                    # Gentle slow motion and a slow drift, rather than aggressive shaking.
-                    vf+=',setpts=(PTS-STARTPTS)/0.94'
-                    if index%2==0:
-                        vw=int(math.ceil(w*1.035/2)*2); vh=int(math.ceil(h*1.035/2)*2)
-                        vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)*(.35+.3*min(t/{seconds:.4f},1))':y='(in_h-out_h)/2'"
-                vf+=',fps=24'
-                # Avoid repeating the same shot inside a short scene. Pad a
-                # short local excerpt to the requested exact frame count.
-                if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
-            fade=min(.10,seconds/4) if not amv else (min(.20,seconds/8) if profile=='romance' and index==0 else 0) if profile in ('romance','acao') else (.10 if seconds>=4.5 else 0)
-            saturation=1.10 if profile=='acao' else .90 if profile=='romance' else .95 if amv else .82
-            contrast=1.13 if profile=='acao' else .95 if profile=='romance' else 1.0
-            brightness=-.12 if profile=='acao' else -.08 if profile=='romance' else -.13
-            vf+=f',setsar=1,eq=brightness={brightness}:saturation={saturation}:contrast={contrast}'
-            if profile=='romance': vf+=',colorbalance=rs=.025:bs=-.025:rm=.025:bm=-.02'
-            if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
-            vf+=',format=yuv420p'
-            output_args=['-an','-sn','-r','24','-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip]
-            if amv and profile=='romance' and index>0 and clips and seconds>=1:
-                # A short dissolve from the previous shot's final frame. This
-                # does not overlap or shorten the planned scene boundaries.
-                previous=temp/'amv_previous.png'
-                try:
-                    run_ffmpeg(['-sseof','-0.15','-i',clips[-1],'-an','-frames:v','1',previous],cwd=temp)
-                    transition=.18
-                    blend=f"[0:v]{vf},setpts=PTS-STARTPTS[current];[1:v]scale={w}:{h},fps=24,format=yuv420p,setsar=1[previous];[current][previous]blend=all_expr='A*min(T/{transition},1)+B*(1-min(T/{transition},1))':shortest=1,settb=1/24,setpts=N[out]"
-                    run_ffmpeg([*inp,'-loop','1','-framerate','24','-i',previous,'-filter_complex_threads','1','-filter_complex',blend,'-map','[out]',*output_args],cwd=temp)
-                    return
-                except Exception as exc:
-                    log('Transição suave indisponível; usando corte simples: '+str(exc)[:70])
-                finally: previous.unlink(missing_ok=True)
-            run_ffmpeg([*inp,'-an','-sn','-vf',vf,*output_args[2:]],cwd=temp)
+            return encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,imported_row,licensed_clip,offset,clips[-1] if clips else None,log)
         source='Sol Levante (CC BY 4.0)' if licensed_clip else ('arte anime Wikimedia Commons' if amv else 'foto Wikimedia Commons') if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
         log(f'Fundo {index+1}/{len(scenes)} — {theme} ({source})')
         for attempt in range(4):
