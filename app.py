@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.17.1 — Correção IA de vídeo'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.17.2 — Notificações'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -113,7 +113,10 @@ class App(tk.Tk):
         self.complete_ai_btn=ttk.Button(row,text='IA completa',command=self.analyze_complete_clips); self.complete_ai_btn.pack(side='left',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x',pady=(0,8)); ttk.Label(row,textvariable=self.bg_label).pack(side='left'); self.bg_btn=ttk.Button(row,text='Imagem...',command=self.pick_bg); self.bg_btn.pack(side='right'); self.reset_bg=ttk.Button(row,text='Padrão',command=self.clear_bg); self.reset_bg.pack(side='right',padx=4)
         row=ttk.Frame(frame); row.pack(fill='x'); self.connect_btn=ttk.Button(row,text='Conectar YouTube',command=self.connect); self.connect_btn.pack(side='left'); self.disconnect_btn=ttk.Button(row,text='Desconectar',command=self.disconnect); self.disconnect_btn.pack(side='left',padx=5); ttk.Label(row,textvariable=self.account,style='Sub.TLabel').pack(side='left',padx=5)
-        ttk.Label(frame,textvariable=self.status,wraplength=650).pack(anchor='w',pady=(12,3)); self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
+        status_row=ttk.Frame(frame); status_row.pack(fill='x',pady=(12,3))
+        ttk.Button(status_row,text='Testar notificação',command=self.test_notification).pack(side='right',padx=(8,0))
+        ttk.Label(status_row,textvariable=self.status,wraplength=590).pack(side='left',fill='x',expand=True)
+        self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         content=ttk.Panedwindow(frame,orient='horizontal'); content.pack(fill='both',expand=True,pady=8)
         left=ttk.Frame(content); right=ttk.Frame(content)
         content.add(left,weight=1); content.add(right,weight=1)
@@ -522,53 +525,69 @@ class App(tk.Tk):
         else: subprocess.Popen(['xdg-open',str(core.OUTPUT)])
     def open_url(self):
         if self.last_url: webbrowser.open(self.last_url)
+    def show_notification(self,title,message):
+        """Nonmodal, persistent local notification; all of its surface dismisses it."""
+        popup=None
+        try:
+            popup=tk.Toplevel(self)
+            popup.withdraw()
+            popup.overrideredirect(True)
+            popup.attributes('-topmost',True)
+            popup.configure(bg='#82aaff',padx=1,pady=1)
+            body=tk.Frame(popup,bg='#202c43',padx=18,pady=14,cursor='hand2')
+            body.pack(fill='both',expand=True)
+            tk.Label(body,text='KURO LYRICS',font=('Arial',10,'bold'),bg='#202c43',fg='#b7d0ff',cursor='hand2').pack(anchor='w')
+            tk.Label(body,text=title,font=('Arial',15,'bold'),bg='#202c43',fg='white',cursor='hand2').pack(anchor='w',pady=(6,4))
+            tk.Label(body,text=message,font=('Arial',11),bg='#202c43',fg='#f2f4fa',justify='left',wraplength=310,cursor='hand2').pack(anchor='w')
+            tk.Label(body,text='Clique em qualquer parte para fechar',font=('Arial',9),bg='#202c43',fg='#aab8cf',cursor='hand2').pack(anchor='w',pady=(12,0))
+            def dismiss(event=None):
+                try:
+                    if popup.winfo_exists(): popup.destroy()
+                except tk.TclError: pass
+                return 'break'
+            for widget in (popup,body,*body.winfo_children()):
+                widget.bind('<Button-1>',dismiss)
+            popup.bind('<Escape>',dismiss)
+            popup.protocol('WM_DELETE_WINDOW',dismiss)
+            popup.update_idletasks()
+            left,top,right,bottom=0,0,self.winfo_screenwidth(),self.winfo_screenheight()
+            if os.name=='nt':
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+                    area=wintypes.RECT()
+                    if ctypes.windll.user32.SystemParametersInfoW(0x0030,0,ctypes.byref(area),0):
+                        left,top,right,bottom=area.left,area.top,area.right,area.bottom
+                except Exception: pass
+            width=max(350,popup.winfo_reqwidth())
+            height=popup.winfo_reqheight()
+            x=max(left,right-width-18); y=max(top,bottom-height-18)
+            popup.geometry(f'{width}x{height}+{x}+{y}')
+            popup.deiconify()
+            popup.lift()
+            self.log('Notificação visual exibida; clique nela para fechar.')
+        except Exception as exc:
+            if popup is not None:
+                try: popup.destroy()
+                except tk.TclError: pass
+            self.log('Não foi possível exibir a notificação: '+str(exc)[:180])
+        try:
+            if os.name=='nt':
+                import winsound
+                winsound.PlaySound('SystemNotification',winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
+            else: self.bell()
+        except Exception:
+            try: self.bell()
+            except tk.TclError: pass
+
+    def test_notification(self):
+        self.show_notification('Teste de notificação','Esta é uma notificação de teste. Nenhum vídeo precisa ser gerado.')
+
     def notify_render_ready(self,video):
         """Notify once per completed render, independently of YouTube upload."""
         self.status.set('Vídeo pronto! '+video.name)
         self.log('Vídeo concluído: '+video.name)
-        if os.name!='nt':
-            self.bell()
-            return
-        try:
-            import winsound
-            winsound.PlaySound('SystemNotification',winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
-        except Exception:
-            try: self.bell()
-            except tk.TclError: pass
-        def balloon():
-            # The filename is data, never interpolated into PowerShell code.
-            env=os.environ.copy()
-            env['KURO_NOTIFICATION_TEXT']=video.stem[:180]+'\nSeu vídeo está pronto na pasta de vídeos.'
-            script=r'''
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-$n = New-Object System.Windows.Forms.NotifyIcon
-try {
-    $n.Icon = [System.Drawing.SystemIcons]::Information
-    $n.Text = 'Kuro Lyrics'
-    $n.Visible = $true
-    $n.BalloonTipTitle = 'Kuro Lyrics - Video pronto!'
-    $n.BalloonTipText = $env:KURO_NOTIFICATION_TEXT
-    $n.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info
-    $n.ShowBalloonTip(10000)
-    for ($i=0; $i -lt 100; $i++) {
-        [System.Windows.Forms.Application]::DoEvents()
-        Start-Sleep -Milliseconds 100
-    }
-} finally {
-    $n.Visible = $false
-    $n.Dispose()
-}
-'''
-            try:
-                result=subprocess.run(['powershell.exe','-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',script],
-                                      env=env,capture_output=True,timeout=25,
-                                      creationflags=subprocess.CREATE_NO_WINDOW)
-                if result.returncode:
-                    self.log('Aviso visual do Windows indisponível; vídeo salvo normalmente.')
-            except Exception:
-                self.log('Aviso visual do Windows indisponível; vídeo salvo normalmente.')
-        threading.Thread(target=balloon,daemon=True).start()
+        self.show_notification('Vídeo pronto!',video.stem[:180]+'\nSeu vídeo está salvo na pasta de vídeos.')
 
     def poll(self):
         try:
