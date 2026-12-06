@@ -1493,6 +1493,135 @@ def save_anime_usage(root,usage):
         os.replace(tmp,path)
     finally: tmp.unlink(missing_ok=True)
 
+AMV_VISUAL_MODEL='openai/clip-vit-base-patch32'
+AMV_VISUAL_VERSION=1
+AMV_VISUAL_PROMPTS={
+    'luta':'an anime scene of characters fighting in a battle with punches or swords',
+    'impacto':'an anime action scene with an explosion or magical energy attack',
+    'corrida':'an anime character running or chasing someone',
+    'beijo':'an anime romantic scene of two characters kissing',
+    'abraco':'an anime romantic couple embracing or holding hands',
+    'casal':'an anime romantic couple sharing a tender moment together',
+    'tristeza':'an anime character crying or looking deeply sad',
+    'paisagem':'a peaceful anime landscape or sunset without close up characters',
+    'calmo':'an anime scene of quiet conversation or a calm character',
+    'outro':'an ordinary anime scene with no clear action or romance',
+}
+
+
+def amv_visual_signature(path):
+    stat=path.stat()
+    return [stat.st_size,stat.st_mtime_ns]
+
+
+def read_amv_visual(root):
+    try:
+        data=json.loads((root/'.kuro_visual.json').read_text(encoding='utf-8'))
+        if data.get('version')==AMV_VISUAL_VERSION and data.get('model')==AMV_VISUAL_MODEL and isinstance(data.get('clips'),dict):
+            return data['clips']
+    except (OSError,ValueError,AttributeError): pass
+    return {}
+
+
+def save_amv_visual(root,entries):
+    path=root/'.kuro_visual.json'
+    tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        tmp.write_text(json.dumps({'version':AMV_VISUAL_VERSION,'model':AMV_VISUAL_MODEL,'clips':entries},ensure_ascii=False),encoding='utf-8')
+        os.replace(tmp,path)
+    finally: tmp.unlink(missing_ok=True)
+
+
+def amv_visual_entries(root,pool):
+    entries=read_amv_visual(root); valid={}
+    for path,_,_,_ in pool:
+        try:
+            row=entries.get(path.relative_to(root).as_posix(),{})
+            if row.get('signature')==amv_visual_signature(path):
+                scores=row.get('scores',{})
+                if isinstance(scores,dict):
+                    valid[path]={k:float(v) for k,v in scores.items() if k in AMV_VISUAL_PROMPTS and isinstance(v,(int,float)) and math.isfinite(v) and 0<=v<=1}
+        except (OSError,ValueError,AttributeError,TypeError): continue
+    return valid
+
+
+def classify_anime_library(library,log=print):
+    """Explicit, incremental offline image classification after model download."""
+    import sys
+    root=prepare_amv_library(Path(library) if library else BACKGROUND_ROOT).resolve()
+    pool=imported_anime_pool(root)
+    if not pool:
+        log('Nenhum clipe local para analisar.'); return
+    entries=read_amv_visual(root)
+    valid=amv_visual_entries(root,pool)
+    pending=[row for row in pool if row[0] not in valid]
+    log(f'IA visual: {len(valid)} clipes em cache, {len(pending)} para analisar.')
+    if not pending: return
+    try:
+        import torch
+        from PIL import Image
+        from transformers import CLIPModel,CLIPProcessor
+    except ImportError:
+        log('Instalando IA visual opcional (PyTorch CPU, Transformers e Pillow). Pode ocupar vários GB.')
+        kwargs={'capture_output':True,'text':True,'encoding':'utf-8','errors':'replace','timeout':1800}
+        if os.name=='nt': kwargs['creationflags']=subprocess.CREATE_NO_WINDOW
+        # CPU wheel source avoids unnecessary CUDA packages.
+        proc=subprocess.run([sys.executable,'-m','pip','install','torch>=2.6,<3','--index-url','https://download.pytorch.org/whl/cpu'],**kwargs)
+        if proc.returncode: raise RuntimeError('Instalação PyTorch: '+(proc.stderr or proc.stdout)[-500:])
+        proc=subprocess.run([sys.executable,'-m','pip','install','transformers>=4.50,<5','Pillow>=10'],**kwargs)
+        if proc.returncode: raise RuntimeError('Instalação IA visual: '+(proc.stderr or proc.stdout)[-500:])
+        # Restart avoids mixed imported module versions after pip installation.
+        log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em Analisar clipes (IA).')
+        return
+    log('Carregando CLIP local (primeiro uso baixa o modelo; nenhum clipe será enviado).')
+    torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
+    cache=str(ROOT/'modelos'/'visual')
+    processor=CLIPProcessor.from_pretrained(AMV_VISUAL_MODEL,cache_dir=cache,trust_remote_code=False)
+    model=CLIPModel.from_pretrained(AMV_VISUAL_MODEL,cache_dir=cache,trust_remote_code=False).eval().to('cpu')
+    keys=list(AMV_VISUAL_PROMPTS); prompts=list(AMV_VISUAL_PROMPTS.values())
+    done=0; failed=0
+    with tempfile.TemporaryDirectory(prefix='kuro_visual_') as folder:
+        temp=Path(folder)
+        for index,(path,_,duration,_) in enumerate(pending,1):
+            try:
+                signature=amv_visual_signature(path)
+                if duration is None: _,duration=audio_details(path)
+                if not duration or not math.isfinite(duration) or duration<=0: raise ValueError('Duração indisponível.')
+                images=[]
+                for fraction in (.15,.38,.62,.85):
+                    frame=temp/'frame.png'
+                    frame.unlink(missing_ok=True)
+                    run_ffmpeg(['-ss',str(min(duration-.05,max(0.,duration*fraction))),'-i',path,'-map','0:v:0','-an','-sn','-frames:v','1','-vf','scale=384:384:force_original_aspect_ratio=decrease',frame])
+                    if frame.is_file():
+                        with Image.open(frame) as img: images.append(img.convert('RGB'))
+                if not images: raise ValueError('Sem quadros disponíveis.')
+                inputs=processor(text=prompts,images=images,return_tensors='pt',padding=True)
+                with torch.inference_mode():
+                    probabilities=model(**inputs).logits_per_image.softmax(dim=1).mean(dim=0).tolist()
+                scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
+                if signature!=amv_visual_signature(path): raise ValueError('Clipe alterado durante análise.')
+                entries[path.relative_to(root).as_posix()]={'signature':signature,'scores':scores}
+                done+=1
+                if done%10==0: save_amv_visual(root,entries)
+                best=max(scores,key=scores.get)
+                log(f'IA visual {index}/{len(pending)}: {path.name[:70]} — {best} (afinidade {scores[best]:.0%})')
+            except Exception as exc:
+                failed+=1
+                log(f'IA visual {index}/{len(pending)}: ignorado {path.name[:60]} — {str(exc)[:100]}')
+        save_amv_visual(root,entries)
+    log(f'IA visual: {done} novos clipes analisados, {failed} falhas; resultados salvos para futuras AMVs.')
+
+
+def amv_visual_affinity(scores,profile,theme=''):
+    if not scores: return 0.
+    if profile=='acao': return sum(scores.get(k,0.) for k in ('luta','impacto','corrida'))
+    if profile=='romance':
+        romantic=sum(scores.get(k,0.) for k in ('beijo','abraco','casal'))
+        if theme=='tristeza': romantic+=.7*scores.get('tristeza',0.)
+        return min(1.,romantic)
+    return 0.
+
+
 def amv_clip_labels(row):
     """Use explicit filename/folder hints, not guesses about anime characters."""
     path,_,_,group=row
@@ -1503,7 +1632,7 @@ def amv_clip_labels(row):
     return bool(words&action),bool(words&romance),bool(words&calm)
 
 
-def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None):
+def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None):
     """Prefer appropriate scenes, then rotate among similarly suitable clips."""
     import random
     if not pool: return None
@@ -1518,6 +1647,11 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     sufficient=[row for row in rows if row[2] is None or row[2]>=seconds-.05]
     if sufficient: rows=sufficient
     labels={row[0]:amv_clip_labels(row) for row in rows}
+    visual=visual or {}
+    if profile in ('acao','romance'):
+        # Prefer strong visual evidence without treating CLIP similarity as certainty.
+        confident=[row for row in rows if amv_visual_affinity(visual.get(row[0]),profile,theme)>=.55]
+        if confident: rows=confident
     if profile in ('acao','romance'):
         preferred=[row for row in rows if labels[row[0]][0 if profile=='acao' else 1]]
         safe=[row for row in rows if not labels[row[0]][1 if profile=='acao' else 0]]
@@ -1549,6 +1683,8 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             strength=max(0.,min(1.,motion/25.))
             if profile=='acao': weight*=1+4*strength
             elif profile=='romance': weight*=1+4*(1-strength)
+        affinity=amv_visual_affinity(visual.get(path),profile,theme)
+        if affinity: weight*=1+8*affinity
         if theme and norm(path.parent.name)==norm(theme): weight*=1.8
         weights.append(weight)
     return random.choices(rows,weights=weights,k=1)[0]
@@ -1753,10 +1889,11 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     imported=imported_anime_pool(root) if amv else []; last_anime=''; imported_used=set(); failed_imports=set(); last_path=None
     usage_root=root.resolve()
     usage=read_anime_usage(usage_root) if amv else {}
+    visual=amv_visual_entries(usage_root,imported) if amv else {}
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
         log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
-        log('AMV: seleção por nomes/pastas e movimento; trechos escolhidos por movimento local.')
+        log(f'AMV: {len(visual)} clipes com classificação visual em cache; demais usam nomes e movimento.')
         if not imported: log('Nenhum clipe local encontrado nesta biblioteca. Confira Biblioteca... ou Importar ZIP.')
     def anime_asset(index):
         nonlocal anime_video,anime_tried,motion_slots
@@ -1796,7 +1933,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         # Imported real clips take precedence over still images and online sources.
         if amv:
             available=[row for row in imported if row[0] not in failed_imports]
-            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path)
+            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual)
             if imported_row:
                 import random
                 asset=imported_row[0]
@@ -1863,7 +2000,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     imported_used.add(path); last_anime=imported_row[3]; last_path=path
                     key=path.relative_to(usage_root).as_posix()
                     usage[key]=usage.get(key,0)+1
-                    log(f'Clipe: {path.name} | uso registrado {usage[key]}')
+                    scores=visual.get(path,{})
+                    label=max(scores,key=scores.get) if scores else 'sem IA visual'
+                    log(f'Clipe: {path.name} | {label} | uso registrado {usage[key]}')
                 if licensed_clip: open_used=True
                 elif imported_row:
                     local_groups.add(imported_row[3] or 'Sem identificação'); local_visual_used=True
@@ -1876,7 +2015,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 asset=None; licensed_clip=False; online_row=None; offset=0; imported_row=None
                 if amv and attempt<3:
                     available=[row for row in imported if row[0] not in failed_imports]
-                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path)
+                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual)
                     if imported_row:
                         import random
                         asset=imported_row[0]
