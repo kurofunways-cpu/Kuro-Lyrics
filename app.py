@@ -50,7 +50,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.20 — Festa e dança'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.21 — Diversidade AMV'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -579,14 +579,33 @@ class App(tk.Tk):
             tk.Label(body,text='KURO LYRICS',font=('Arial',10,'bold'),bg='#202c43',fg='#b7d0ff',cursor='hand2').pack(anchor='w')
             tk.Label(body,text=title,font=('Arial',15,'bold'),bg='#202c43',fg='white',cursor='hand2').pack(anchor='w',pady=(6,4))
             tk.Label(body,text=message,font=('Arial',11),bg='#202c43',fg='#f2f4fa',justify='left',wraplength=310,cursor='hand2').pack(anchor='w')
-            tk.Label(body,text='Clique em qualquer parte para fechar',font=('Arial',9),bg='#202c43',fg='#aab8cf',cursor='hand2').pack(anchor='w',pady=(12,0))
+            tk.Label(body,text='Clique para abrir o Kuro Lyrics',font=('Arial',9),bg='#202c43',fg='#aab8cf',cursor='hand2').pack(anchor='w',pady=(12,0))
             def dismiss(event=None):
                 try:
                     if popup.winfo_exists(): popup.destroy()
                 except tk.TclError: pass
                 return 'break'
+            def open_app(event=None):
+                dismiss()
+                try:
+                    self.deiconify()
+                    self.lift()
+                    if os.name=='nt':
+                        import ctypes
+                        from ctypes import wintypes
+                        user32=ctypes.windll.user32
+                        user32.GetAncestor.argtypes=[wintypes.HWND,wintypes.UINT]
+                        user32.GetAncestor.restype=wintypes.HWND
+                        user32.SetForegroundWindow.argtypes=[wintypes.HWND]
+                        user32.SetForegroundWindow.restype=wintypes.BOOL
+                        hwnd=user32.GetAncestor(self.winfo_id(),2)
+                        if hwnd: user32.SetForegroundWindow(hwnd)
+                    self.focus_force()
+                except Exception as exc:
+                    self.log('Não foi possível trazer a janela para frente: '+str(exc)[:120])
+                return 'break'
             for widget in (popup,body,*body.winfo_children()):
-                widget.bind('<Button-1>',dismiss)
+                widget.bind('<Button-1>',open_app)
             popup.bind('<Escape>',dismiss)
             popup.protocol('WM_DELETE_WINDOW',dismiss)
             popup.update_idletasks()
@@ -630,7 +649,7 @@ class App(tk.Tk):
                     else:
                         popup.after(250,check_foreground)
                 popup.after(250,check_foreground)
-                self.log('Notificação visual exibida; clique para fechar ou volte ao Kuro Lyrics.')
+                self.log('Notificação visual exibida; clique para abrir ou volte ao Kuro Lyrics.')
         except Exception as exc:
             if popup is not None:
                 try: popup.destroy()

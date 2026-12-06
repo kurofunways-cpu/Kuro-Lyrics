@@ -1951,7 +1951,22 @@ def amv_clip_labels(row):
     return bool(words&action),bool(words&romance),bool(words&calm)
 
 
-def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None,temporal=None,anime_counts=None):
+def amv_diversity_context(pool,root,clip_index,usage):
+    """Use the same explicit identity as the credits; average usage by series."""
+    identities={}; totals={}; sizes={}
+    for path,_,_,group in pool:
+        relative=path.relative_to(root)
+        info=clip_index.get(path.relative_to(root/'importados').as_posix(),{}) if path.is_relative_to(root/'importados') else {}
+        parts=info.get('source_parts',[]) if isinstance(info,dict) else []
+        identity=anime_credit_identity(path,group,[*(parts if isinstance(parts,list) else []),*relative.parts[:-1]])
+        series=norm(identity['anime'])
+        identities[path]=(series,identity['season'],identity['episode'])
+        totals[series]=totals.get(series,0)+usage.get(relative.as_posix(),0)
+        sizes[series]=sizes.get(series,0)+1
+    return identities,{series:totals[series]/size for series,size in sizes.items()}
+
+
+def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None,temporal=None,anime_counts=None,diversity=None):
     """Prefer appropriate scenes, then rotate among similarly suitable clips."""
     import random
     if not pool: return None
@@ -1977,10 +1992,27 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
                 return .65*video_score+.35*amv_visual_affinity(visual[path],profile,theme)
             if eligible: return video_score
         return amv_visual_affinity(visual.get(path),profile,theme)
+    identities,series_history=diversity or ({},{})
+    def identity(row):
+        return identities.get(row[0]) or (norm(anime_credit_identity(row[0],row[3])['anime']),None,None)
+    def series(row): return identity(row)[0]
+    scores={row[0]:affinity(row) for row in rows}
+    def score(row): return scores[row[0]]
+    def broaden(strong,moderate):
+        # Broaden only among plausible matches when high-confidence clips
+        # concentrate in a few series. Do not force unrelated anime into a song.
+        target=min(6,len({series(row) for row in strong+moderate}))
+        if len({series(row) for row in strong})<target:
+            return strong+moderate
+        return strong
+    confident=[]
     if profile=='festa':
         # Prioritize actual dance/music scenes; never rank characters by sexual appearance.
-        confident=[row for row in rows if affinity(row)>=.55]
-        if confident: rows=confident
+        confident=[row for row in rows if score(row)>=.55]
+        if confident:
+            opposite=1 if profile=='acao' else 0
+            moderate=[row for row in rows if .25<=score(row)<.55 and not labels[row[0]][opposite]]
+            rows=broaden(confident,moderate)
         else:
             hinted=[row for row in rows if set(norm(row[0].stem+' '+row[0].parent.name+' '+row[3]).split())&set('dance dancing danca festa party concert show palco musica music'.split())]
             if hinted: rows=hinted
@@ -1992,16 +2024,11 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
                     if calm: rows=calm
     if profile in ('acao','romance'):
         # Prefer strong visual evidence without treating CLIP similarity as certainty.
-        confident=[row for row in rows if affinity(row)>=.55]
-        if confident: rows=confident
-    if profile in ('acao','romance','festa') and anime_counts:
-        # Prefer diversity among suitable clips, not arbitrary unrelated clips.
-        def series(row): return norm(anime_credit_identity(row[0],row[3])['anime'])
-        groups={series(row) for row in rows}
-        if len(groups)>1:
-            lowest=min(anime_counts.get(group,0) for group in groups)
-            balanced=[row for row in rows if anime_counts.get(series(row),0)<=lowest+2]
-            if balanced: rows=balanced
+        confident=[row for row in rows if score(row)>=.55]
+        if confident:
+            opposite=1 if profile=='acao' else 0
+            moderate=[row for row in rows if .25<=score(row)<.55 and not labels[row[0]][opposite]]
+            rows=broaden(confident,moderate)
     if profile in ('acao','romance') and not confident:
         preferred=[row for row in rows if labels[row[0]][0 if profile=='acao' else 1]]
         safe=[row for row in rows if not labels[row[0]][1 if profile=='acao' else 0]]
@@ -2012,6 +2039,29 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             pivot=measured[len(measured)//2]
             suitable=[row for row in rows if row[1] is None or (row[1]>=pivot if profile=='acao' else row[1]<=pivot)]
             if suitable: rows=suitable
+    # Select a series before a clip: a large library from one anime must not
+    # drown out other eligible series just because it has more files.
+    grouped={}
+    for row in rows: grouped.setdefault(series(row),[]).append(row)
+    previous=identities.get(last_path,(norm(last_anime),None,None))[0]
+    options=list(grouped)
+    if len(options)>1 and previous in options:
+        options.remove(previous)
+    lowest=min(anime_counts.get(group,0) for group in options)
+    options=[group for group in options if anime_counts.get(group,0)==lowest]
+    series_weights=[(1+2*max(score(row) for row in grouped[group]))/(1+series_history.get(group,0)) for group in options]
+    selected=random.choices(options,weights=series_weights,k=1)[0]
+    rows=grouped[selected]
+    # Spread known episodes within the chosen anime; never infer unknown ones.
+    episode_counts={}
+    for path in used:
+        item=identities.get(path)
+        if item and item[0]==selected and item[2] is not None:
+            episode_counts[item]=episode_counts.get(item,0)+1
+    known=[row for row in rows if identity(row)[2] is not None]
+    if len({identity(row) for row in known})>1:
+        least=min(episode_counts.get(identity(row),0) for row in known)
+        rows=[row for row in rows if identity(row)[2] is None or episode_counts.get(identity(row),0)==least]
     minimum=min(usage.get(key(row),0) for row in rows)
     # Allow one extra use for style/continuity, but keep a rotation preference.
     rows=[row for row in rows if usage.get(key(row),0)<=minimum+1]
@@ -2021,7 +2071,6 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
         action,romance,calm=labels[path]
         weight=1./(1+3*(usage.get(key(row),0)-minimum))
         if profile=='romance':
-            weight*=2.6 if anime==last_anime and index%3!=0 else 1.4 if anime!=last_anime else 1.
             if romance: weight*=4
             if calm: weight*=1.8
         else:
@@ -2033,11 +2082,8 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             strength=max(0.,min(1.,motion/25.))
             if profile=='acao': weight*=1+4*strength
             elif profile=='romance': weight*=1+4*(1-strength)
-        visual_score=affinity(row)
+        visual_score=score(row)
         if visual_score: weight*=1+8*visual_score
-        if anime_counts:
-            series_key=norm(anime_credit_identity(path,anime)['anime'])
-            weight/=1+anime_counts.get(series_key,0)*.8
         if theme and norm(path.parent.name)==norm(theme): weight*=1.8
         weights.append(weight)
     return random.choices(rows,weights=weights,k=1)[0]
@@ -2366,13 +2412,14 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
     if workers<2: return None
     threads=max(1,performance_threads()//workers)
     plan=[]; planned_usage=dict(usage); used=set(); counts={}; last_anime=''; last_path=None
+    diversity=amv_diversity_context(imported,usage_root,clip_index,usage)
     directory=temp/'parallel_local'
     directory.mkdir(exist_ok=True)
     try:
         log(f'AMV: planejando {len(scenes)} cortes; {workers} tarefas paralelas, até {threads} threads de codificação por tarefa.')
         for index,(start,end,theme) in enumerate(scenes):
             frames=end-start
-            row=choose_imported_clip(imported,profile,frames/24,used,last_anime,index,planned_usage,usage_root,theme,last_path,visual,temporal,counts)
+            row=choose_imported_clip(imported,profile,frames/24,used,last_anime,index,planned_usage,usage_root,theme,last_path,visual,temporal,counts,diversity)
             if row is None: return None
             path=row[0]; key=path.relative_to(usage_root).as_posix()
             used.add(path); last_path=path; last_anime=row[3]
@@ -2381,7 +2428,7 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
             source_parts=list(parts) if isinstance(parts,list) else []
             source_parts.extend(path.relative_to(usage_root).parts[:-1])
             identity=anime_credit_identity(path,row[3],source_parts)
-            series=norm(anime_credit_identity(path,row[3])['anime'])
+            series=diversity[0][path][0]
             counts[series]=counts.get(series,0)+1
             planned_usage[key]=planned_usage.get(key,0)+1
             plan.append((index,start,end,theme,row,key,identity,planned_usage[key]))
@@ -2440,7 +2487,7 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
         if timeline is not None: timeline.extend(rows)
         if credits is not None:
             credits.append({'title':'Clipes/imagens da biblioteca local — grupos: '+', '.join(sorted(groups)),'license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
-        log(f'AMV: {len(used)} clipes locais diferentes usados; montagem paralela concluída.')
+        log(f'AMV: {len(used)} clipes locais diferentes, {len(counts)} animes identificados; montagem paralela concluída.')
         return output
     except Exception as exc:
         log('Montagem paralela indisponível; retomando montagem sequencial: '+str(exc)[:220])
@@ -2472,6 +2519,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     visual=amv_visual_entries(usage_root,imported) if amv else {}
     temporal=amv_video_entries(usage_root,imported) if amv else {}
     clip_index=read_anime_index(usage_root) if amv else {}
+    diversity=amv_diversity_context(imported,usage_root,clip_index,usage) if amv else None
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
         log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
@@ -2518,7 +2566,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         # Imported real clips take precedence over still images and online sources.
         if amv:
             available=[row for row in imported if row[0] not in failed_imports]
-            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts)
+            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts,diversity)
             if imported_row:
                 import random
                 asset=imported_row[0]
@@ -2563,7 +2611,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 if imported_row:
                     path=imported_row[0]
                     imported_used.add(path); last_anime=imported_row[3]; last_path=path
-                    series_key=norm(anime_credit_identity(path,last_anime)['anime'])
+                    series_key=diversity[0][path][0]
                     anime_counts[series_key]=anime_counts.get(series_key,0)+1
                     key=path.relative_to(usage_root).as_posix()
                     usage[key]=usage.get(key,0)+1
@@ -2598,7 +2646,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 asset=None; licensed_clip=False; online_row=None; offset=0; imported_row=None
                 if amv and attempt<3:
                     available=[row for row in imported if row[0] not in failed_imports]
-                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts)
+                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts,diversity)
                     if imported_row:
                         import random
                         asset=imported_row[0]
@@ -2617,7 +2665,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     if amv and imported_used:
         try: save_anime_usage(usage_root,usage)
         except OSError as exc: log('Não foi possível salvar histórico de clipes: '+str(exc)[:120])
-        log(f'AMV: {len(imported_used)} clipes locais diferentes usados nesta montagem.')
+        log(f'AMV: {len(imported_used)} clipes locais diferentes, {len(anime_counts)} animes identificados nesta montagem.')
     if local_visual_used and credits is not None:
         credits.append({'title':'Clipes/imagens da biblioteca local'+(' — grupos: '+', '.join(sorted(local_groups)) if local_groups else ''),'license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
     if open_used and credits is not None:

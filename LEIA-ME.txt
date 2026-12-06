@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.7
+KURO LYRICS — versão 3.21
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -12,8 +12,8 @@ Mac/Linux: instale Python 3.11 ou 3.12, com Tk e venv.
   No terminal, dentro da pasta extraída, execute: bash ABRIR_MAC_LINUX.sh
   No Linux, talvez seja preciso instalar python3-tk e python3-venv (ou
   os equivalentes da sua distribuição e versão Python).
-A primeira abertura instala as dependências. Não há transcrição por IA
-nem download de modelos para letras.
+A primeira abertura instala as dependências. A IA local pode baixar modelos
+para sincronizar tempos e analisar clipes; não reescreve as letras.
 Não é necessário instalar FFmpeg à parte na maioria dos computadores.
 
 2. CONECTAR O YOUTUBE (uma configuração inicial, feita por você)
@@ -581,3 +581,8 @@ Máximo: até 4 tarefas paralelas para clipes locais independentes (ação/neutr
 
 48. FESTA/DANÇA E NOTIFICAÇÕES (3.20)
 Notificação: detecta processo em primeiro plano no Windows (GetForegroundWindow + PID), fecha após 1000ms se aplicativo já ativo ou ao retornar; fora do app permanece até clique. Tenta WS_EX_NOACTIVATE para não roubar foco. Novo modo AMV (festa/dança) e seleção automática por palavras como baile, funk, festa, dança, putaria etc.; cortes em acentos musicais e cores vivas, prioriza dança com roupas, festas, apresentações musicais e pistas, sem classificação por sexualização dos personagens, sem inferir idade. Categorias adicionais CLIP/X-CLIP (danca, festa, palco, nao_festa, conflito) em softmax separado; mantém chaves/versões do cache e escores antigos, reconhece entradas antigas para render, análise complementar ao clicar IA completa para preencher categorias faltantes, com reutilização incremental. Se biblioteca não contiver cenas adequadas, pode usar alternativas, classificação aproximada, não garante adequação de conteúdo. Não testado Windows/modelos reais. Core c4ea3d72a996a1fa42834a3fc6278650b29fa94a, app 266da235771ccd33aa80c5e994e2f649b966f159.
+
+3.21 — AMV: seleção equilibrada por anime e episódio quando identificado,
+considerando histórico e afinidade visual. Clique no aviso de vídeo pronto
+para restaurar e abrir a janela do Kuro Lyrics; ao retornar ao aplicativo,
+o aviso continua fechando automaticamente. Caches anteriores preservados.

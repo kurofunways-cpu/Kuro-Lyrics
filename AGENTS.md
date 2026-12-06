@@ -1,6 +1,6 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.7**.
+Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.21**.
 Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
@@ -247,3 +247,6 @@ Informe os créditos oficiais desta música conforme a descrição e os metadado
 ```
 
 No Kuro Lyrics 3.20, colar o LRC no campo de letra e os créditos no botão Créditos... (campo de uma linha, separar informações por ` | `). Os créditos adicionais são independentes da marcação das cenas AMV. A IA do YouTube não está disponível em todos os vídeos; não garante exatidão dos tempos ou palavras. Nenhuma nova versão necessária para este fluxo manual.
+
+## Diversidade AMV e clique na notificação (3.21)
+Usuário relatou Coração de Gelo alternando A Silent Voice e Afro Samurai durante praticamente todo o vídeo. A seleção passa a ampliar candidatos de afinidade .25–.55 sem rótulo explícito oposto quando há menos de seis séries compatíveis entre fortes e moderadas; mantém preferência por evidência visual e fallback anterior. Escolhe primeiro série menos usada na montagem, evita a série imediatamente anterior quando há alternativa, pondera afinidade e média histórica de uso por clipe da série. Dentro da série, favorece episódios conhecidos menos usados na montagem e mantém rotação persistente por arquivo. Identidade usa metadados explícitos como créditos, tanto no modo paralelo quanto sequencial. Não garante personagens/cenários distintos nem número fixo de animes; depende da biblioteca e classificação. Log informa número de séries identificadas. Clique no aviso fecha e restaura/eleva a janela principal; tenta SetForegroundWindow e focus_force, sem manter janela sempre no topo. Fechamento automático continua sem ativar janela. Sem novas dependências ou invalidação dos caches. Objetivo do canal é entretenimento pessoal, não crescimento, SEO, monetização ou miniaturas. Revisão estática das alterações; ambiente local sem resolução DNS para clonar; compilação integral, testes de Windows e render real pendentes.
