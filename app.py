@@ -49,7 +49,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.13 — AMV aprimorado'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.14 — Notificações'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
@@ -457,6 +457,7 @@ class App(tk.Tk):
             target=core.new_output(audio); core.render_video(audio,cues,target,background,self.log,background_mode=mode,library=library,reading_mode=reading_mode,lyric_delay=delay,credit_title=search_title,credit_artist=search_artist,extra_credits=extra_credits,lyric_source=lyric_origin or source_info['label']); self.events.put(('video',(target,title))); self.events.put(('credits_used',None))
             try: core.register_video(audio,cues,target,mode)
             except Exception as exc: self.log('Registro de duplicados indisponível: '+str(exc)[:180])
+            self.events.put(('render_ready',target))
             core.finish_video(target,title,privacy,upload,local_replace,self.log,lambda url:self.events.put(('url',url)),*settings)
         self.launch(job)
     def publish_saved(self):
@@ -500,6 +501,54 @@ class App(tk.Tk):
         else: subprocess.Popen(['xdg-open',str(core.OUTPUT)])
     def open_url(self):
         if self.last_url: webbrowser.open(self.last_url)
+    def notify_render_ready(self,video):
+        """Notify once per completed render, independently of YouTube upload."""
+        self.status.set('Vídeo pronto! '+video.name)
+        self.log('Vídeo concluído: '+video.name)
+        if os.name!='nt':
+            self.bell()
+            return
+        try:
+            import winsound
+            winsound.PlaySound('SystemNotification',winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
+        except Exception:
+            try: self.bell()
+            except tk.TclError: pass
+        def balloon():
+            # The filename is data, never interpolated into PowerShell code.
+            env=os.environ.copy()
+            env['KURO_NOTIFICATION_TEXT']=video.stem[:180]+'\nSeu vídeo está pronto na pasta de vídeos.'
+            script=r'''
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$n = New-Object System.Windows.Forms.NotifyIcon
+try {
+    $n.Icon = [System.Drawing.SystemIcons]::Information
+    $n.Text = 'Kuro Lyrics'
+    $n.Visible = $true
+    $n.BalloonTipTitle = 'Kuro Lyrics - Video pronto!'
+    $n.BalloonTipText = $env:KURO_NOTIFICATION_TEXT
+    $n.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info
+    $n.ShowBalloonTip(10000)
+    for ($i=0; $i -lt 100; $i++) {
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+    }
+} finally {
+    $n.Visible = $false
+    $n.Dispose()
+}
+'''
+            try:
+                result=subprocess.run(['powershell.exe','-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',script],
+                                      env=env,capture_output=True,timeout=25,
+                                      creationflags=subprocess.CREATE_NO_WINDOW)
+                if result.returncode:
+                    self.log('Aviso visual do Windows indisponível; vídeo salvo normalmente.')
+            except Exception:
+                self.log('Aviso visual do Windows indisponível; vídeo salvo normalmente.')
+        threading.Thread(target=balloon,daemon=True).start()
+
     def poll(self):
         try:
             while True:
@@ -531,6 +580,7 @@ class App(tk.Tk):
                 elif kind=='pasted_used':
                     self.pasted_lyrics.configure(state='normal'); self.pasted_lyrics.delete('1.0','end'); self.pasted_lyrics.configure(state='disabled' if self.busy else 'normal')
                 elif kind=='credits_used': self.extra_credits=''
+                elif kind=='render_ready': self.notify_render_ready(value)
                 elif kind=='video': self.last_video=value
                 elif kind=='url': self.last_url=value; self.log('Publicado: '+value)
                 elif kind=='done': self.set_busy(False); self.status.set('Concluído! '+('Vídeo enviado ao YouTube.' if self.last_url else 'Arquivo salvo ou conta conectada.'))
