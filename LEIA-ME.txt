@@ -502,3 +502,17 @@ encontradas sem tempos compatíveis ainda exigem revisão da versão.
 Marque Revisar antes de gerar para conferir todos os tempos manualmente.
 A opção de envio ao YouTube não é modificada: deixe-a desmarcada se
 quiser assistir ao MP4 antes de publicar.
+
+39. AMV AÇÃO E ROMÂNTICO (3.13)
+Ação: cortes-alvo de 1,35 a 3,2 s conforme intensidade; busca acentos
+espectrais e ataques de graves, prefere clipes com movimento e nomes
+como fight/battle/luta, contraste e saturação um pouco maiores.
+Romântico: cortes-alvo de 3,8 a 6,4 s, preferência por frases e clipes
+calmos, nomes como romance/kiss/casal, maior continuidade de grupos
+por até três cenas, cores levemente quentes e fades muito curtos.
+A seleção analisa nomes/pastas e movimento medido, inclusive um trecho
+limitado do clipe escolhido; não reconhece semanticamente personagens,
+lutas ou casais. A rotação prioriza clipes adequados ao estilo; não
+necessariamente usa toda a biblioteca em cada estilo. Clipes locais
+curtos podem manter o quadro final em vez de repetir o trecho.
+A análise adicional pode aumentar o tempo de geração. Originais intactos.
