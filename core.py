@@ -1975,11 +1975,24 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     f"zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s={w}x{h}:fps=24")
             else:
                 inp=([] if imported_row else ['-stream_loop','-1'])+(['-ss',str(offset)] if licensed_clip or imported_row else [])+['-i',asset]
-                vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=24'
+                vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}'
+                if amv and profile=='acao' and seconds<=1.8:
+                    # Small speed boost on short accent-driven shots; no strobe.
+                    vf+=',setpts=(PTS-STARTPTS)/1.12'
+                    if index%3==0:
+                        vw=int(math.ceil(w*1.04/2)*2); vh=int(math.ceil(h*1.04/2)*2)
+                        vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)/2+4*sin(2*PI*t/0.55)*exp(-4*t)':y='(in_h-out_h)/2+3*sin(2*PI*t/0.4)*exp(-4*t)'"
+                elif amv and profile=='romance':
+                    # Gentle slow motion and a slow drift, rather than aggressive shaking.
+                    vf+=',setpts=(PTS-STARTPTS)/0.94'
+                    if index%2==0:
+                        vw=int(math.ceil(w*1.035/2)*2); vh=int(math.ceil(h*1.035/2)*2)
+                        vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)*(.35+.3*min(t/{seconds:.4f},1))':y='(in_h-out_h)/2'"
+                vf+=',fps=24'
                 # Avoid repeating the same shot inside a short scene. Pad a
                 # short local excerpt to the requested exact frame count.
                 if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
-            fade=min(.10,seconds/4) if not amv else min(.08,seconds/12) if profile=='romance' else 0 if profile=='acao' else (.10 if seconds>=4.5 else 0)
+            fade=min(.10,seconds/4) if not amv else (min(.20,seconds/8) if profile=='romance' and index==0 else 0) if profile in ('romance','acao') else (.10 if seconds>=4.5 else 0)
             saturation=1.10 if profile=='acao' else .90 if profile=='romance' else .95 if amv else .82
             contrast=1.13 if profile=='acao' else .95 if profile=='romance' else 1.0
             brightness=-.12 if profile=='acao' else -.08 if profile=='romance' else -.13
@@ -1987,7 +2000,21 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             if profile=='romance': vf+=',colorbalance=rs=.025:bs=-.025:rm=.025:bm=-.02'
             if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
             vf+=',format=yuv420p'
-            run_ffmpeg([*inp,'-an','-sn','-vf',vf,'-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip],cwd=temp)
+            output_args=['-an','-sn','-frames:v',frames,'-c:v','libx264','-preset','veryfast','-crf','22',clip]
+            if amv and profile=='romance' and index>0 and clips and seconds>=1:
+                # A short dissolve from the previous shot's final frame. This
+                # does not overlap or shorten the planned scene boundaries.
+                previous=temp/'amv_previous.png'
+                try:
+                    run_ffmpeg(['-sseof','-0.15','-i',clips[-1],'-an','-frames:v','1',previous],cwd=temp)
+                    transition=.18
+                    blend=f"[0:v]{vf},setpts=PTS-STARTPTS[current];[1:v]scale={w}:{h},fps=24,format=yuv420p,setsar=1[previous];[current][previous]blend=all_expr='A*min(T/{transition},1)+B*(1-min(T/{transition},1))':shortest=1[out]"
+                    run_ffmpeg([*inp,'-loop','1','-framerate','24','-i',previous,'-filter_complex_threads','1','-filter_complex',blend,'-map','[out]',*output_args],cwd=temp)
+                    return
+                except Exception as exc:
+                    log('Transição suave indisponível; usando corte simples: '+str(exc)[:70])
+                finally: previous.unlink(missing_ok=True)
+            run_ffmpeg([*inp,'-an','-sn','-vf',vf,*output_args[2:]],cwd=temp)
         source='Sol Levante (CC BY 4.0)' if licensed_clip else ('arte anime Wikimedia Commons' if amv else 'foto Wikimedia Commons') if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
         log(f'Fundo {index+1}/{len(scenes)} — {theme} ({source})')
         for attempt in range(4):
