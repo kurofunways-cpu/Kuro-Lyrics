@@ -2286,7 +2286,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                         rel=path.relative_to(usage_root).as_posix()
                         info=clip_index.get(path.relative_to(usage_root/'importados').as_posix(),{}) if path.is_relative_to(usage_root/'importados') else {}
                         parts=info.get('source_parts',[]) if isinstance(info,dict) else []
-                        identity=anime_credit_identity(path,imported_row[3],parts if isinstance(parts,list) else [])
+                        source_parts=list(parts) if isinstance(parts,list) else []
+                        source_parts.extend(path.relative_to(usage_root).parts[:-1])
+                        identity=anime_credit_identity(path,imported_row[3],source_parts)
                         timeline.append({**identity,'start_frame':start,'end_frame':end,'start':round(start/24,3),'end':round(end/24,3),'file':rel,'source_offset':round(offset,3)})
                 elif not online_row: local_visual_used=True
                 if online_row and credits is not None: credits.append(online_row)
