@@ -523,3 +523,19 @@ mostrar uma notificação do Windows, mesmo minimizado. O aviso ocorre
 antes de eventual envio ao YouTube, não em publicações de MP4 antigo.
 Não requer instalar dependência nova. O Windows pode silenciar ou
 ocultar notificações conforme suas configurações.
+
+41. IA VISUAL E EFEITOS AMV (3.15)
+Clique Analisar clipes (IA) para classificar a biblioteca local.
+Na primeira vez instala PyTorch CPU, Transformers e Pillow, caso faltem;
+reinicie quando o log solicitar e clique novamente. Depois baixa o modelo
+CLIP ViT-B/32. Pode ocupar vários GB. A análise usa quatro quadros por
+clipe, sem enviar imagens, salva afinidades em anime/.kuro_visual.json
+e reaproveita o cache em todas as montagens; novos/alterados clipes
+precisam de nova análise. A classificação é aproximada, não identifica
+personagens ou casais específicos nem entende movimento temporal.
+Ação usa afinidades luta/impacto/corrida e, em cenas curtas, velocidade
+1,12x e movimento de câmera sutil. Romance prefere beijo/abraço/casal,
+com desaceleração 0,94x, deriva suave e dissolução de 0,18 s a partir de
+um quadro próximo ao fim da cena anterior. Não é crossfade integral
+entre duas cenas em movimento. Letras e áudio não sofrem esses efeitos.
+Sem cache visual a montagem continua com nomes/movimento.
