@@ -1795,13 +1795,16 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     visual=visual or {}; temporal=temporal or {}
     def affinity(row):
         path=row[0]
-        if path in temporal: return amv_video_affinity(temporal[path],profile,theme)
+        if path in temporal:
+            needed=seconds*(1.12 if profile=='acao' and seconds<=1.8 else .94 if profile=='romance' else 1.)
+            eligible=[window for window in temporal[path] if window[1]-window[0]>=needed-.01]
+            return amv_video_affinity(eligible,profile,theme)
         return amv_visual_affinity(visual.get(path),profile,theme)
     if profile in ('acao','romance'):
         # Prefer strong visual evidence without treating CLIP similarity as certainty.
         confident=[row for row in rows if affinity(row)>=.55]
         if confident: rows=confident
-    if profile in ('acao','romance'):
+    if profile in ('acao','romance') and not confident:
         preferred=[row for row in rows if labels[row[0]][0 if profile=='acao' else 1]]
         safe=[row for row in rows if not labels[row[0]][1 if profile=='acao' else 0]]
         # When explicit labels exist, strongly prefer them. Otherwise use visual motion.
