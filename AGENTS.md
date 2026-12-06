@@ -224,3 +224,26 @@ Máximo: até 4 tarefas paralelas para clipes locais independentes (ação/neutr
 
 ## Festa/dança e notificações (3.20)
 Notificação: detecta processo em primeiro plano no Windows (GetForegroundWindow + PID), fecha após 1000ms se aplicativo já ativo ou ao retornar; fora do app permanece até clique. Tenta WS_EX_NOACTIVATE para não roubar foco. Novo modo AMV (festa/dança) e seleção automática por palavras como baile, funk, festa, dança, putaria etc.; cortes em acentos musicais e cores vivas, prioriza dança com roupas, festas, apresentações musicais e pistas, sem classificação por sexualização dos personagens, sem inferir idade. Categorias adicionais CLIP/X-CLIP (danca, festa, palco, nao_festa, conflito) em softmax separado; mantém chaves/versões do cache e escores antigos, reconhece entradas antigas para render, análise complementar ao clicar IA completa para preencher categorias faltantes, com reutilização incremental. Se biblioteca não contiver cenas adequadas, pode usar alternativas, classificação aproximada, não garante adequação de conteúdo. Não testado Windows/modelos reais. Core c4ea3d72a996a1fa42834a3fc6278650b29fa94a, app 266da235771ccd33aa80c5e994e2f649b966f159.
+
+## Atalho de conversa `.1` (06/12/2026)
+Quando o usuário enviar apenas `.1`, responder em português com os dois comandos abaixo, separados em blocos copiáveis, sem pedir confirmação. São prompts para a IA do YouTube, não comandos do aplicativo. Não juntar a solicitação de letra e créditos. Usar letras de fontes autorizadas e respeitar indisponibilidade/recusas do serviço. Não integrar API paga nem alterar o código do aplicativo para esse fluxo.
+
+**Letra sincronizada:**
+
+```text
+Envie novamente a letra com os tempos de início e fim de cada verso no formato LRC, como texto puro dentro de um bloco de código. Não utilize links nem timestamps clicáveis.
+
+Formato:
+[01:35.00] Letra do verso
+[01:40.00]
+
+Preserve todas as palavras da letra.
+```
+
+**Créditos da música:**
+
+```text
+Informe os créditos oficiais desta música conforme a descrição e os metadados do vídeo: título, artista, álbum, participações, compositores, produtor musical, gravadora e ano de lançamento. Não invente informações.
+```
+
+No Kuro Lyrics 3.20, colar o LRC no campo de letra e os créditos no botão Créditos... (campo de uma linha, separar informações por ` | `). Os créditos adicionais são independentes da marcação das cenas AMV. A IA do YouTube não está disponível em todos os vídeos; não garante exatidão dos tempos ou palavras. Nenhuma nova versão necessária para este fluxo manual.
