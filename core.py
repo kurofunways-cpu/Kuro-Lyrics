@@ -26,6 +26,102 @@ def ffmpeg_path():
     import imageio_ffmpeg
     return shutil.which('ffmpeg') or imageio_ffmpeg.get_ffmpeg_exe()
 
+PERFORMANCE_MODES=('Econômico','Equilibrado','Máximo')
+_performance_mode='Máximo'
+_fast_encode=False
+_cuda_dll_handles=[]
+
+def configure_performance(mode='Máximo',fast_encode=False):
+    global _performance_mode,_fast_encode
+    _performance_mode=mode if mode in PERFORMANCE_MODES else 'Máximo'
+    _fast_encode=bool(fast_encode)
+
+def performance_threads():
+    cap={'Econômico':4,'Equilibrado':8,'Máximo':12}[_performance_mode]
+    return max(1,min(cap,os.cpu_count() or 2))
+
+def torch_device(torch,log):
+    torch.set_num_threads(performance_threads())
+    if _performance_mode!='Econômico':
+        try:
+            if torch.cuda.is_available():
+                device=torch.device('cuda:0')
+                # Probe actual CUDA execution, not just driver enumeration.
+                torch.ones(1,device=device).add_(1).cpu()
+                log(f'Desempenho: {torch.cuda.get_device_name(device)} (CUDA, FP32); CPU {performance_threads()} threads.')
+                return device
+        except Exception as exc:
+            log('CUDA indisponível: '+str(exc)[:180])
+        if not getattr(torch.version,'cuda',None):
+            log('PyTorch instalado sem CUDA. Use Preparar GPU para habilitar a NVIDIA.')
+    log(f'Desempenho: CPU, {performance_threads()} threads.')
+    return torch.device('cpu')
+
+def prepare_gpu(log=print):
+    """Explicit installation, only in the app environment; restart after pip."""
+    import sys
+    if os.name!='nt': raise RuntimeError('Preparação automática de GPU disponível no Windows.')
+    kwargs={'capture_output':True,'text':True,'encoding':'utf-8','errors':'replace','timeout':2400,'creationflags':subprocess.CREATE_NO_WINDOW}
+    probe=subprocess.run(['nvidia-smi','--query-gpu=name,driver_version','--format=csv,noheader'],**{**kwargs,'timeout':20})
+    if probe.returncode or not probe.stdout.strip(): raise RuntimeError('GPU NVIDIA não detectada pelo nvidia-smi. Verifique o driver.')
+    log('NVIDIA: '+probe.stdout.strip()[:300])
+    log('Verificando PyTorch CUDA em processo separado...')
+    check=subprocess.run([sys.executable,'-c','import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0)); print(torch.ones(1,device="cuda").cpu())'],**{**kwargs,'timeout':90})
+    if check.returncode:
+        log('Instalando PyTorch CUDA 12.8 pelo índice oficial. Download de vários GB; modelos e caches serão preservados.')
+        proc=subprocess.run([sys.executable,'-m','pip','install','--upgrade','torch>=2.6,<3','--index-url','https://download.pytorch.org/whl/cu128'],**kwargs)
+        if proc.returncode: raise RuntimeError('Instalação CUDA: '+(proc.stderr or proc.stdout)[-1200:])
+        check=subprocess.run([sys.executable,'-c','import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0)); print(torch.ones(1,device="cuda").cpu())'],**{**kwargs,'timeout':90})
+    if check.returncode: raise RuntimeError('CUDA ainda indisponível. Verifique o driver NVIDIA e a versão do Python: '+(check.stderr or check.stdout)[-1200:])
+    log('GPU verificada: '+check.stdout.strip()[:300])
+    log('Feche e abra o Kuro Lyrics antes de usar as IAs com CUDA.')
+
+def whisper_cuda_ready(log):
+    if _performance_mode=='Econômico': return False
+    try:
+        # Windows CTranslate2 needs CUDA 12/cuDNN 9 libraries. Expose the
+        # installed PyTorch runtime in this process only, not system PATH.
+        import torch
+        if not torch.cuda.is_available(): return False
+        if os.name=='nt':
+            lib=Path(torch.__file__).resolve().parent/'lib'
+            if lib.is_dir():
+                if str(lib) not in os.environ.get('PATH','').split(os.pathsep):
+                    os.environ['PATH']=str(lib)+os.pathsep+os.environ.get('PATH','')
+                if hasattr(os,'add_dll_directory') and not _cuda_dll_handles:
+                    _cuda_dll_handles.append(os.add_dll_directory(str(lib)))
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count()>0 and 'float16' in ctranslate2.get_supported_compute_types('cuda')
+    except Exception as exc:
+        log('Whisper CUDA indisponível: '+str(exc)[:180])
+        return False
+
+def visual_forward(model,inputs,torch,device,log):
+    """Keep FP32 inference; retry on CPU after CUDA execution failure."""
+    try:
+        with torch.inference_mode():
+            result=model(**{k:v.to(device) for k,v in inputs.items()})
+        return result,device
+    except Exception as exc:
+        if device.type!='cuda': raise
+        log('Falha de GPU; repetindo inferência na CPU: '+str(exc)[:180])
+    device=torch.device('cpu')
+    model.to(device)
+    torch.cuda.empty_cache()
+    with torch.inference_mode():
+        return model(**inputs),device
+
+def load_visual_device(model,torch,log):
+    device=torch_device(torch,log)
+    try: model.to(device)
+    except Exception as exc:
+        if device.type!='cuda': raise
+        log('Modelo não coube na GPU; usando CPU: '+str(exc)[:180])
+        device=torch.device('cpu')
+        model.to(device)
+        torch.cuda.empty_cache()
+    return device
+
 def run_ffmpeg(args, cwd=None):
     cmd = [ffmpeg_path(), '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', *map(str,args)]
     kwargs = {'cwd': cwd, 'capture_output': True, 'text': True, 'encoding': 'utf-8', 'errors': 'replace'}
@@ -756,10 +852,33 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
         import importlib
         importlib.invalidate_caches()
         from faster_whisper import WhisperModel
-    log(f'Carregando modelo {model_size} (CPU). Na primeira vez, baixa o modelo; áudio permanece local.')
-    model=WhisperModel(model_size,device='cpu',compute_type='int8',
-                       cpu_threads=max(1,min(6,os.cpu_count() or 2)),
-                       download_root=str(ROOT/'modelos'/'whisper'))
+    # Keep model and recognition parameters. CUDA uses float16 rather than CPU int8.
+    backend='cuda' if whisper_cuda_ready(log) else 'cpu'
+    def open_model(device):
+        log(f'Carregando modelo {model_size} ({device.upper()}); áudio permanece local.')
+        return WhisperModel(model_size,device=device,compute_type='float16' if device=='cuda' else 'int8',
+                            cpu_threads=performance_threads(),download_root=str(ROOT/'modelos'/'whisper'))
+    try: model=open_model(backend)
+    except Exception as exc:
+        if backend!='cuda': raise
+        log('Whisper GPU indisponível; usando CPU: '+str(exc)[:180])
+        backend='cpu'
+        model=open_model(backend)
+    def recognize(samples_in):
+        nonlocal model,backend
+        def run():
+            segments,_=model.transcribe(samples_in,language=language,word_timestamps=True,
+                                       beam_size=5,condition_on_previous_text=False,vad_filter=False)
+            # Materialize before returning: a lazy CUDA error must not duplicate words.
+            return list(segments)
+        try: return run()
+        except Exception as exc:
+            if backend!='cuda': raise
+            log('Falha durante Whisper GPU; repetindo áudio na CPU: '+str(exc)[:180])
+        model=None
+        backend='cpu'
+        model=open_model(backend)
+        return run()
     recognized=[]
     with tempfile.TemporaryDirectory(prefix='kuro_align_') as folder:
         wav=Path(folder)/'voice.wav'
@@ -778,8 +897,7 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
         def recognize_window(begin,end):
             first=max(0,round(begin*16000)); last=min(len(samples),round(end*16000))
             if last<=first: return []
-            segments,_=model.transcribe(samples[first:last],language=language,word_timestamps=True,
-                                       beam_size=5,condition_on_previous_text=False,vad_filter=False)
+            segments=recognize(samples[first:last])
             offset=first/16000
             return [(str(w.word),float(w.start)+offset,float(w.end)+offset,float(w.probability))
                     for segment in segments for w in segment.words or []]
@@ -787,8 +905,7 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
             result,count,total=complete_pending_times(text,duration,recognize_window,log)
             log(f'Sincronização: {count}/{total} versos marcados; tempos anteriores preservados.')
             return result,count,total
-        segments,_=model.transcribe(samples,language=language,word_timestamps=True,
-                                    beam_size=5,condition_on_previous_text=False,vad_filter=False)
+        segments=recognize(samples)
         last_percent=-10
         for segment in segments:
             for word in segment.words or []:
@@ -1574,10 +1691,10 @@ def classify_anime_library(library,log=print):
         log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em IA imagens ou IA completa.')
         return 'restart'
     log('Carregando CLIP local (primeiro uso baixa o modelo; nenhum clipe será enviado).')
-    torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
     cache=str(ROOT/'modelos'/'visual')
     processor=CLIPProcessor.from_pretrained(AMV_VISUAL_MODEL,cache_dir=cache,trust_remote_code=False)
-    model=CLIPModel.from_pretrained(AMV_VISUAL_MODEL,cache_dir=cache,trust_remote_code=False).eval().to('cpu')
+    model=CLIPModel.from_pretrained(AMV_VISUAL_MODEL,cache_dir=cache,trust_remote_code=False).eval().float()
+    device=load_visual_device(model,torch,log)
     keys=list(AMV_VISUAL_PROMPTS); prompts=list(AMV_VISUAL_PROMPTS.values())
     done=0; failed=0
     with tempfile.TemporaryDirectory(prefix='kuro_visual_') as folder:
@@ -1596,8 +1713,9 @@ def classify_anime_library(library,log=print):
                         with Image.open(frame) as img: images.append(img.convert('RGB'))
                 if not images: raise ValueError('Sem quadros disponíveis.')
                 inputs=processor(text=prompts,images=images,return_tensors='pt',padding=True)
-                with torch.inference_mode():
-                    probabilities=model(**inputs).logits_per_image.softmax(dim=1).mean(dim=0).tolist()
+                result,device=visual_forward(model,inputs,torch,device,log)
+                probabilities=result.logits_per_image.softmax(dim=1).mean(dim=0).tolist()
+                del result
                 scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
                 if signature!=amv_visual_signature(path): raise ValueError('Clipe alterado durante análise.')
                 entries[path.relative_to(root).as_posix()]={'signature':signature,'scores':scores}
@@ -1698,10 +1816,10 @@ def classify_anime_video_library(library,log=print):
         log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em IA de vídeo ou IA completa.')
         return 'restart'
     log('Carregando X-CLIP local (primeiro uso baixa o modelo; vídeos não são enviados).')
-    torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
     cache=str(ROOT/'modelos'/'visual')
     tokenizer=AutoTokenizer.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False)
-    model=XCLIPModel.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False).eval().to('cpu')
+    model=XCLIPModel.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False).eval().float()
+    device=load_visual_device(model,torch,log)
     keys=list(AMV_VISUAL_PROMPTS); prompts=list(AMV_VISUAL_PROMPTS.values())
     tokens=tokenizer(prompts,return_tensors='pt',padding=True,truncation=True,max_length=77)
     text_inputs={k:tokens[k] for k in ('input_ids','attention_mask') if k in tokens}
@@ -1736,8 +1854,9 @@ def classify_anime_video_library(library,log=print):
                     frames=frames[np.linspace(0,count-1,8).round().astype(int)]
                     pixels=torch.from_numpy(np.ascontiguousarray(frames)).permute(0,3,1,2).unsqueeze(0).float()/255.
                     pixels=((pixels-mean)/std).contiguous()
-                    with torch.inference_mode():
-                        probabilities=model(pixel_values=pixels,**text_inputs).logits_per_video.softmax(dim=1)[0].tolist()
+                    result,device=visual_forward(model,{'pixel_values':pixels,**text_inputs},torch,device,log)
+                    probabilities=result.logits_per_video.softmax(dim=1)[0].tolist()
+                    del result
                     scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
                     if len(scores)!=len(keys) or not all(math.isfinite(v) for v in scores.values()):
                         raise ValueError('Resultado visual inválido.')
@@ -2380,7 +2499,19 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         partial=dest.with_name(dest.stem+'.partial.mp4')
         log('Renderizando o vídeo MP4...')
         try:
-            run_ffmpeg([*visual,'-i',audio,'-map','0:v:0','-map','1:a:0','-vf',vf,'-c:v','libx264','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',partial], cwd=temp)
+            prefix=[*visual,'-i',audio,'-map','0:v:0','-map','1:a:0','-vf',vf]
+            suffix=['-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',partial]
+            encoded=False
+            if _fast_encode and _performance_mode!='Econômico':
+                try:
+                    log('Renderização rápida opcional: NVIDIA NVENC (qualidade visual semelhante, não idêntica).')
+                    run_ffmpeg([*prefix,'-c:v','h264_nvenc','-preset','p7','-tune','hq','-rc','vbr','-cq','18','-b:v','0',*suffix],cwd=temp)
+                    encoded=True
+                except RuntimeError as exc:
+                    partial.unlink(missing_ok=True)
+                    log('NVENC indisponível; voltando ao x264: '+str(exc)[-240:])
+            if not encoded:
+                run_ffmpeg([*prefix,'-c:v','libx264','-preset','veryfast','-crf','20',*suffix],cwd=temp)
             # Keep attribution outside the picture, and save it before the
             # video is eligible for automatic upload or duplicate replacement.
             if not smart and background:
