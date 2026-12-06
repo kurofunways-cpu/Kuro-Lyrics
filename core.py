@@ -1159,7 +1159,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 AMV_MODE='AMV (anime)'
 AMV_ROMANCE='AMV (romântico)'
 AMV_ACTION='AMV (ação)'
-AMV_MODES=(AMV_MODE,AMV_ROMANCE,AMV_ACTION)
+AMV_PARTY='AMV (festa/dança)'
+AMV_MODES=(AMV_MODE,AMV_ROMANCE,AMV_ACTION,AMV_PARTY)
 BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)',*AMV_MODES)
 BACKGROUND_ROOT=ROOT/'fundos'
 THEMES={
@@ -1631,6 +1632,25 @@ AMV_VISUAL_PROMPTS={
     'calmo':'an anime scene of quiet conversation or a calm character',
     'outro':'an ordinary anime scene with no clear action or romance',
 }
+AMV_BASE_KEYS=tuple(AMV_VISUAL_PROMPTS)
+AMV_PARTY_PROMPTS={
+    'danca':'an anime scene of fully clothed people dancing to music, upbeat dance choreography',
+    'festa':'an anime scene of a lively music party, colorful dance floor or concert crowd',
+    'palco':'an anime scene of musicians or dancers performing on a stage with colorful lights',
+    'nao_festa':'an ordinary anime scene without dancing, a party or music performance',
+    'conflito':'an anime scene of fighting, violence or distressed characters',
+}
+AMV_VISUAL_PROMPTS.update(AMV_PARTY_PROMPTS)
+
+def amv_has_party_scores(scores):
+    return all(k in scores for k in AMV_PARTY_PROMPTS)
+
+def amv_split_probabilities(logits,average=False):
+    # Separate softmax groups so adding dance labels does not dilute existing affinities.
+    base=logits[...,:len(AMV_BASE_KEYS)].softmax(dim=-1)
+    party=logits[...,len(AMV_BASE_KEYS):].softmax(dim=-1)
+    if average: return base.mean(dim=0).tolist()+party.mean(dim=0).tolist()
+    return base[0].tolist()+party[0].tolist()
 
 
 def amv_visual_signature(path):
@@ -1678,8 +1698,8 @@ def classify_anime_library(library,log=print):
         log('Nenhum clipe local para analisar.'); return
     entries=read_amv_visual(root)
     valid=amv_visual_entries(root,pool)
-    pending=[row for row in pool if row[0] not in valid]
-    log(f'IA visual: {len(valid)} clipes em cache, {len(pending)} para analisar.')
+    pending=[row for row in pool if not amv_has_party_scores(valid.get(row[0],{}))]
+    log(f'IA visual: {len(valid)} clipes em cache, {len(pending)} novos ou com categorias de festa pendentes.')
     if not pending: return
     try:
         import torch
@@ -1721,10 +1741,11 @@ def classify_anime_library(library,log=print):
                 if not images: raise ValueError('Sem quadros disponíveis.')
                 inputs=processor(text=prompts,images=images,return_tensors='pt',padding=True)
                 result,device=visual_forward(model,inputs,torch,device,log)
-                probabilities=result.logits_per_image.softmax(dim=1).mean(dim=0).tolist()
+                probabilities=amv_split_probabilities(result.logits_per_image,average=True)
                 del result
                 scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
                 if signature!=amv_visual_signature(path): raise ValueError('Clipe alterado durante análise.')
+                if path in valid: scores.update({k:valid[path][k] for k in AMV_BASE_KEYS if k in valid[path]})
                 entries[path.relative_to(root).as_posix()]={'signature':signature,'scores':scores}
                 done+=1
                 if done%10==0: save_amv_visual(root,entries)
@@ -1739,6 +1760,7 @@ def classify_anime_library(library,log=print):
 
 def amv_visual_affinity(scores,profile,theme=''):
     if not scores: return 0.
+    if profile=='festa': return sum(scores.get(k,0.) for k in ('danca','festa','palco'))
     if profile=='acao': return sum(scores.get(k,0.) for k in ('luta','impacto','corrida'))
     if profile=='romance':
         romantic=sum(scores.get(k,0.) for k in ('beijo','abraco','casal'))
@@ -1789,7 +1811,7 @@ def amv_video_entries(root,pool):
                 if not (math.isfinite(a) and math.isfinite(b) and 0<=a<b and b-a<=8.01): continue
                 if duration is not None and b>duration+.05: continue
                 scores={k:float(v) for k,v in w['scores'].items() if k in AMV_VISUAL_PROMPTS and isinstance(v,(int,float)) and math.isfinite(v) and 0<=v<=1}
-                if len(scores)==len(AMV_VISUAL_PROMPTS):
+                if all(k in scores for k in AMV_BASE_KEYS):
                     windows.append((a,b,scores))
             if windows: valid[path]=windows
         except (OSError,ValueError,AttributeError,TypeError,KeyError): continue
@@ -1805,8 +1827,8 @@ def classify_anime_video_library(library,log=print):
         log('Nenhum clipe local para analisar.'); return
     entries=read_amv_video(root)
     valid=amv_video_entries(root,pool)
-    pending=[row for row in pool if row[0] not in valid]
-    log(f'IA de vídeo: {len(valid)} clipes em cache, {len(pending)} para analisar.')
+    pending=[row for row in pool if row[0] not in valid or any(not amv_has_party_scores(w[2]) for w in valid[row[0]])]
+    log(f'IA de vídeo: {len(valid)} clipes em cache, {len(pending)} novos ou com categorias de festa pendentes.')
     if not pending: return
     try:
         import numpy as np
@@ -1862,12 +1884,15 @@ def classify_anime_video_library(library,log=print):
                     pixels=torch.from_numpy(np.ascontiguousarray(frames)).permute(0,3,1,2).unsqueeze(0).float()/255.
                     pixels=((pixels-mean)/std).contiguous()
                     result,device=visual_forward(model,{'pixel_values':pixels,**text_inputs},torch,device,log)
-                    probabilities=result.logits_per_video.softmax(dim=1)[0].tolist()
+                    probabilities=amv_split_probabilities(result.logits_per_video)
                     del result
                     scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
                     if len(scores)!=len(keys) or not all(math.isfinite(v) for v in scores.values()):
                         raise ValueError('Resultado visual inválido.')
-                    windows.append({'start':start,'end':round(min(duration,start+span),3),'scores':scores})
+                    end=round(min(duration,start+span),3)
+                    old=next((v for a,b,v in valid.get(path,[]) if abs(a-start)<.001 and abs(b-end)<.001),None)
+                    if old: scores.update({k:old[k] for k in AMV_BASE_KEYS if k in old})
+                    windows.append({'start':start,'end':end,'scores':scores})
                     best=max(scores,key=scores.get)
                     log(f'IA de vídeo {index}/{len(pending)} | trecho {n}/{len(planned)}: {path.name[:55]} — {best}')
                 if signature!=amv_visual_signature(path): raise ValueError('Clipe alterado durante análise.')
@@ -1903,7 +1928,7 @@ def amv_video_affinity(windows,profile,theme=''):
 
 def amv_video_offset(windows,duration,seconds,profile,theme=''):
     """Prefer a classified interval long enough for the planned shot."""
-    if profile not in ('acao','romance') or not windows: return None
+    if profile not in ('acao','romance','festa') or not windows: return None
     needed=seconds*(1.12 if profile=='acao' and seconds<=1.8 else .94 if profile=='romance' else 1.)
     choices=[]
     for a,b,scores in windows:
@@ -1952,11 +1977,24 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
                 return .65*video_score+.35*amv_visual_affinity(visual[path],profile,theme)
             if eligible: return video_score
         return amv_visual_affinity(visual.get(path),profile,theme)
+    if profile=='festa':
+        # Prioritize actual dance/music scenes; never rank characters by sexual appearance.
+        confident=[row for row in rows if affinity(row)>=.55]
+        if confident: rows=confident
+        else:
+            hinted=[row for row in rows if set(norm(row[0].stem+' '+row[0].parent.name+' '+row[3]).split())&set('dance dancing danca festa party concert show palco musica music'.split())]
+            if hinted: rows=hinted
+            else:
+                scored=[row for row in rows if affinity(row)>=.25]
+                if scored: rows=scored
+                else:
+                    calm=[row for row in rows if not labels[row[0]][0] and amv_visual_affinity(visual.get(row[0]),'acao')<.45]
+                    if calm: rows=calm
     if profile in ('acao','romance'):
         # Prefer strong visual evidence without treating CLIP similarity as certainty.
         confident=[row for row in rows if affinity(row)>=.55]
         if confident: rows=confident
-    if profile in ('acao','romance') and anime_counts:
+    if profile in ('acao','romance','festa') and anime_counts:
         # Prefer diversity among suitable clips, not arbitrary unrelated clips.
         def series(row): return norm(anime_credit_identity(row[0],row[3])['anime'])
         groups={series(row) for row in rows}
@@ -2051,7 +2089,10 @@ def amv_clip_offset(row,seconds,temp,profile,threads=None):
 def amv_profile(cues,mode):
     if mode==AMV_ROMANCE: return 'romance'
     if mode==AMV_ACTION: return 'acao'
+    if mode==AMV_PARTY: return 'festa'
     words=norm(' '.join(c.text for c in cues)).split()
+    party=set('baile funk festa danca dancar dancando rebola rebolar rebolando balada putaria sexy sensual pista DJ'.casefold().split())
+    if sum(w in party for w in words)>=2 or 'baile' in words and 'favela' in words: return 'festa'
     romantic=set(('amor amar amo amei amada amado coracao beijo beijar carinho paixao saudade abraco casal namorar sorriso sentir falta love kiss heart lonely romance darling').split())
     action=set(THEMES['acao'].split())
     romance_score=sum(w in romantic for w in words)
@@ -2082,7 +2123,7 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
             bass=np.mean(spectrum[:,1:10],axis=1)
             bass_attack=np.maximum(0,np.diff(bass))
             bass_scale=max(1e-5,float(np.quantile(bass_attack,.90)))
-            accent=flux/scale+.25*change+(.65 if profile=='acao' else .25)*bass_attack/bass_scale
+            accent=flux/scale+.25*change+(.65 if profile in ('acao','festa') else .25)*bass_attack/bass_scale
             threshold=max(.12,float(np.quantile(accent,.78)))
             peak_idx=np.flatnonzero((accent[1:-1]>=accent[:-2]) & (accent[1:-1]>=accent[2:]) & (accent[1:-1]>=threshold))+1
             peaks=(peak_idx+1)*.05; strengths=accent[peak_idx]
@@ -2095,15 +2136,15 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
         current=float(np.mean(energy[i:i+50])) if len(energy[i:i+50]) else 0
         intense=median>1e-5 and current>median*1.20
         quiet=median>1e-5 and current<median*.65
-        target=(1.35 if intense else 2.15 if not quiet else 3.2) if profile=='acao' else (3.8 if intense else 5.4 if not quiet else 6.4) if profile=='romance' else (2.8 if intense else 4.5)
+        target=(1.35 if intense else 2.15 if not quiet else 3.2) if profile=='acao' else (1.8 if intense else 2.8 if not quiet else 4.0) if profile=='festa' else (3.8 if intense else 5.4 if not quiet else 6.4) if profile=='romance' else (2.8 if intense else 4.5)
         proposed=min(total,start+round(target*24))
         if proposed<total and peaks.size:
-            tolerance=.32 if profile=='acao' else .5
+            tolerance=.32 if profile in ('acao','festa') else .5
             close=np.flatnonzero(abs(peaks-proposed/24)<=tolerance)
             if close.size:
                 distance=abs(peaks[close]-proposed/24)/tolerance
                 rank=strengths[close]/max(1e-5,float(np.max(strengths[close])))
-                choice=close[int(np.argmax(rank*(.8 if profile=='acao' else .4)-distance*.65))]
+                choice=close[int(np.argmax(rank*(.8 if profile in ('acao','festa') else .4)-distance*.65))]
                 proposed=int(round(float(peaks[choice])*24))
         if profile=='romance' and proposed<total:
             # Preserve the emotional phrasing when a lyric boundary is nearby.
@@ -2114,7 +2155,8 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
         a,b=start/24,end/24
         text=' '.join(c.text for c in cues if c.start<b and c.end>a)
         theme=theme_for(text)
-        if profile=='acao' and theme not in ('acao','festa','noite','cidade'): theme='acao'
+        if profile=='festa': theme='festa'
+        elif profile=='acao' and theme not in ('acao','festa','noite','cidade'): theme='acao'
         elif profile=='romance' and theme not in ('amor','tristeza','chuva','noite','natureza','sonho'): theme='amor'
         elif theme=='abstrato' and scenes and text.strip(): theme=scenes[-1][2]
         scenes.append((start,end,theme)); start=end
@@ -2289,7 +2331,7 @@ def encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,i
         # short local excerpt to the requested exact frame count.
         if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
     fade=min(.10,seconds/4) if not amv else (min(.20,seconds/8) if profile=='romance' and index==0 else 0) if profile in ('romance','acao') else (.10 if seconds>=4.5 else 0)
-    saturation=1.10 if profile=='acao' else .90 if profile=='romance' else .95 if amv else .82
+    saturation=1.10 if profile in ('acao','festa') else .90 if profile=='romance' else .95 if amv else .82
     contrast=1.13 if profile=='acao' else .95 if profile=='romance' else 1.0
     brightness=-.12 if profile=='acao' else -.08 if profile=='romance' else -.13
     vf+=f',setsar=1,eq=brightness={brightness}:saturation={saturation}:contrast={contrast}'
@@ -2419,7 +2461,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     profile=amv_profile(cues,mode) if amv else 'neutro'
     if amv:
         root=prepare_amv_library(root)
-        log('AMV: estilo '+{'romance':'romântico','acao':'ação','neutro':'equilibrado'}[profile])
+        log('AMV: estilo '+{'romance':'romântico','acao':'ação','festa':'festa/dança','neutro':'equilibrado'}[profile])
     scenes=amv_scenes(audio,temp,cues,duration,log,profile) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
     local_groups=set(); local_visual_used=False; anime_counts={}
