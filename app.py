@@ -50,7 +50,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.19.1 — Diagnóstico NVENC'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.20 — Festa e dança'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -423,7 +423,7 @@ class App(tk.Tk):
         mode=self.background_mode.get(); library=self.background_library.get() or None
         audio=Path(p); background=self.background.get() or None; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
         if mode in core.AMV_MODES:
-            self.log('AMV: estilo automático, romântico ou ação; cortes adaptados ao áudio e clipes autorizados.')
+            self.log('AMV: estilo automático, romântico, ação ou festa/dança; cortes adaptados ao áudio e clipes autorizados.')
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         settings=self.playlist_settings() if upload else (self.playlist_mode.get(),self.playlist_manual.get())
         if settings is None: return
@@ -542,8 +542,31 @@ class App(tk.Tk):
         else: subprocess.Popen(['xdg-open',str(core.OUTPUT)])
     def open_url(self):
         if self.last_url: webbrowser.open(self.last_url)
+    def notification_app_active(self,popup=None):
+        """Check real foreground ownership, excluding the notice itself."""
+        try:
+            if os.name=='nt':
+                import ctypes
+                from ctypes import wintypes
+                user32=ctypes.windll.user32
+                user32.GetForegroundWindow.restype=wintypes.HWND
+                user32.GetAncestor.argtypes=[wintypes.HWND,wintypes.UINT]
+                user32.GetAncestor.restype=wintypes.HWND
+                user32.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+                hwnd=user32.GetForegroundWindow()
+                if not hwnd: return False
+                pid=wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+                if pid.value!=os.getpid(): return False
+                if popup is not None and hwnd==user32.GetAncestor(popup.winfo_id(),2): return False
+                return True
+            focus=self.focus_displayof()
+            return focus is not None and (popup is None or focus.winfo_toplevel()!=popup)
+        except Exception: return False
+
     def show_notification(self,title,message):
-        """Nonmodal, persistent local notification; all of its surface dismisses it."""
+        """Dismiss on click, or after one second while the app is in foreground."""
+        initially_active=self.notification_app_active()
         popup=None
         try:
             popup=tk.Toplevel(self)
@@ -580,9 +603,34 @@ class App(tk.Tk):
             height=popup.winfo_reqheight()
             x=max(left,right-width-18); y=max(top,bottom-height-18)
             popup.geometry(f'{width}x{height}+{x}+{y}')
+            if os.name=='nt':
+                try:
+                    import ctypes
+                    from ctypes import wintypes
+                    user32=ctypes.windll.user32
+                    user32.GetAncestor.argtypes=[wintypes.HWND,wintypes.UINT]
+                    user32.GetAncestor.restype=wintypes.HWND
+                    hwnd=user32.GetAncestor(popup.winfo_id(),2)
+                    user32.GetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int]
+                    user32.SetWindowLongW.argtypes=[wintypes.HWND,ctypes.c_int,ctypes.c_long]
+                    if hwnd:
+                        style=user32.GetWindowLongW(hwnd,-20)
+                        user32.SetWindowLongW(hwnd,-20,style|0x08000000) # WS_EX_NOACTIVATE
+                except Exception: pass
             popup.deiconify()
             popup.lift()
-            self.log('Notificação visual exibida; clique nela para fechar.')
+            if initially_active:
+                popup.after(1000,dismiss)
+                self.log('Notificação visual exibida; fechamento automático em 1 segundo.')
+            else:
+                def check_foreground():
+                    if not popup.winfo_exists(): return
+                    if self.notification_app_active(popup):
+                        popup.after(1000,dismiss)
+                    else:
+                        popup.after(250,check_foreground)
+                popup.after(250,check_foreground)
+                self.log('Notificação visual exibida; clique para fechar ou volte ao Kuro Lyrics.')
         except Exception as exc:
             if popup is not None:
                 try: popup.destroy()
