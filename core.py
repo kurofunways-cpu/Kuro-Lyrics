@@ -48,6 +48,8 @@ def torch_device(torch,log):
                 device=torch.device('cuda:0')
                 # Probe actual CUDA execution, not just driver enumeration.
                 torch.ones(1,device=device).add_(1).cpu()
+                torch.backends.cuda.matmul.allow_tf32=False
+                torch.backends.cudnn.allow_tf32=False
                 log(f'Desempenho: {torch.cuda.get_device_name(device)} (CUDA, FP32); CPU {performance_threads()} threads.')
                 return device
         except Exception as exc:
@@ -61,6 +63,8 @@ def prepare_gpu(log=print):
     """Explicit installation, only in the app environment; restart after pip."""
     import sys
     if os.name!='nt': raise RuntimeError('Preparação automática de GPU disponível no Windows.')
+    if sys.prefix==sys.base_prefix:
+        raise RuntimeError('Abra o programa pelo ABRIR_WINDOWS.bat para instalar CUDA somente no ambiente virtual do Kuro Lyrics.')
     kwargs={'capture_output':True,'text':True,'encoding':'utf-8','errors':'replace','timeout':2400,'creationflags':subprocess.CREATE_NO_WINDOW}
     probe=subprocess.run(['nvidia-smi','--query-gpu=name,driver_version','--format=csv,noheader'],**{**kwargs,'timeout':20})
     if probe.returncode or not probe.stdout.strip(): raise RuntimeError('GPU NVIDIA não detectada pelo nvidia-smi. Verifique o driver.')
@@ -69,7 +73,7 @@ def prepare_gpu(log=print):
     check=subprocess.run([sys.executable,'-c','import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0)); print(torch.ones(1,device="cuda").cpu())'],**{**kwargs,'timeout':90})
     if check.returncode:
         log('Instalando PyTorch CUDA 12.8 pelo índice oficial. Download de vários GB; modelos e caches serão preservados.')
-        proc=subprocess.run([sys.executable,'-m','pip','install','--upgrade','torch>=2.6,<3','--index-url','https://download.pytorch.org/whl/cu128'],**kwargs)
+        proc=subprocess.run([sys.executable,'-m','pip','install','--upgrade','--force-reinstall','torch>=2.7,<3','--index-url','https://download.pytorch.org/whl/cu128'],**kwargs)
         if proc.returncode: raise RuntimeError('Instalação CUDA: '+(proc.stderr or proc.stdout)[-1200:])
         check=subprocess.run([sys.executable,'-c','import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0)); print(torch.ones(1,device="cuda").cpu())'],**{**kwargs,'timeout':90})
     if check.returncode: raise RuntimeError('CUDA ainda indisponível. Verifique o driver NVIDIA e a versão do Python: '+(check.stderr or check.stdout)[-1200:])
@@ -864,13 +868,21 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
         log('Whisper GPU indisponível; usando CPU: '+str(exc)[:180])
         backend='cpu'
         model=open_model(backend)
-    def recognize(samples_in):
+    def recognize(samples_in,show_progress=False):
         nonlocal model,backend
         def run():
             segments,_=model.transcribe(samples_in,language=language,word_timestamps=True,
                                        beam_size=5,condition_on_previous_text=False,vad_filter=False)
             # Materialize before returning: a lazy CUDA error must not duplicate words.
-            return list(segments)
+            collected=[]; last_percent=-10
+            for segment in segments:
+                collected.append(segment)
+                if show_progress:
+                    percent=min(100,int(100*segment.end/duration))
+                    if percent>=last_percent+10:
+                        log(f'Sincronização local: {percent}% do áudio analisado.')
+                        last_percent=percent
+            return collected
         try: return run()
         except Exception as exc:
             if backend!='cuda': raise
@@ -905,15 +917,10 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
             result,count,total=complete_pending_times(text,duration,recognize_window,log)
             log(f'Sincronização: {count}/{total} versos marcados; tempos anteriores preservados.')
             return result,count,total
-        segments=recognize(samples)
-        last_percent=-10
+        segments=recognize(samples,show_progress=True)
         for segment in segments:
             for word in segment.words or []:
                 recognized.append((str(word.word),float(word.start),float(word.end),float(word.probability)))
-            percent=min(100,int(100*segment.end/duration))
-            if percent>=last_percent+10:
-                log(f'Sincronização local: {percent}% do áudio analisado.')
-                last_percent=percent
         log('Análise acústica concluída. Comparando os tempos com a letra colada...')
         _alignment_cache=(cache_key,tuple(recognized))
         if reference:
