@@ -492,3 +492,13 @@ Parar repetição interrompe o loop. Desfazer/Refazer corrigem edições.
 Prévia da letra mostra versos e contagem regressiva em painel compacto,
 não é uma renderização exata do vídeo. A linha do tempo pode ser ocultada.
 A forma de onda é gerada localmente, sem envio do áudio; não separa voz.
+
+38. GERAÇÃO AUTOMÁTICA (3.12)
+Com IA nos tempos ao gerar e Revisar antes de gerar desmarcado,
+uma letra completa com tempos válidos segue direto para renderização,
+sem abrir o editor ou exigir Salvar e gerar vídeo. Se a análise deixar
+versos pendentes ou falhar, o editor abre com a letra disponível. Letras
+encontradas sem tempos compatíveis ainda exigem revisão da versão.
+Marque Revisar antes de gerar para conferir todos os tempos manualmente.
+A opção de envio ao YouTube não é modificada: deixe-a desmarcada se
+quiser assistir ao MP4 antes de publicar.
