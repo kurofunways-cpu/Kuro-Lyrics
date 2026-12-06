@@ -1686,7 +1686,7 @@ def classify_anime_video_library(library,log=print):
     try:
         import numpy as np
         import torch
-        from transformers import XCLIPModel,XCLIPProcessor
+        from transformers import XCLIPModel,AutoTokenizer
     except ImportError:
         log('Instalando dependências opcionais de IA de vídeo. Pode ocupar vários GB.')
         kwargs={'capture_output':True,'text':True,'encoding':'utf-8','errors':'replace','timeout':1800}
@@ -1700,9 +1700,19 @@ def classify_anime_video_library(library,log=print):
     log('Carregando X-CLIP local (primeiro uso baixa o modelo; vídeos não são enviados).')
     torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
     cache=str(ROOT/'modelos'/'visual')
-    processor=XCLIPProcessor.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False)
+    tokenizer=AutoTokenizer.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False)
     model=XCLIPModel.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False).eval().to('cpu')
     keys=list(AMV_VISUAL_PROMPTS); prompts=list(AMV_VISUAL_PROMPTS.values())
+    tokens=tokenizer(prompts,return_tensors='pt',padding=True,truncation=True,max_length=77)
+    text_inputs={k:tokens[k] for k in ('input_ids','attention_mask') if k in tokens}
+    # Bypass processor-version differences. FFmpeg already provides 224x224 RGB.
+    # X-CLIP official preprocessor_config uses ImageNet mean/std.
+    mean=torch.tensor([.485,.456,.406],dtype=torch.float32).view(1,1,3,1,1)
+    std=torch.tensor([.229,.224,.225],dtype=torch.float32).view(1,1,3,1,1)
+    if model.config.vision_config.num_frames!=8 or model.config.vision_config.image_size!=224:
+        raise RuntimeError('Configuração X-CLIP inesperada; modelo precisa de 8 quadros 224x224.')
+    import transformers
+    log(f'IA de vídeo: Transformers {transformers.__version__}; entrada RGB direta 1x8x3x224x224.')
     done=0; failed=0
     with tempfile.TemporaryDirectory(prefix='kuro_video_visual_') as folder:
         raw=Path(folder)/'window.rgb'
@@ -1724,9 +1734,10 @@ def classify_anime_video_library(library,log=print):
                     if count<1: raise ValueError('Sem quadros disponíveis.')
                     frames=data[:count*224*224*3].reshape(count,224,224,3)
                     frames=frames[np.linspace(0,count-1,8).round().astype(int)]
-                    inputs=processor(text=prompts,videos=list(frames),return_tensors='pt',padding=True)
+                    pixels=torch.from_numpy(np.ascontiguousarray(frames)).permute(0,3,1,2).unsqueeze(0).float()/255.
+                    pixels=((pixels-mean)/std).contiguous()
                     with torch.inference_mode():
-                        probabilities=model(**inputs).logits_per_video.softmax(dim=1)[0].tolist()
+                        probabilities=model(pixel_values=pixels,**text_inputs).logits_per_video.softmax(dim=1)[0].tolist()
                     scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
                     if len(scores)!=len(keys) or not all(math.isfinite(v) for v in scores.values()):
                         raise ValueError('Resultado visual inválido.')
@@ -1742,6 +1753,8 @@ def classify_anime_video_library(library,log=print):
                 log(f'IA de vídeo {index}/{len(pending)}: ignorado {path.name[:60]} — {str(exc)[:160]}')
                 # A broken model or incompatible runtime should not fail thousands of clips.
                 if done==0 and failed>=3:
+                    import traceback
+                    log(traceback.format_exc()[-2400:])
                     log('Três falhas iniciais. Análise interrompida; classificação anterior preservada.')
                     break
         save_amv_video(root,entries)
@@ -1787,7 +1800,7 @@ def amv_clip_labels(row):
     return bool(words&action),bool(words&romance),bool(words&calm)
 
 
-def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None,temporal=None):
+def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None,temporal=None,anime_counts=None):
     """Prefer appropriate scenes, then rotate among similarly suitable clips."""
     import random
     if not pool: return None
@@ -1802,7 +1815,7 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     sufficient=[row for row in rows if row[2] is None or row[2]>=seconds-.05]
     if sufficient: rows=sufficient
     labels={row[0]:amv_clip_labels(row) for row in rows}
-    visual=visual or {}; temporal=temporal or {}
+    visual=visual or {}; temporal=temporal or {}; anime_counts=anime_counts or {}
     def affinity(row):
         path=row[0]
         if path in temporal:
@@ -1817,6 +1830,14 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
         # Prefer strong visual evidence without treating CLIP similarity as certainty.
         confident=[row for row in rows if affinity(row)>=.55]
         if confident: rows=confident
+    if profile in ('acao','romance') and anime_counts:
+        # Prefer diversity among suitable clips, not arbitrary unrelated clips.
+        def series(row): return norm(anime_credit_identity(row[0],row[3])['anime'])
+        groups={series(row) for row in rows}
+        if len(groups)>1:
+            lowest=min(anime_counts.get(group,0) for group in groups)
+            balanced=[row for row in rows if anime_counts.get(series(row),0)<=lowest+2]
+            if balanced: rows=balanced
     if profile in ('acao','romance') and not confident:
         preferred=[row for row in rows if labels[row[0]][0 if profile=='acao' else 1]]
         safe=[row for row in rows if not labels[row[0]][1 if profile=='acao' else 0]]
@@ -1850,6 +1871,9 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             elif profile=='romance': weight*=1+4*(1-strength)
         visual_score=affinity(row)
         if visual_score: weight*=1+8*visual_score
+        if anime_counts:
+            series_key=norm(anime_credit_identity(path,anime)['anime'])
+            weight/=1+anime_counts.get(series_key,0)*.8
         if theme and norm(path.parent.name)==norm(theme): weight*=1.8
         weights.append(weight)
     return random.choices(rows,weights=weights,k=1)[0]
@@ -2124,7 +2148,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         log('AMV: estilo '+{'romance':'romântico','acao':'ação','neutro':'equilibrado'}[profile])
     scenes=amv_scenes(audio,temp,cues,duration,log,profile) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
-    local_groups=set(); local_visual_used=False
+    local_groups=set(); local_visual_used=False; anime_counts={}
     anime_video=None; anime_tried=False; anime_segments=set(); open_used=False; motion_slots=[]
     imported=imported_anime_pool(root) if amv else []; last_anime=''; imported_used=set(); failed_imports=set(); last_path=None
     usage_root=root.resolve()
@@ -2175,7 +2199,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         # Imported real clips take precedence over still images and online sources.
         if amv:
             available=[row for row in imported if row[0] not in failed_imports]
-            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal)
+            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts)
             if imported_row:
                 import random
                 asset=imported_row[0]
@@ -2268,6 +2292,8 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 if imported_row:
                     path=imported_row[0]
                     imported_used.add(path); last_anime=imported_row[3]; last_path=path
+                    series_key=norm(anime_credit_identity(path,last_anime)['anime'])
+                    anime_counts[series_key]=anime_counts.get(series_key,0)+1
                     key=path.relative_to(usage_root).as_posix()
                     usage[key]=usage.get(key,0)+1
                     scores=visual.get(path,{})
@@ -2299,7 +2325,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 asset=None; licensed_clip=False; online_row=None; offset=0; imported_row=None
                 if amv and attempt<3:
                     available=[row for row in imported if row[0] not in failed_imports]
-                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal)
+                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts)
                     if imported_row:
                         import random
                         asset=imported_row[0]
