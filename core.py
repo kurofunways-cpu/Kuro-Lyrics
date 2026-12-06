@@ -1622,6 +1622,151 @@ def amv_visual_affinity(scores,profile,theme=''):
     return 0.
 
 
+AMV_VIDEO_MODEL='microsoft/xclip-base-patch32'
+AMV_VIDEO_VERSION=1
+
+
+def read_amv_video(root):
+    try:
+        data=json.loads((root/'.kuro_video_visual.json').read_text(encoding='utf-8'))
+        if data.get('version')==AMV_VIDEO_VERSION and data.get('model')==AMV_VIDEO_MODEL and isinstance(data.get('clips'),dict):
+            return data['clips']
+    except (OSError,ValueError,AttributeError): pass
+    return {}
+
+
+def save_amv_video(root,entries):
+    path=root/'.kuro_video_visual.json'
+    tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
+    try:
+        tmp.write_text(json.dumps({'version':AMV_VIDEO_VERSION,'model':AMV_VIDEO_MODEL,'clips':entries},ensure_ascii=False),encoding='utf-8')
+        os.replace(tmp,path)
+    finally: tmp.unlink(missing_ok=True)
+
+
+def amv_video_windows(duration):
+    """Cover short clips with overlapping 8s windows; sample long clips."""
+    if not math.isfinite(duration) or duration<=0: return []
+    span=min(8.,duration)
+    count=min(12,max(1,math.ceil((duration-span)/5.)+1))
+    return [(round((duration-span)*i/max(1,count-1),3),span) for i in range(count)]
+
+
+def amv_video_entries(root,pool):
+    entries=read_amv_video(root); valid={}
+    for path,_,duration,_ in pool:
+        try:
+            row=entries.get(path.relative_to(root).as_posix(),{})
+            if row.get('signature')!=amv_visual_signature(path): continue
+            windows=[]
+            for w in row.get('windows',[])[:12]:
+                a,b=float(w['start']),float(w['end'])
+                if not (math.isfinite(a) and math.isfinite(b) and 0<=a<b and b-a<=8.01): continue
+                if duration is not None and b>duration+.05: continue
+                scores={k:float(v) for k,v in w['scores'].items() if k in AMV_VISUAL_PROMPTS and isinstance(v,(int,float)) and math.isfinite(v) and 0<=v<=1}
+                if len(scores)==len(AMV_VISUAL_PROMPTS):
+                    windows.append((a,b,scores))
+            if windows: valid[path]=windows
+        except (OSError,ValueError,AttributeError,TypeError,KeyError): continue
+    return valid
+
+
+def classify_anime_video_library(library,log=print):
+    """Temporal X-CLIP classification, one bounded clip window at a time."""
+    import sys
+    root=prepare_amv_library(Path(library) if library else BACKGROUND_ROOT).resolve()
+    pool=imported_anime_pool(root)
+    if not pool:
+        log('Nenhum clipe local para analisar.'); return
+    entries=read_amv_video(root)
+    valid=amv_video_entries(root,pool)
+    pending=[row for row in pool if row[0] not in valid]
+    log(f'IA de vídeo: {len(valid)} clipes em cache, {len(pending)} para analisar.')
+    if not pending: return
+    try:
+        import numpy as np
+        import torch
+        from transformers import XCLIPModel,XCLIPProcessor
+    except ImportError:
+        log('Instalando dependências opcionais de IA de vídeo. Pode ocupar vários GB.')
+        kwargs={'capture_output':True,'text':True,'encoding':'utf-8','errors':'replace','timeout':1800}
+        if os.name=='nt': kwargs['creationflags']=subprocess.CREATE_NO_WINDOW
+        proc=subprocess.run([sys.executable,'-m','pip','install','torch>=2.6,<3','--index-url','https://download.pytorch.org/whl/cpu'],**kwargs)
+        if proc.returncode: raise RuntimeError('Instalação PyTorch: '+(proc.stderr or proc.stdout)[-500:])
+        proc=subprocess.run([sys.executable,'-m','pip','install','transformers>=4.50,<5','Pillow>=10'],**kwargs)
+        if proc.returncode: raise RuntimeError('Instalação IA de vídeo: '+(proc.stderr or proc.stdout)[-500:])
+        log('Dependências instaladas. Feche e abra o Kuro Lyrics e clique novamente em IA de vídeo.')
+        return
+    log('Carregando X-CLIP local (primeiro uso baixa o modelo; vídeos não são enviados).')
+    torch.set_num_threads(max(1,min(6,os.cpu_count() or 2)))
+    cache=str(ROOT/'modelos'/'visual')
+    processor=XCLIPProcessor.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False)
+    model=XCLIPModel.from_pretrained(AMV_VIDEO_MODEL,cache_dir=cache,trust_remote_code=False).eval().to('cpu')
+    keys=list(AMV_VISUAL_PROMPTS); prompts=list(AMV_VISUAL_PROMPTS.values())
+    done=0; failed=0
+    with tempfile.TemporaryDirectory(prefix='kuro_video_visual_') as folder:
+        raw=Path(folder)/'window.rgb'
+        for index,(path,_,duration,_) in enumerate(pending,1):
+            try:
+                signature=amv_visual_signature(path)
+                if duration is None: _,duration=audio_details(path)
+                if not duration or not math.isfinite(duration) or duration<=0: raise ValueError('Duração indisponível.')
+                windows=[]
+                planned=amv_video_windows(duration)
+                for n,(start,span) in enumerate(planned,1):
+                    raw.unlink(missing_ok=True)
+                    # Ordered frames from the same interval; never send media to the model host.
+                    run_ffmpeg(['-ss',str(start),'-i',path,'-map','0:v:0','-an','-sn','-t',str(span),
+                        '-vf',f'fps={8/span:.9f},scale=224:224:force_original_aspect_ratio=decrease,pad=224:224:(ow-iw)/2:(oh-ih)/2',
+                        '-pix_fmt','rgb24','-frames:v','8','-f','rawvideo',raw])
+                    data=np.fromfile(raw,dtype=np.uint8)
+                    count=len(data)//(224*224*3)
+                    if count<1: raise ValueError('Sem quadros disponíveis.')
+                    frames=data[:count*224*224*3].reshape(count,224,224,3)
+                    frames=frames[np.linspace(0,count-1,8).round().astype(int)]
+                    inputs=processor(text=prompts,videos=list(frames),return_tensors='pt',padding=True)
+                    with torch.inference_mode():
+                        probabilities=model(**inputs).logits_per_video.softmax(dim=1)[0].tolist()
+                    scores={k:round(float(v),5) for k,v in zip(keys,probabilities)}
+                    if len(scores)!=len(keys) or not all(math.isfinite(v) for v in scores.values()):
+                        raise ValueError('Resultado visual inválido.')
+                    windows.append({'start':start,'end':round(min(duration,start+span),3),'scores':scores})
+                    best=max(scores,key=scores.get)
+                    log(f'IA de vídeo {index}/{len(pending)} | trecho {n}/{len(planned)}: {path.name[:55]} — {best}')
+                if signature!=amv_visual_signature(path): raise ValueError('Clipe alterado durante análise.')
+                entries[path.relative_to(root).as_posix()]={'signature':signature,'windows':windows}
+                done+=1
+                if done%5==0: save_amv_video(root,entries)
+            except Exception as exc:
+                failed+=1
+                log(f'IA de vídeo {index}/{len(pending)}: ignorado {path.name[:60]} — {str(exc)[:160]}')
+                # A broken model or incompatible runtime should not fail thousands of clips.
+                if done==0 and failed>=3:
+                    log('Três falhas iniciais. Análise interrompida; classificação anterior preservada.')
+                    break
+        save_amv_video(root,entries)
+    log(f'IA de vídeo: {done} novos clipes analisados, {failed} falhas; cache salvo.')
+
+
+def amv_video_affinity(windows,profile,theme=''):
+    return max((amv_visual_affinity(scores,profile,theme) for _,_,scores in windows),default=0.)
+
+
+def amv_video_offset(windows,duration,seconds,profile,theme=''):
+    """Prefer a classified interval long enough for the planned shot."""
+    if profile not in ('acao','romance') or not windows: return None
+    needed=seconds*(1.12 if profile=='acao' and seconds<=1.8 else .94 if profile=='romance' else 1.)
+    choices=[]
+    for a,b,scores in windows:
+        score=amv_visual_affinity(scores,profile,theme)
+        if score>=.5 and b-a>=needed-.01:
+            offset=max(a,(a+b-needed)/2)
+            if duration is not None and offset+needed>duration+.01: continue
+            choices.append((score,offset))
+    if not choices: return None
+    return max(choices)[1]
+
+
 def amv_clip_labels(row):
     """Use explicit filename/folder hints, not guesses about anime characters."""
     path,_,_,group=row
@@ -1632,7 +1777,7 @@ def amv_clip_labels(row):
     return bool(words&action),bool(words&romance),bool(words&calm)
 
 
-def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None):
+def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,root=None,theme='',last_path=None,visual=None,temporal=None):
     """Prefer appropriate scenes, then rotate among similarly suitable clips."""
     import random
     if not pool: return None
@@ -1647,10 +1792,14 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     sufficient=[row for row in rows if row[2] is None or row[2]>=seconds-.05]
     if sufficient: rows=sufficient
     labels={row[0]:amv_clip_labels(row) for row in rows}
-    visual=visual or {}
+    visual=visual or {}; temporal=temporal or {}
+    def affinity(row):
+        path=row[0]
+        if path in temporal: return amv_video_affinity(temporal[path],profile,theme)
+        return amv_visual_affinity(visual.get(path),profile,theme)
     if profile in ('acao','romance'):
         # Prefer strong visual evidence without treating CLIP similarity as certainty.
-        confident=[row for row in rows if amv_visual_affinity(visual.get(row[0]),profile,theme)>=.55]
+        confident=[row for row in rows if affinity(row)>=.55]
         if confident: rows=confident
     if profile in ('acao','romance'):
         preferred=[row for row in rows if labels[row[0]][0 if profile=='acao' else 1]]
@@ -1683,8 +1832,8 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             strength=max(0.,min(1.,motion/25.))
             if profile=='acao': weight*=1+4*strength
             elif profile=='romance': weight*=1+4*(1-strength)
-        affinity=amv_visual_affinity(visual.get(path),profile,theme)
-        if affinity: weight*=1+8*affinity
+        visual_score=affinity(row)
+        if visual_score: weight*=1+8*visual_score
         if theme and norm(path.parent.name)==norm(theme): weight*=1.8
         weights.append(weight)
     return random.choices(rows,weights=weights,k=1)[0]
@@ -1891,10 +2040,11 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     usage_root=root.resolve()
     usage=read_anime_usage(usage_root) if amv else {}
     visual=amv_visual_entries(usage_root,imported) if amv else {}
+    temporal=amv_video_entries(usage_root,imported) if amv else {}
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
         log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
-        log(f'AMV: {len(visual)} clipes com classificação visual em cache; demais usam nomes e movimento.')
+        log(f'AMV: {len(temporal)} clipes com análise temporal, {len(visual)} com análise de imagens; demais usam nomes e movimento.')
         if not imported: log('Nenhum clipe local encontrado nesta biblioteca. Confira Biblioteca... ou Importar ZIP.')
     def anime_asset(index):
         nonlocal anime_video,anime_tried,motion_slots
@@ -1934,11 +2084,12 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         # Imported real clips take precedence over still images and online sources.
         if amv:
             available=[row for row in imported if row[0] not in failed_imports]
-            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual)
+            imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal)
             if imported_row:
                 import random
                 asset=imported_row[0]
-                offset=amv_clip_offset(imported_row,seconds,temp,profile)
+                offset=amv_video_offset(temporal.get(imported_row[0],[]),imported_row[2],seconds,profile,theme)
+                if offset is None: offset=amv_clip_offset(imported_row,seconds,temp,profile)
             elif asset is not None and asset.suffix.lower() in VIDEO_EXT:
                 asset=None
         if asset is None and amv and (profile=='acao' or index%3!=1):
@@ -2029,6 +2180,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     key=path.relative_to(usage_root).as_posix()
                     usage[key]=usage.get(key,0)+1
                     scores=visual.get(path,{})
+                    if path in temporal:
+                        best_window=max(temporal[path],key=lambda window:amv_visual_affinity(window[2],profile,theme))
+                        scores=best_window[2]
                     label=max(scores,key=scores.get) if scores else 'sem IA visual'
                     log(f'Clipe: {path.name} | {label} | uso registrado {usage[key]}')
                 if licensed_clip: open_used=True
@@ -2043,11 +2197,12 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 asset=None; licensed_clip=False; online_row=None; offset=0; imported_row=None
                 if amv and attempt<3:
                     available=[row for row in imported if row[0] not in failed_imports]
-                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual)
+                    imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal)
                     if imported_row:
                         import random
                         asset=imported_row[0]
-                        offset=amv_clip_offset(imported_row,seconds,temp,profile)
+                        offset=amv_video_offset(temporal.get(imported_row[0],[]),imported_row[2],seconds,profile,theme)
+                        if offset is None: offset=amv_clip_offset(imported_row,seconds,temp,profile)
                         log('Tentando outro clipe local: '+asset.name)
         if asset is None:
             art=temp/f'art_{index:05d}.ppm'
