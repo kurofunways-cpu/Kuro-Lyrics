@@ -133,7 +133,7 @@ def run_ffmpeg(args, cwd=None):
         kwargs['creationflags'] = subprocess.CREATE_NO_WINDOW
     result = subprocess.run(cmd, **kwargs)
     if result.returncode:
-        raise RuntimeError('FFmpeg: ' + result.stderr[-3500:])
+        raise RuntimeError('FFmpeg: ' + (result.stderr if len(result.stderr)<=7500 else result.stderr[:4500]+'\n[... logs intermediários omitidos ...]\n'+result.stderr[-3000:]))
 
 def read_lrc(path):
     raw=Path(path).read_bytes()
@@ -2580,6 +2580,22 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         credits.append({'title':AMV_CREDIT,'license':'CC BY 4.0','source':AMV_OPEN_SOURCE,'amv_open':True})
     return output
 
+def nvenc_quality_args():
+    return ['-c:v','h264_nvenc','-preset','p7','-tune','hq','-rc','vbr','-cq','18','-b:v','0']
+
+def probe_nvenc(size=(1920,1080),log=print):
+    """Verify real encoder initialization and output, not merely encoder listing."""
+    w,h=size
+    log('Testando NVENC em '+str(ffmpeg_path()))
+    try:
+        run_ffmpeg(['-f','lavfi','-i',f'color=c=black:s={w}x{h}:r=24',
+                    '-an','-frames:v','12',*nvenc_quality_args(),'-pix_fmt','yuv420p','-f','null','-'])
+        log('NVENC: teste de codificação concluído.')
+        return True
+    except Exception as exc:
+        log('NVENC: teste falhou; diagnóstico FFmpeg completo disponível:\n'+str(exc))
+        return False
+
 def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080), background_mode='Estático', library=None, reading_mode='Automático', lyric_delay=0.0, credit_title='', credit_artist='', extra_credits='', lyric_source=''):
     audio=Path(audio).resolve(); dest=Path(dest).resolve(); dest.parent.mkdir(parents=True,exist_ok=True)
     w,h=size
@@ -2587,6 +2603,7 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         temp=Path(folder)
         try: _, duration=audio_details(audio)
         except Exception: duration=None
+        use_nvenc=_fast_encode and _performance_mode!='Econômico' and probe_nvenc(size,log)
         display_cues=shift_lyric_cues(cues,lyric_delay)
         log('Leitura: '+('rápida' if reading_profile(display_cues,reading_mode) else 'normal')+f'; ajuste da letra {lyric_delay:+.2f}s.')
         write_ass(temp/'lyrics.ass',display_cues,duration,reading_mode)
@@ -2612,14 +2629,14 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
             prefix=[*visual,'-i',audio,'-map','0:v:0','-map','1:a:0','-vf',vf]
             suffix=['-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart','-shortest',partial]
             encoded=False
-            if _fast_encode and _performance_mode!='Econômico':
+            if use_nvenc:
                 try:
                     log('Renderização rápida opcional: NVIDIA NVENC (qualidade visual semelhante, não idêntica).')
-                    run_ffmpeg([*prefix,'-c:v','h264_nvenc','-preset','p7','-tune','hq','-rc','vbr','-cq','18','-b:v','0',*suffix],cwd=temp)
+                    run_ffmpeg([*prefix,*nvenc_quality_args(),*suffix],cwd=temp)
                     encoded=True
                 except RuntimeError as exc:
                     partial.unlink(missing_ok=True)
-                    log('NVENC indisponível; voltando ao x264: '+str(exc)[-240:])
+                    log('NVENC indisponível; voltando ao x264. Diagnóstico FFmpeg:\n'+str(exc))
             if not encoded:
                 run_ffmpeg([*prefix,'-c:v','libx264','-preset','veryfast','-crf','20',*suffix],cwd=temp)
             # Keep attribution outside the picture, and save it before the
