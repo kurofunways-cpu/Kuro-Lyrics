@@ -6,7 +6,7 @@ import core
 
 PREFERENCES = core.ROOT / 'videos' / '.kuro_preferences.json'
 DEFAULTS = {'model':'small','language':'Automático','privacy':'Privado',
-            'auto':True,'replace_local':True,'background':'','music_folder':'','background_mode':'Inteligente (misto)','background_library':'','playlist_mode':'Desativado','playlist_manual':'','reading_mode':'Automático','auto_align':True,'align_model':core.DEFAULT_ALIGN_MODEL}
+            'auto':True,'replace_local':True,'background':'','music_folder':'','background_mode':'Inteligente (misto)','background_library':'','playlist_mode':'Desativado','playlist_manual':'','reading_mode':'Automático','auto_align':True,'review_before_render':False,'align_model':core.DEFAULT_ALIGN_MODEL}
 
 def load_preferences():
     result=DEFAULTS.copy()
@@ -22,7 +22,7 @@ def load_preferences():
         if data.get(key) in allowed: result[key]=data[key]
     # Migrate existing installations once, then honor later user selections.
     if data.get('align_model_revision')!=1: result['align_model']=core.DEFAULT_ALIGN_MODEL
-    for key in ('auto','replace_local','auto_align'):
+    for key in ('auto','replace_local','auto_align','review_before_render'):
         if isinstance(data.get(key),bool): result[key]=data[key]
     for key in ('background','music_folder','background_library'):
         value=data.get(key)
@@ -49,14 +49,14 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.11 — Editor visual'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.12 — Geração automática'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.music_folder=prefs['music_folder']
         self.playlist_mode=tk.StringVar(value=prefs['playlist_mode']); self.playlist_manual=tk.StringVar(value=prefs['playlist_manual']); self.playlist_choices={}
         self.background_mode=tk.StringVar(value=prefs['background_mode']); self.background_library=tk.StringVar(value=prefs['background_library'])
         self.background=tk.StringVar(value=prefs['background']); self.privacy=tk.StringVar(value=prefs['privacy']); self.auto=tk.BooleanVar(value=prefs['auto']); self.replace_local=tk.BooleanVar(value=prefs['replace_local']); self.replace_remote=tk.BooleanVar(value=core.remote_enabled()); self.replace_public=tk.BooleanVar(value=core.public_replace_enabled())
-        self.lyric_title=tk.StringVar(); self.lyric_artist=tk.StringVar(); self.lyric_file=tk.StringVar(); self.lyric_label=tk.StringVar(value='LRC automático'); self.reading_mode=tk.StringVar(value=prefs['reading_mode']); self.lyric_delay=tk.StringVar(value='0.0'); self.auto_align=tk.BooleanVar(value=prefs['auto_align']); self.align_model=tk.StringVar(value=prefs['align_model'])
+        self.lyric_title=tk.StringVar(); self.lyric_artist=tk.StringVar(); self.lyric_file=tk.StringVar(); self.lyric_label=tk.StringVar(value='LRC automático'); self.reading_mode=tk.StringVar(value=prefs['reading_mode']); self.lyric_delay=tk.StringVar(value='0.0'); self.auto_align=tk.BooleanVar(value=prefs['auto_align']); self.align_model=tk.StringVar(value=prefs['align_model']); self.review_before_render=tk.BooleanVar(value=prefs['review_before_render'])
         self.status=tk.StringVar(value='Escolha uma música para começar.'); self.bg_label=tk.StringVar(value='Fundo: '+Path(self.background.get()).name[:38] if self.background.get() else 'Fundo padrão: azul escuro'); self.account=tk.StringVar()
         style=ttk.Style(self); style.theme_use('clam'); style.configure('TFrame',background='#141b2d'); style.configure('TLabel',background='#141b2d',foreground='#f2f4fa'); style.configure('TCheckbutton',background='#141b2d',foreground='#f2f4fa'); style.map('TCheckbutton',background=[('active','#141b2d')]); style.configure('TButton',padding=8); style.configure('Primary.TButton',font=('Arial',12,'bold'),padding=14,background='#b7d0ff',foreground='#152033'); style.map('Primary.TButton',background=[('active','#d5e3ff')]); style.configure('Title.TLabel',font=('Arial',23,'bold')); style.configure('Sub.TLabel',foreground='#aab8cf')
         frame=ttk.Frame(self,padding=24); frame.pack(fill='both',expand=True)
@@ -120,6 +120,7 @@ class App(tk.Tk):
         align_row=ttk.Frame(left); align_row.pack(fill='x')
         self.align_check=ttk.Checkbutton(align_row,text='IA nos tempos ao gerar',variable=self.auto_align,command=self.save_preferences); self.align_check.pack(side='left')
         self.align_model_box=ttk.Combobox(align_row,textvariable=self.align_model,values=core.ALIGN_MODELS,state='readonly',width=14); self.align_model_box.pack(side='right'); self.align_model_box.bind('<<ComboboxSelected>>',self.save_preferences)
+        self.review_check=ttk.Checkbutton(left,text='Revisar antes de gerar',variable=self.review_before_render,command=self.save_preferences); self.review_check.pack(anchor='w')
         ttk.Label(left,text='Texto ou LRC. Vazio = busca automática.',style='Sub.TLabel').pack(anchor='w')
         paste_area=ttk.Frame(left); paste_area.pack(fill='both',expand=True)
         self.pasted_lyrics=tk.Text(paste_area,height=7,width=38,wrap='word',undo=True,bg='#0e1422',fg='#f2f4fa',insertbackground='white',relief='flat',font=('Consolas',11))
@@ -127,14 +128,14 @@ class App(tk.Tk):
         paste_scroll.pack(side='right',fill='y'); self.pasted_lyrics.pack(side='left',fill='both',expand=True)
         ttk.Label(right,text='Registro de atividades',style='Sub.TLabel').pack(anchor='w')
         self.log_box=tk.Text(right,height=7,width=38,wrap='word',bg='#0e1422',fg='#d6e1f3',insertbackground='white',relief='flat',font=('Consolas',10),state='disabled'); self.log_box.pack(fill='both',expand=True)
-        self.controls=[self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.review_check,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
     def save_preferences(self,*_):
         try:
             store_preferences({'background':self.background.get(),'privacy':self.privacy.get(),
-                               'auto':self.auto.get(),'replace_local':self.replace_local.get(),'auto_align':self.auto_align.get(),'align_model':self.align_model.get(),'align_model_revision':1,
+                               'auto':self.auto.get(),'replace_local':self.replace_local.get(),'auto_align':self.auto_align.get(),'review_before_render':self.review_before_render.get(),'align_model':self.align_model.get(),'align_model_revision':1,
                                'music_folder':self.music_folder,'background_mode':self.background_mode.get(),'background_library':self.background_library.get(),'playlist_mode':self.playlist_mode.get(),'reading_mode':self.reading_mode.get(),'playlist_manual':('ID:'+self.playlist_choices[self.playlist_manual.get()] if self.playlist_manual.get() in self.playlist_choices else self.playlist_manual.get())[:150]})
             self.pref_warning=False
         except (OSError,ValueError) as exc:
@@ -231,9 +232,9 @@ class App(tk.Tk):
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
         except OSError as exc: messagebox.showerror('Biblioteca',str(exc))
-    def review_auto_alignment(self,audio,source,search_title,search_artist,lyric_file,delay,lyric_origin=''):
+    def review_auto_alignment(self,audio,source,search_title,search_artist,lyric_file,delay,lyric_origin='',run_alignment=True):
         if self.busy: return
-        editor=ManualLyrics(self,audio,initial_text=source,auto_align=True)
+        editor=ManualLyrics(self,audio,initial_text=source,auto_align=run_alignment)
         editor.dirty=True
         self.wait_window(editor)
         if editor.saved:
@@ -392,6 +393,8 @@ class App(tk.Tk):
             messagebox.showerror('Ajuste da letra','Informe um valor entre -10 e +10 segundos.'); return
         reading_mode=self.reading_mode.get()
         auto_align=self.auto_align.get() and not skip_alignment
+        review_before_render=self.review_before_render.get() and not skip_alignment
+        model_size=self.align_model.get()
         pasted=self.pasted_lyrics.get('1.0','end-1c').strip()
         lyric_file=self.lyric_file.get() or None; search_title=self.lyric_title.get().strip(); search_artist=self.lyric_artist.get().strip()
         self.last_lyric_query=' '.join(v for v in (search_artist,search_title) if v) or core.lyric_search_name(audio.stem)
@@ -401,19 +404,48 @@ class App(tk.Tk):
         self.last_video=None; self.last_url=None; self.status.set('Processando '+audio.name); self.log('Música: '+audio.name)
         def job():
             source_info={'label':lyric_origin or ('Texto fornecido pelo usuário.' if pasted else '')}
+            def request_review(text,run_alignment=False):
+                self.events.put(('alignment_review',(audio,text,search_title,search_artist,lyric_file,delay,source_info['label'],run_alignment)))
+            def align_for_render(text):
+                if review_before_render:
+                    request_review(text,True)
+                    return None
+                self.log('Sincronização automática antes de gerar; só abrirá o editor se precisar de revisão.')
+                try:
+                    value,count,total=core.align_lyrics_local(audio,text,self.log,'pt',model_size)
+                    if count==total and total>0 and core.alignment_lines(value)==core.alignment_lines(text):
+                        _,duration=core.audio_details(audio)
+                        if not duration: raise ValueError('Duração indisponível.')
+                        validated=core.validate_manual_lrc(value,duration)
+                        source_info['label']=(source_info['label']+' Tempos processados automaticamente.').strip()
+                        self.log(f'{count}/{total} versos com tempos válidos. Gerando vídeo automaticamente.')
+                        return validated
+                    self.log(f'{count}/{total} versos marcados; aguardando revisão.')
+                    request_review(value if value and core.alignment_lines(value)==core.alignment_lines(text) else text)
+                except Exception as exc:
+                    self.log('Sincronização automática precisa de revisão: '+str(exc)[:300])
+                    request_review(text)
+                return None
             try:
                 # A pasted untimed text is the authoritative source. No need
                 # to search another recording to synchronize its words.
                 if auto_align and pasted and not re.search(r'(?m)^\s*\[\d+:\d{1,2}',pasted):
-                    self.events.put(('alignment_review',(audio,pasted,search_title,search_artist,lyric_file,delay,source_info['label'])))
-                    return False
-                if pasted:
+                    cues=align_for_render(pasted)
+                    if cues is None: return False
+                    self.events.put(('pasted_used',None))
+                elif pasted:
                     cues=core.resolve_pasted_lyrics(audio,pasted,self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist)
                     self.events.put(('pasted_used',None))
+                    if review_before_render:
+                        request_review(core.cues_to_manual_lrc(cues))
+                        return False
                 else:
                     cues=core.get_cues(audio,log=self.log,lyric_file=lyric_file,search_title=search_title,search_artist=search_artist,allow_plain=auto_align,source_info=source_info)
                     if auto_align and not lyric_file and not core.manual_lyric_path(audio).is_file() and not audio.with_suffix('.lrc').is_file():
-                        self.events.put(('alignment_review',(audio,core.cues_to_manual_lrc(cues),search_title,search_artist,lyric_file,delay,source_info['label'])))
+                        cues=align_for_render(core.cues_to_manual_lrc(cues))
+                        if cues is None: return False
+                    elif review_before_render:
+                        request_review(core.cues_to_manual_lrc(cues))
                         return False
             except core.LyricsNeedTiming as exc:
                 if auto_align and (pasted or exc.text):
@@ -485,7 +517,7 @@ class App(tk.Tk):
                     break
                 elif kind=='alignment_review':
                     self.set_busy(False)
-                    self.status.set('Sincronização por IA: revise os tempos antes de gerar.')
+                    self.status.set('Revise a letra ou os tempos antes de gerar.')
                     self.after_idle(lambda args=value:self.review_auto_alignment(*args))
                     break
                 elif kind=='need_timing':
