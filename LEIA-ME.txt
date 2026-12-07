@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.21
+KURO LYRICS — versão 3.22
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -586,3 +586,12 @@ Notificação: detecta processo em primeiro plano no Windows (GetForegroundWindo
 considerando histórico e afinidade visual. Clique no aviso de vídeo pronto
 para restaurar e abrir a janela do Kuro Lyrics; ao retornar ao aplicativo,
 o aviso continua fechando automaticamente. Caches anteriores preservados.
+
+3.22 — Sensual (fotos adultas): modo independente de Festa/Dança.
+Selecione o modo e abra a biblioteca para colocar fotos autorizadas,
+não explícitas, de adultos na pasta sensual_adultos. O aplicativo alterna
+as fotos em cenas de cinco segundos, sem repetir até esgotar as válidas,
+com zoom suave e tons quentes. Sem fotos válidas, usa fundo abstrato.
+Não busca fotos online nem faz nova análise IA ou verificação de idade;
+a pasta deve conter apenas material adulto autorizado e não explícito.
+Não altera os caches de IA. Teste integral no Windows pendente.
