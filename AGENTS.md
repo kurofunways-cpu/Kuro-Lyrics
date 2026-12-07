@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 05/12/2026. Versão do aplicativo publicada: **3.21**.
-Último commit funcional revisado para este resumo: `0f63993cdbcdd8004629d9adac8dba14dbf47f36`.
+Atualizado em 07/12/2026. Versão do aplicativo publicada: **3.21**.
+Último commit funcional revisado para este resumo: `15774ce9c8e3fc8c863a04ef128a80ddb76d0b1c`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -250,3 +250,5 @@ No Kuro Lyrics 3.20, colar o LRC no campo de letra e os créditos no botão Cré
 
 ## Diversidade AMV e clique na notificação (3.21)
 Usuário relatou Coração de Gelo alternando A Silent Voice e Afro Samurai durante praticamente todo o vídeo. A seleção passa a ampliar candidatos de afinidade .25–.55 sem rótulo explícito oposto quando há menos de seis séries compatíveis entre fortes e moderadas; mantém preferência por evidência visual e fallback anterior. Escolhe primeiro série menos usada na montagem, evita a série imediatamente anterior quando há alternativa, pondera afinidade e média histórica de uso por clipe da série. Dentro da série, favorece episódios conhecidos menos usados na montagem e mantém rotação persistente por arquivo. Identidade usa metadados explícitos como créditos, tanto no modo paralelo quanto sequencial. Não garante personagens/cenários distintos nem número fixo de animes; depende da biblioteca e classificação. Log informa número de séries identificadas. Clique no aviso fecha e restaura/eleva a janela principal; tenta SetForegroundWindow e focus_force, sem manter janela sempre no topo. Fechamento automático continua sem ativar janela. Sem novas dependências ou invalidação dos caches. Objetivo do canal é entretenimento pessoal, não crescimento, SEO, monetização ou miniaturas. Revisão estática das alterações; ambiente local sem resolução DNS para clonar; compilação integral, testes de Windows e render real pendentes.
+
+Revisão documental de 07/12/2026: confirmado commit funcional 15774ce9c8e3fc8c863a04ef128a80ddb76d0b1c na main, com alterações em core.py e app.py e documentação correspondente. Comparação com o último core 3.20 registrado e inspeção do diff 3.21; commit intermediário 4b2a9450fe8856ff203bebb1e58a890ad061db53 altera apenas AGENTS.md. O cabeçalho anterior apontava para uma revisão antiga, embora as seções históricas já descrevessem as versões posteriores. Nenhum teste executado nesta revisão. Próximos passos: validar distribuição por série/episódio em montagem real, inclusive quando clipes se repetem (contagem de episódios usa conjunto de arquivos distintos), retorno de foco no Windows e diagnóstico NVENC pendente. A seleção de série menos usada pode favorecer afinidade moderada sobre forte; avaliar coerência visual antes de ajustar pesos.
