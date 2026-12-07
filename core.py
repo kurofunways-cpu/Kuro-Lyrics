@@ -1161,7 +1161,8 @@ AMV_ROMANCE='AMV (romântico)'
 AMV_ACTION='AMV (ação)'
 AMV_PARTY='AMV (festa/dança)'
 AMV_MODES=(AMV_MODE,AMV_ROMANCE,AMV_ACTION,AMV_PARTY)
-BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)',*AMV_MODES)
+SENSUAL_MODE='Sensual (fotos adultas)'
+BACKGROUND_MODES=('Estático','Inteligente (fotos)','Inteligente (animação)','Inteligente (misto)',*AMV_MODES,SENSUAL_MODE)
 BACKGROUND_ROOT=ROOT/'fundos'
 THEMES={
     'amor':'amor amar coracao beijo beijar carinho paixao flores love heart kiss romance',
@@ -1184,6 +1185,12 @@ VIDEO_EXT={'.mp4','.mov','.webm','.mkv'}
 def prepare_background_library():
     for theme in THEMES:
         (BACKGROUND_ROOT/theme).mkdir(parents=True,exist_ok=True)
+
+def prepare_sensual_library(root):
+    folder=Path(root)/'sensual_adultos'
+    folder.mkdir(parents=True,exist_ok=True)
+    return folder
+
 
 def theme_for(text):
     words=norm(text).split()
@@ -2137,7 +2144,7 @@ def amv_profile(cues,mode):
     if mode==AMV_ACTION: return 'acao'
     if mode==AMV_PARTY: return 'festa'
     words=norm(' '.join(c.text for c in cues)).split()
-    party=set('baile funk festa danca dancar dancando rebola rebolar rebolando balada putaria sexy sensual pista DJ'.casefold().split())
+    party=set('baile funk festa danca dancar dancando rebola rebolar rebolando balada putaria pista DJ'.casefold().split())
     if sum(w in party for w in words)>=2 or 'baile' in words and 'favela' in words: return 'festa'
     romantic=set(('amor amar amo amei amada amado coracao beijo beijar carinho paixao saudade abraco casal namorar sorriso sentir falta love kiss heart lonely romance darling').split())
     action=set(THEMES['acao'].split())
@@ -2497,12 +2504,55 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
         shutil.rmtree(directory,ignore_errors=True)
 
 
+def sensual_photo_background(temp,cues,duration,size,root,log,credits=None):
+    """Rotate a dedicated, user-curated library; never infer age from images."""
+    import random
+    folder=prepare_sensual_library(root).resolve()
+    photos=sorted(p for p in folder.iterdir()
+                  if p.is_file() and not p.is_symlink() and p.suffix.lower() in PHOTO_EXT)
+    random.shuffle(photos)
+    log(f'Sensual: {len(photos)} fotos locais na pasta sensual_adultos; sem busca online ou nova análise IA.')
+    if not photos:
+        log('Adicione fotos autorizadas de adultos, não explícitas, em sensual_adultos. Usando fundo abstrato.')
+    available=list(photos); failed=set(); clips=[]; last=None; used_local=False
+    for index,(start,end,_) in enumerate(background_scenes(cues,duration)):
+        clip=temp/f'sensual_{index:05d}.mp4'
+        if not available:
+            available=[p for p in photos if p not in failed]
+            random.shuffle(available)
+            if len(available)>1 and available[-1]==last:
+                available[-1],available[0]=available[0],available[-1]
+        while available:
+            asset=available.pop()
+            try:
+                encode_background_scene(asset,clip,temp,size,index,end-start,'Inteligente (fotos)','romance',False,None,False,0,None,log)
+                last=asset; used_local=True
+                break
+            except Exception as exc:
+                failed.add(asset); clip.unlink(missing_ok=True)
+                log('Foto local inválida: '+str(exc)[:100])
+        else:
+            art=temp/f'sensual_art_{index:05d}.ppm'
+            cinematic_background(art,'amor',index+1)
+            encode_background_scene(art,clip,temp,size,index,end-start,'Inteligente (fotos)','romance',False,None,False,0,None,log)
+        clips.append(clip)
+    listing=temp/'sensual_concat.txt'
+    listing.write_text(''.join(f"file '{p.name}'\n" for p in clips),encoding='ascii')
+    output=temp/'smart_background.mp4'
+    run_ffmpeg(['-f','concat','-safe','1','-i',listing.name,'-c','copy',output],cwd=temp)
+    if used_local and credits is not None:
+        credits.append({'title':'Fotos da biblioteca local','license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
+    return output
+
+
 def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None,timeline=None):
     """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
         raise ValueError('Não foi possível determinar a duração do áudio.')
     w,h=size
     root=Path(library) if library else BACKGROUND_ROOT
+    if mode==SENSUAL_MODE:
+        return sensual_photo_background(temp,cues,duration,size,root,log,credits)
     if root==BACKGROUND_ROOT: prepare_background_library()
     amv=mode in AMV_MODES
     profile=amv_profile(cues,mode) if amv else 'neutro'
