@@ -50,7 +50,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.21 — Diversidade AMV'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.22 — Fundos Sensual'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -269,6 +269,7 @@ class App(tk.Tk):
             root=Path(self.background_library.get()) if self.background_library.get() else core.BACKGROUND_ROOT
             for theme in core.THEMES: (root/theme).mkdir(parents=True,exist_ok=True)
             if self.background_mode.get() in core.AMV_MODES: root=core.prepare_amv_library(root)
+            elif self.background_mode.get()==core.SENSUAL_MODE: root=core.prepare_sensual_library(root)
             if os.name=='nt': os.startfile(str(root))
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
@@ -424,6 +425,8 @@ class App(tk.Tk):
         audio=Path(p); background=self.background.get() or None; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
         if mode in core.AMV_MODES:
             self.log('AMV: estilo automático, romântico, ação ou festa/dança; cortes adaptados ao áudio e clipes autorizados.')
+        elif mode==core.SENSUAL_MODE:
+            self.log('Sensual: fotos não explícitas de adultos fornecidas na pasta sensual_adultos.')
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         settings=self.playlist_settings() if upload else (self.playlist_mode.get(),self.playlist_manual.get())
         if settings is None: return
