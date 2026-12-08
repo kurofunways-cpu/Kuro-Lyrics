@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.26
+KURO LYRICS — versão 3.27
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -638,3 +638,17 @@ permitir concluir a montagem, informa erro em vez de trocar por fotos.
 Preserva histórico, créditos, diversidade, importador AMV e NVENC.
 Teste isolado do filtro zoompan: 48 quadros a 24 FPS, 640x360, em Linux.
 Montagem completa, interface e desempenho no Windows ainda não testados.
+
+3.27 — Edição festiva: no modo Sensual (vídeos), a montagem prioriza
+janelas de dança, festa e apresentações, rejeitando afinidade elevada com
+conflito, luta, impacto ou tristeza. Cenas calmas/paisagens são reserva
+quando não há janelas festivas elegíveis. Reutiliza a IA de vídeo existente;
+a rotação não deve selecionar clipes fora dos critérios só para evitar
+repetições. Prévia RGB de baixa resolução a 3 FPS rejeita trechos muito
+escuros ou predominantemente vermelhos. Cores mais claras, sem fade escuro,
+zoom central suave de até 4% em um de cada três cortes. Não garante excluir
+todas as cenas inadequadas: as classificações e métricas são aproximadas.
+Se não houver candidatos, informa erro. Não altera NVENC, letras ou outros
+modos; sem novos modelos. Testes isolados em Linux: 10 asserções de seleção
+por escores e luminosidade; filtro FFmpeg sintético com 48 quadros a 24 FPS.
+Montagem completa e Windows ainda não testados.
