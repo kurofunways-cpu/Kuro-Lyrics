@@ -50,7 +50,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.24 — Fotos de ZIP'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.25 — Biblioteca AMV integrada'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -231,15 +231,18 @@ class App(tk.Tk):
     def log(self,msg): self.events.put(('log',str(msg)))
     def import_zip(self):
         sensual=self.background_mode.get()==core.SENSUAL_MODE
-        title='Selecione ZIPs de imagens autorizadas, não explícitas, de adultos' if sensual else 'Selecione os ZIPs de clipes que você pode utilizar'
+        title='Selecione ZIPs de clipes e imagens autorizados, não explícitos' if sensual else 'Selecione os ZIPs de clipes que você pode utilizar'
         paths=filedialog.askopenfilenames(title=title,filetypes=[('Arquivos ZIP','*.zip')])
         if not paths: return
         if sensual:
             if self.busy: return
             library=self.background_library.get() or None
-            self.status.set('Importando fotos do ZIP...')
-            self.log('Sensual: importação local de imagens; originais preservados. Use somente imagens autorizadas, não explícitas, de adultos.')
-            self.launch(lambda:core.import_sensual_photos(paths,library,self.log))
+            self.status.set('Importando clipes e fotos do ZIP...')
+            self.log('Sensual: importação local na biblioteca AMV e de fotos. Originais preservados.')
+            def job():
+                core.import_anime_clips(paths,library,self.log)
+                core.import_sensual_photos(paths,library,self.log)
+            self.launch(job)
         else: self.import_clips(paths)
     def import_dir(self):
         path=filedialog.askdirectory(title='Selecione a pasta de clipes que você pode utilizar (inclui subpastas)')
@@ -264,7 +267,7 @@ class App(tk.Tk):
         self.launch(lambda:core.classify_anime_library(library,self.log))
     def import_clips(self,paths):
         library=self.background_library.get() or None
-        if self.background_mode.get() not in core.AMV_MODES: self.background_mode.set(core.AMV_MODE)
+        if self.background_mode.get() not in (*core.AMV_MODES,core.SENSUAL_MODE): self.background_mode.set(core.AMV_MODE)
         self.status.set('Importando clipes e analisando movimento...')
         self.log('Importação local: os arquivos originais serão preservados.')
         self.launch(lambda:core.import_anime_clips(paths,library,self.log))
@@ -278,7 +281,7 @@ class App(tk.Tk):
             root=Path(self.background_library.get()) if self.background_library.get() else core.BACKGROUND_ROOT
             for theme in core.THEMES: (root/theme).mkdir(parents=True,exist_ok=True)
             if self.background_mode.get() in core.AMV_MODES: root=core.prepare_amv_library(root)
-            elif self.background_mode.get()==core.SENSUAL_MODE: root=core.prepare_sensual_library(root)
+            elif self.background_mode.get()==core.SENSUAL_MODE: root=core.prepare_amv_library(root)
             if os.name=='nt': os.startfile(str(root))
             elif sys.platform=='darwin': subprocess.Popen(['open',str(root)])
             else: subprocess.Popen(['xdg-open',str(root)])
@@ -435,7 +438,7 @@ class App(tk.Tk):
         if mode in core.AMV_MODES:
             self.log('AMV: estilo automático, romântico, ação ou festa/dança; cortes adaptados ao áudio e clipes autorizados.')
         elif mode==core.SENSUAL_MODE:
-            self.log('Sensual: somente imagens locais importadas de ZIP ou da biblioteca; nenhuma busca online.')
+            self.log('Sensual: reutiliza os clipes AMV e os caches de IA para cenas de romance não explícitas; nenhuma busca online.')
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         settings=self.playlist_settings() if upload else (self.playlist_mode.get(),self.playlist_manual.get())
         if settings is None: return
