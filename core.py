@@ -1817,6 +1817,10 @@ def classify_anime_library(library,log=print):
 
 def amv_visual_affinity(scores,profile,theme=''):
     if not scores: return 0.
+    if profile=='edicao_local':
+        dance=sum(scores.get(k,0.) for k in ('danca','festa','palco'))
+        romance=sum(scores.get(k,0.) for k in ('abraco','casal'))
+        return min(1.,max(dance,romance))
     if profile=='festa': return sum(scores.get(k,0.) for k in ('danca','festa','palco'))
     if profile=='acao': return sum(scores.get(k,0.) for k in ('luta','impacto','corrida'))
     if profile=='romance':
@@ -1985,7 +1989,7 @@ def amv_video_affinity(windows,profile,theme=''):
 
 def amv_video_offset(windows,duration,seconds,profile,theme=''):
     """Prefer a classified interval long enough for the planned shot."""
-    if profile not in ('acao','romance','festa') or not windows: return None
+    if profile not in ('acao','romance','festa','edicao_local') or not windows: return None
     needed=seconds*(1.12 if profile=='acao' and seconds<=1.8 else .94 if profile=='romance' else 1.)
     choices=[]
     for a,b,scores in windows:
@@ -2063,8 +2067,8 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             return strong+moderate
         return strong
     confident=[]
-    if profile=='festa':
-        # Prioritize actual dance/music scenes; never rank characters by sexual appearance.
+    if profile in ('festa','edicao_local'):
+        # Prioritize ordinary dance, music and general romance scenes, not sexual appearance.
         confident=[row for row in rows if score(row)>=.55]
         if confident:
             opposite=1 if profile=='acao' else 0
@@ -2226,7 +2230,7 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
             bass=np.mean(spectrum[:,1:10],axis=1)
             bass_attack=np.maximum(0,np.diff(bass))
             bass_scale=max(1e-5,float(np.quantile(bass_attack,.90)))
-            accent=flux/scale+.25*change+(.65 if profile in ('acao','festa') else .25)*bass_attack/bass_scale
+            accent=flux/scale+.25*change+(.65 if profile in ('acao','festa','edicao_local') else .25)*bass_attack/bass_scale
             threshold=max(.12,float(np.quantile(accent,.78)))
             peak_idx=np.flatnonzero((accent[1:-1]>=accent[:-2]) & (accent[1:-1]>=accent[2:]) & (accent[1:-1]>=threshold))+1
             peaks=(peak_idx+1)*.05; strengths=accent[peak_idx]
@@ -2239,19 +2243,19 @@ def amv_scenes(audio,temp,cues,duration,log,profile='neutro'):
         current=float(np.mean(energy[i:i+50])) if len(energy[i:i+50]) else 0
         intense=median>1e-5 and current>median*1.20
         quiet=median>1e-5 and current<median*.65
-        target=(1.35 if intense else 2.15 if not quiet else 3.2) if profile=='acao' else (1.8 if intense else 2.8 if not quiet else 4.0) if profile=='festa' else (3.8 if intense else 5.4 if not quiet else 6.4) if profile=='romance' else (2.8 if intense else 4.5)
+        target=(1.35 if intense else 2.15 if not quiet else 3.2) if profile=='acao' else (1.8 if intense else 2.8 if not quiet else 4.0) if profile in ('festa','edicao_local') else (3.8 if intense else 5.4 if not quiet else 6.4) if profile=='romance' else (2.8 if intense else 4.5)
         proposed=min(total,start+round(target*24))
         if proposed<total and peaks.size:
-            tolerance=.32 if profile in ('acao','festa') else .5
+            tolerance=.32 if profile in ('acao','festa','edicao_local') else .5
             close=np.flatnonzero(abs(peaks-proposed/24)<=tolerance)
             if close.size:
                 distance=abs(peaks[close]-proposed/24)/tolerance
                 rank=strengths[close]/max(1e-5,float(np.max(strengths[close])))
-                choice=close[int(np.argmax(rank*(.8 if profile in ('acao','festa') else .4)-distance*.65))]
+                choice=close[int(np.argmax(rank*(.8 if profile in ('acao','festa','edicao_local') else .4)-distance*.65))]
                 proposed=int(round(float(peaks[choice])*24))
-        if profile=='romance' and proposed<total:
-            # Preserve the emotional phrasing when a lyric boundary is nearby.
-            nearby=[round(c.start*24) for c in cues if abs(c.start-proposed/24)<.40 and c.start*24>start+60]
+        if profile in ('romance','edicao_local') and proposed<total:
+            # Use only known verse starts, never invent a timestamp for a word.
+            nearby=[round(c.start*24) for c in cues if abs(c.start-proposed/24)<.40 and c.start*24>start+(60 if profile=='romance' else 24)]
             if nearby: proposed=min(nearby,key=lambda f:abs(f-proposed))
         end=min(total,max(start+1,proposed))
         if total-end<(18 if profile=='acao' else 30): end=total
@@ -2430,6 +2434,9 @@ def encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,i
                 vw=int(math.ceil(w*1.035/2)*2); vh=int(math.ceil(h*1.035/2)*2)
                 vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)*(.35+.3*min(t/{seconds:.4f},1))':y='(in_h-out_h)/2'"
         vf+=',fps=24'
+        if profile=='edicao_local':
+            # Modest centered zoom at each cut; one output frame per input frame.
+            vf+=f",zoompan=z='1+0.07*min(on/12,1)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps=24"
         # Avoid repeating the same shot inside a short scene. Pad a
         # short local excerpt to the requested exact frame count.
         if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
@@ -2554,113 +2561,19 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
         shutil.rmtree(directory,ignore_errors=True)
 
 
-def local_romantic_frames(pool,visual,temporal):
-    """Reuse existing general romance scores, not ratings of sexual appearance or age."""
-    def affinity(scores):
-        return min(1.,scores.get('abraco',0.)+scores.get('casal',0.))
-    candidates={}
-    for path,_,duration,group in pool:
-        windows=[(affinity(scores),a,b) for a,b,scores in temporal.get(path,())]
-        if windows:
-            score,a,b=max(windows)
-            if score>=.55:
-                candidates[path]=(group,(a+b)/2,duration)
-                continue
-        if affinity(visual.get(path,{}))>=.55:
-            candidates[path]=(group,None,duration)
-    return candidates
-
-
-def sensual_photo_background(temp,cues,duration,size,root,log,credits=None,timeline=None):
-    """Use cached local anime romance classifications and optional curated stills."""
-    import random
-    anime_root=prepare_amv_library(root).resolve()
-    pool=imported_anime_pool(anime_root)
-    visual=amv_visual_entries(anime_root,pool)
-    temporal=amv_video_entries(anime_root,pool)
-    candidates=local_romantic_frames(pool,visual,temporal)
-    clip_index=read_anime_index(anime_root)
-    folder=prepare_sensual_library(root).resolve()
-    photos=sorted(p for p in folder.iterdir()
-                  if p.is_file() and not p.is_symlink() and p.suffix.lower() in PHOTO_EXT)
-    sources=list(candidates)+photos
-    scenes=background_scenes(cues,duration)
-    random.shuffle(sources)
-    log(f'Sensual: {len(pool)} clipes AMV existentes; {len(visual)} com IA imagens, {len(temporal)} com IA de vídeo; {len(candidates)} candidatos de romance e {len(photos)} fotos locais.')
-    log('Usando afinidade de abraço/casal, sem classificação de sensualidade ou idade; nenhuma busca online.')
-    if pool and not candidates:
-        log('Sem clipes com afinidade romântica suficiente no cache. IA imagens ou IA completa pode analisar clipes novos.')
-    if not sources:
-        log('Nenhuma mídia local elegível. Usando fundo abstrato.')
-    available=list(sources); failed=set(); clips=[]; last=None; used_local=False; rows=[]
-    for index,(start,end,_) in enumerate(scenes):
-        clip=temp/f'sensual_{index:05d}.mp4'
-        frame=temp/f'sensual_frame_{index:05d}.png'
-        if not available:
-            available=[p for p in sources if p not in failed]
-            random.shuffle(available)
-            if len(available)>1 and available[-1]==last:
-                available[-1],available[0]=available[0],available[-1]
-        while available:
-            source=available.pop()
-            try:
-                asset=source
-                if source in candidates:
-                    group,offset,length=candidates[source]
-                    if offset is None:
-                        if length is None: _,length=audio_details(source)
-                        if not length or not math.isfinite(length) or length<=0:
-                            raise ValueError('Duração indisponível.')
-                        offset=max(0.,min(length-.05,length*.38))
-                    frame.unlink(missing_ok=True)
-                    run_ffmpeg(['-ss',str(offset),'-i',source,'-map','0:v:0','-an','-sn','-frames:v','1','-vf','scale=1920:1080:force_original_aspect_ratio=decrease',frame])
-                    if not frame.is_file(): raise ValueError('Quadro indisponível.')
-                    asset=frame
-                    rel=source.relative_to(anime_root).as_posix()
-                    info=clip_index.get(source.relative_to(anime_root/'importados').as_posix(),{}) if source.is_relative_to(anime_root/'importados') else {}
-                    parts=info.get('source_parts',[]) if isinstance(info,dict) else []
-                    source_parts=list(parts) if isinstance(parts,list) else []
-                    source_parts.extend(source.relative_to(anime_root).parts[:-1])
-                    identity=anime_credit_identity(source,group,source_parts)
-                    row={**identity,'start_frame':start,'end_frame':end,'start':round(start/24,3),'end':round(end/24,3),'file':rel,'source_offset':round(offset,3)}
-                encode_background_scene(asset,clip,temp,size,index,end-start,'Inteligente (fotos)','romance',False,None,False,0,None,log)
-                if source in candidates: rows.append(row)
-                last=source; used_local=True
-                break
-            except Exception as exc:
-                failed.add(source); clip.unlink(missing_ok=True)
-                log('Mídia local inválida: '+str(exc)[:100])
-            finally: frame.unlink(missing_ok=True)
-        else:
-            art=temp/f'sensual_art_{index:05d}.ppm'
-            cinematic_background(art,'amor',index+1)
-            encode_background_scene(art,clip,temp,size,index,end-start,'Inteligente (fotos)','romance',False,None,False,0,None,log)
-        clips.append(clip)
-    listing=temp/'sensual_concat.txt'
-    listing.write_text(''.join(f"file '{p.name}'\n" for p in clips),encoding='ascii')
-    output=temp/'smart_background.mp4'
-    run_ffmpeg(['-f','concat','-safe','1','-i',listing.name,'-c','copy',output],cwd=temp)
-    if timeline is not None: timeline.extend(rows)
-    if used_local and credits is not None:
-        credits.append({'title':'Fotos e quadros de anime da biblioteca local','license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
-    log(f'Sensual: {len(rows)} cenas com quadros extraídos dos clipes locais.')
-    return output
-
-
 def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio=None,timeline=None):
     """Render themed scenes, preferring local media and reusable photographs."""
     if not duration or not math.isfinite(duration) or duration<=0:
         raise ValueError('Não foi possível determinar a duração do áudio.')
     w,h=size
     root=Path(library) if library else BACKGROUND_ROOT
-    if mode==SENSUAL_MODE:
-        return sensual_photo_background(temp,cues,duration,size,root,log,credits,timeline)
+    local_only=mode==SENSUAL_MODE
     if root==BACKGROUND_ROOT: prepare_background_library()
-    amv=mode in AMV_MODES
-    profile=amv_profile(cues,mode) if amv else 'neutro'
+    amv=mode in AMV_MODES or local_only
+    profile='edicao_local' if local_only else amv_profile(cues,mode) if amv else 'neutro'
     if amv:
         root=prepare_amv_library(root)
-        log('AMV: estilo '+{'romance':'romântico','acao':'ação','festa':'festa/dança','neutro':'equilibrado'}[profile])
+        log('AMV: estilo '+{'romance':'romântico','acao':'ação','festa':'festa/dança','neutro':'equilibrado','edicao_local':'edição local em movimento'}[profile])
     scenes=amv_scenes(audio,temp,cues,duration,log,profile) if amv and audio else background_scenes(cues,duration)
     clips=[]; used=set(); used_online=set(); searches={}; network_failures=0
     local_groups=set(); local_visual_used=False; anime_counts={}
@@ -2672,6 +2585,9 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     temporal=amv_video_entries(usage_root,imported) if amv else {}
     clip_index=read_anime_index(usage_root) if amv else {}
     diversity=amv_diversity_context(imported,usage_root,clip_index,usage) if amv else None
+    if local_only:
+        log(f'Sensual: {len(imported)} clipes locais; {len(visual)} com IA imagens e {len(temporal)} com IA de vídeo. Sem fotos ou busca online.')
+        if not imported: raise ValueError('Nenhum clipe de anime na biblioteca local.')
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
         log(f'AMV: {len(imported)} clipes locais disponíveis, {fresh_count} ainda sem uso registrado. Rotação por estilo ativa.')
@@ -2698,7 +2614,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
         frames=end-start; seconds=frames/24
         photos=[]; videos=[]
         preferred=(root/profile,) if amv and profile in ('romance','acao') else ()
-        for folder in dict.fromkeys((root/theme,*preferred,root/'abstrato')):
+        for folder in (() if local_only else dict.fromkeys((root/theme,*preferred,root/'abstrato'))):
             if not folder.is_dir(): continue
             files=sorted(p for p in folder.iterdir() if p.is_file() and str(p.resolve()) not in used)
             photos.extend(p for p in files if p.suffix.lower() in PHOTO_EXT)
@@ -2726,10 +2642,10 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 if offset is None: offset=amv_clip_offset(imported_row,seconds,temp,profile)
             elif asset is not None and asset.suffix.lower() in VIDEO_EXT:
                 asset=None
-        if asset is None and amv and (profile=='acao' or index%3!=1):
+        if asset is None and amv and not local_only and (profile=='acao' or index%3!=1):
             asset,offset=anime_asset(index)
             licensed_clip=asset is not None
-        if asset is None and network_failures<2:
+        if asset is None and not local_only and network_failures<2:
             queries=(AMV_ART_SEARCHES.get(theme,AMV_ART_SEARCHES['abstrato']) if amv else PHOTO_SEARCHES.get(theme,PHOTO_SEARCHES['abstrato']))
             for query in (*queries[index%len(queries):],*queries[:index%len(queries)]):
                 if query not in searches:
@@ -2748,7 +2664,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                         used_online.add(row['id']); network_failures+=1
                         if network_failures>=2: break
                 if asset or network_failures>=2: break
-        if asset is None and amv:
+        if asset is None and amv and not local_only:
             asset,offset=anime_asset(index)
             licensed_clip=asset is not None
         def encode(asset):
@@ -2806,6 +2722,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                         if offset is None: offset=amv_clip_offset(imported_row,seconds,temp,profile)
                         log('Tentando outro clipe local: '+asset.name)
         if asset is None:
+            if local_only: raise RuntimeError('Sem clipe local válido para completar a montagem.')
             art=temp/f'art_{index:05d}.ppm'
             cinematic_background(art,theme,index+1)
             encode(art)
@@ -2854,8 +2771,9 @@ def render_video(audio, cues, dest, background=None, log=print, size=(1920,1080)
         smart=None; credits=[]; timeline=[]
         if background_mode in BACKGROUND_MODES[1:]:
             try:
-                smart=smart_background(temp,cues,duration,size,background_mode,library,log,credits,audio=audio,timeline=timeline)
+                smart=smart_background(temp,display_cues if background_mode==SENSUAL_MODE else cues,duration,size,background_mode,library,log,credits,audio=audio,timeline=timeline)
             except Exception as exc:
+                if background_mode==SENSUAL_MODE: raise
                 log('Fundo inteligente indisponível; usando fundo estático: '+str(exc)[:220]); credits.clear(); timeline.clear(); smart=None
                 write_ass(temp/'lyrics.ass',display_cues,duration,reading_mode)
         if smart:
