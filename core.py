@@ -1192,6 +1192,56 @@ def prepare_sensual_library(root):
     return folder
 
 
+def import_sensual_photos(sources,library,log):
+    """Import user-selected non-explicit adult images from ZIPs, locally only."""
+    import zipfile
+    root=Path(library) if library else BACKGROUND_ROOT
+    store=prepare_sensual_library(root)
+    if store.is_symlink() or not store.resolve().is_relative_to(root.resolve()):
+        raise ValueError('Destino de fotos inválido.')
+    counts={'added':0,'duplicate':0,'skipped':0}
+    limit=32*1024**2
+    for src in map(Path,sources):
+        try:
+            with zipfile.ZipFile(src) as z:
+                budget=0
+                for item in z.infolist():
+                    if item.is_dir() or item.flag_bits&1: continue
+                    parts=item.filename.replace('\\','/').split('/')
+                    if any(p in ('','..','.') for p in parts) or any(':' in p for p in parts): continue
+                    if (item.external_attr>>16)&0o170000==0o120000: continue
+                    ext=Path(parts[-1]).suffix.lower()
+                    if ext not in PHOTO_EXT: continue
+                    if not 0<item.file_size<=limit or budget+item.file_size>4*1024**3:
+                        counts['skipped']+=1; continue
+                    budget+=item.file_size
+                    temp=store/('.import_'+uuid.uuid4().hex+'.tmp')
+                    try:
+                        with z.open(item) as f: raw=f.read(limit+1)
+                        if len(raw)!=item.file_size: raise ValueError('Tamanho inválido.')
+                        valid=(ext in ('.jpg','.jpeg') and raw.startswith(b'\xff\xd8') or
+                               ext=='.png' and raw.startswith(b'\x89PNG\r\n\x1a\n') or
+                               ext=='.webp' and raw[:4]==b'RIFF' and raw[8:12]==b'WEBP' or
+                               ext=='.bmp' and raw.startswith(b'BM'))
+                        if not valid: raise ValueError('Formato inválido.')
+                        sha=hashlib.sha256(raw).hexdigest()
+                        dest=store/(sha+('.jpg' if ext=='.jpeg' else ext))
+                        if dest.is_symlink(): raise ValueError('Destino inválido.')
+                        if dest.is_file():
+                            if file_digest(dest)!=sha: raise ValueError('Arquivo existente divergente.')
+                            counts['duplicate']+=1; continue
+                        temp.write_bytes(raw)
+                        os.replace(temp,dest)
+                        counts['added']+=1
+                    except Exception as exc:
+                        counts['skipped']+=1
+                        log('Foto ZIP ignorada: '+str(exc)[:100])
+                    finally: temp.unlink(missing_ok=True)
+        except (OSError,zipfile.BadZipFile) as exc: log('ZIP inválido: '+str(exc)[:100])
+    log(f"Fotos ZIP: {counts['added']} novas, {counts['duplicate']} repetidas, {counts['skipped']} ignoradas.")
+    return counts
+
+
 def theme_for(text):
     words=norm(text).split()
     if not words: return 'abstrato'
@@ -1319,27 +1369,12 @@ PHOTO_SEARCHES={
 COMMONS_CACHE=ROOT/'fundos'/'.commons_cache'
 COMMONS_AGENT='KuroLyrics/2.4 (https://github.com/kurofunways-cpu/Kuro-Lyrics)'
 
-SENSUAL_FASHION_SEARCHES=(
-    'adult fashion model evening dress',
-    'adult fashion model beachwear',
-    'adult fashion model portrait glamour',
-)
-
-def adult_fashion_metadata(title,description):
-    """Conservative metadata screening, not an actual age verification."""
-    text=title+' '+description
-    if re.search(r'\b(?:child|children|kid|kids|teen|teenager|minor|underage|schoolgirl|schoolboy|young girl|young boy|nude|nudity|naked|nsfw|porn\w*|explicit|sexual|erotic)\b',text,re.I):
-        return False
-    if not re.search(r'\b(?:adult\s+(?:fashion\s+)?(?:model|woman|man)|(?:model|woman|man)\s+(?:is\s+)?(?:aged?\s+)?(?:[2-9][0-9]|1[89])\s*(?:years? old|[- ]year[- ]old))\b',text,re.I):
-        return False
-    return bool(re.search(r'\b(?:fashion|evening dress|beachwear|swimwear|glamour|runway)\b',text,re.I))
-
-def commons_photos(query,log,anime=False,adult_fashion=False):
+def commons_photos(query,log,anime=False):
     """Only CC0 / explicitly public-domain photographs; no account or API key."""
     params={'action':'query','format':'json','formatversion':'2','generator':'search',
             'gsrnamespace':'6','gsrlimit':'35','gsrsearch':query+' filetype:bitmap',
             'prop':'imageinfo','iiprop':'url|size|mime|extmetadata',
-            'iiurlwidth':'1280','iiextmetadatafilter':'LicenseShortName|License|UsageTerms|Restrictions|Artist|Credit|AttributionRequired'+('|ImageDescription' if adult_fashion else '')}
+            'iiurlwidth':'1280','iiextmetadatafilter':'LicenseShortName|License|UsageTerms|Restrictions|Artist|Credit|AttributionRequired'}
     req=Request('https://commons.wikimedia.org/w/api.php?'+urlencode(params),
                 headers={'User-Agent':COMMONS_AGENT,'Accept':'application/json'})
     with urlopen(req,timeout=10) as response:
@@ -1359,7 +1394,6 @@ def commons_photos(query,log,anime=False,adult_fashion=False):
         title=str(page.get('title',''))
         if re.search(r'\b(map|diagram|logo|flag|poster|chart|screenshot|coat of arms|nude|nsfw|hentai|ecchi|porn|sexual)\b',title,re.I): continue
         if not anime and re.search(r'\b(drawing|illustration)\b',title,re.I): continue
-        if adult_fashion and not adult_fashion_metadata(title,re.sub(r'<[^>]+>',' ',val('ImageDescription'))): continue
         if anime and not re.search(r'anime|manga|fantastic background illustration|scenic valley',title,re.I): continue
         url=info.get('thumburl') or info.get('url')
         if not isinstance(url,str) or not url.startswith(('https://upload.wikimedia.org/','https://thumb.wikimedia.org/')): continue
@@ -2521,40 +2555,17 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
 
 
 def sensual_photo_background(temp,cues,duration,size,root,log,credits=None):
-    """Use optional curated photos and automatically fetch non-explicit adult fashion."""
+    """Use only the local, user-selected non-explicit adult photo library."""
     import random
     folder=prepare_sensual_library(root).resolve()
     photos=sorted(p for p in folder.iterdir()
                   if p.is_file() and not p.is_symlink() and p.suffix.lower() in PHOTO_EXT)
     scenes=background_scenes(cues,duration)
-    candidates=[]; seen=set(); failures=0
-    if len(photos)<len(scenes):
-        for query in SENSUAL_FASHION_SEARCHES:
-            try:
-                for row in commons_photos(query,log,adult_fashion=True):
-                    if row['id'] not in seen:
-                        seen.add(row['id']); candidates.append(row)
-            except Exception as exc:
-                failures+=1
-                log('Sensual: busca online indisponível: '+str(exc)[:100])
-                if failures>=2: break
-            if len(candidates)+len(photos)>=len(scenes): break
-    random.shuffle(candidates)
-    online={}; downloaded=set(); download_failures=0
-    for row in candidates:
-        if len(photos)>=len(scenes) or download_failures>=3: break
-        try:
-            path=cached_commons_photo(row)
-            if path not in downloaded and path not in photos:
-                downloaded.add(path); photos.append(path); online[path]=row
-        except Exception as exc:
-            download_failures+=1
-            log('Sensual: download indisponível: '+str(exc)[:100])
     random.shuffle(photos)
-    log(f'Sensual: {len(photos)-len(online)} fotos locais e {len(online)} fotos de moda online aceitas por metadados; sem nova IA.')
+    log(f'Sensual: {len(photos)} fotos locais importadas; nenhuma busca online.')
     if not photos:
-        log('Sensual: nenhuma foto elegível encontrada. Usando fundo abstrato.')
-    available=list(photos); failed=set(); clips=[]; last=None; used_local=False; credited=set()
+        log('Sensual: importe um ZIP de imagens não explícitas de adultos. Usando fundo abstrato.')
+    available=list(photos); failed=set(); clips=[]; last=None; used_local=False
     for index,(start,end,_) in enumerate(scenes):
         clip=temp/f'sensual_{index:05d}.mp4'
         if not available:
@@ -2566,11 +2577,7 @@ def sensual_photo_background(temp,cues,duration,size,root,log,credits=None):
             asset=available.pop()
             try:
                 encode_background_scene(asset,clip,temp,size,index,end-start,'Inteligente (fotos)','romance',False,None,False,0,None,log)
-                last=asset
-                if asset in online:
-                    if credits is not None and asset not in credited:
-                        credits.append(online[asset]); credited.add(asset)
-                else: used_local=True
+                last=asset; used_local=True
                 break
             except Exception as exc:
                 failed.add(asset); clip.unlink(missing_ok=True)
