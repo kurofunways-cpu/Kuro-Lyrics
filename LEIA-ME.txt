@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.24
+KURO LYRICS — versão 3.25
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -615,3 +615,15 @@ Sem busca online, sem classificação IA de sensualidade. As imagens importadas
 são alternadas automaticamente; conteúdo e idade não são verificados pelo
 importador. Outros modos continuam importando vídeos como antes.
 Teste isolado com ZIP sintético em Linux passou; Windows e render real pendentes.
+
+3.25 — Sensual integrado à biblioteca AMV: não é necessário importar
+novamente clipes já existentes. Reutiliza IA imagens e IA de vídeo para
+selecionar cenas de romance (abraço/casal), sem classificar sexualização
+ou idade. Extrai quadros dos clipes locais e alterna com fotos locais
+opcionais; não consulta a internet. Se não houver candidatos, usa fotos
+locais disponíveis ou fundo abstrato. IA imagens analisa quadros amostrados,
+não todos os quadros. IA completa reutiliza os caches e analisa novos clipes.
+Os controles ficam desativados durante uma tarefa, voltando após seu término.
+O botão ZIP nesse modo aceita clipes e fotos; importação de vídeos preservada.
+Teste isolado da seleção de cache: cinco asserções passaram em Linux.
+Renderização e interface no Windows ainda não testadas.
