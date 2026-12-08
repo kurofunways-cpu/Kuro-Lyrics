@@ -16,6 +16,7 @@ def load_preferences():
     except (OSError,ValueError):
         return result
     if not isinstance(data,dict): return result
+    if data.get('background_mode')=='Sensual (fotos adultas)': data['background_mode']=core.SENSUAL_MODE
     choices={'performance_mode':core.PERFORMANCE_MODES,'model':('base','small','medium'),'align_model':core.ALIGN_MODELS,
              'language':('Automático','Português','Inglês','Alemão','Espanhol','Japonês'),
              'privacy':('Privado','Não listado','Público'),'background_mode':core.BACKGROUND_MODES,'playlist_mode':core.PLAYLIST_MODES,'reading_mode':core.READING_MODES}
@@ -230,20 +231,8 @@ class App(tk.Tk):
         self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
     def log(self,msg): self.events.put(('log',str(msg)))
     def import_zip(self):
-        sensual=self.background_mode.get()==core.SENSUAL_MODE
-        title='Selecione ZIPs de clipes e imagens autorizados, não explícitos' if sensual else 'Selecione os ZIPs de clipes que você pode utilizar'
-        paths=filedialog.askopenfilenames(title=title,filetypes=[('Arquivos ZIP','*.zip')])
-        if not paths: return
-        if sensual:
-            if self.busy: return
-            library=self.background_library.get() or None
-            self.status.set('Importando clipes e fotos do ZIP...')
-            self.log('Sensual: importação local na biblioteca AMV e de fotos. Originais preservados.')
-            def job():
-                core.import_anime_clips(paths,library,self.log)
-                core.import_sensual_photos(paths,library,self.log)
-            self.launch(job)
-        else: self.import_clips(paths)
+        paths=filedialog.askopenfilenames(title='Selecione os ZIPs de clipes que você pode utilizar',filetypes=[('Arquivos ZIP','*.zip')])
+        if paths: self.import_clips(paths)
     def import_dir(self):
         path=filedialog.askdirectory(title='Selecione a pasta de clipes que você pode utilizar (inclui subpastas)')
         if path: self.import_clips([path])
