@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.22
+KURO LYRICS — versão 3.23
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -595,3 +595,11 @@ com zoom suave e tons quentes. Sem fotos válidas, usa fundo abstrato.
 Não busca fotos online nem faz nova análise IA ou verificação de idade;
 a pasta deve conter apenas material adulto autorizado e não explícito.
 Não altera os caches de IA. Teste integral no Windows pendente.
+
+3.23 — Sensual automático: não é obrigatório preencher a pasta local.
+O programa complementa a biblioteca com fotos de moda adulta não explícita
+da Wikimedia Commons, reaproveitando o cache existente e os critérios de
+licença CC0/domínio público. A seleção usa metadados; não confirma a idade
+ou o conteúdo visual. Se não houver fotos elegíveis, usa fundo abstrato.
+A pasta sensual_adultos continua opcional. Sem nova IA ou dependências.
+Busca e renderização reais ainda não testados.
