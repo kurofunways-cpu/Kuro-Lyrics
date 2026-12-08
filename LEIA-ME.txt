@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.27
+KURO LYRICS — versão 3.28
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -652,3 +652,14 @@ Se não houver candidatos, informa erro. Não altera NVENC, letras ou outros
 modos; sem novos modelos. Testes isolados em Linux: 10 asserções de seleção
 por escores e luminosidade; filtro FFmpeg sintético com 48 quadros a 24 FPS.
 Montagem completa e Windows ainda não testados.
+
+3.28 — Interface simplificada: geração, estilo de fundo, envio ao YouTube,
+visibilidade, resumo de duplicados e progresso permanecem acessíveis em
+qualquer aba. A aba Gerar concentra letra, LRC, revisão de tempos e registro
+de atividades. Biblioteca AMV reúne importação, IA e fundos. YouTube reúne
+publicação, conta, playlists, créditos e duplicados. Ajustes reúne busca,
+leitura, sincronização, desempenho, GPU e teste de notificação. O botão Ver
+atividade retorna ao registro; escolher música também seleciona a aba Gerar.
+Nenhuma função anterior foi removida. Preferências e lógica de geração
+preservadas. Revisão estática dos controles e comandos; interface real no
+Windows ainda não testada.
