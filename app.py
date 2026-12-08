@@ -176,7 +176,8 @@ class App(tk.Tk):
         row=ttk.Frame(settings); row.pack(fill='x',pady=(12,0))
         ttk.Button(row,text='Testar notificação',command=self.test_notification).pack(side='left')
         status_row=ttk.Frame(frame); status_row.pack(fill='x',pady=(10,3))
-        ttk.Label(status_row,textvariable=self.status,wraplength=650).pack(side='left',fill='x',expand=True)
+        ttk.Button(status_row,text='Ver atividade',command=lambda:self.main_tabs.select(0)).pack(side='right',padx=(8,0))
+        ttk.Label(status_row,textvariable=self.status,wraplength=570).pack(side='left',fill='x',expand=True)
         self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
         self.controls=[self.performance_box,self.fast_encode_check,self.prepare_gpu_btn,self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.review_check,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.visual_btn,self.video_ai_btn,self.complete_ai_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
@@ -467,6 +468,7 @@ class App(tk.Tk):
     def start(self,selected_audio=None,skip_alignment=False,lyric_origin=''):
         p=selected_audio or filedialog.askopenfilename(title='Escolha um áudio que você pode utilizar',initialdir=self.music_folder if self.music_folder and Path(self.music_folder).is_dir() else str(Path.home()),filetypes=[('Áudio e vídeo','*.mp3 *.wav *.m4a *.flac *.ogg *.opus *.aac *.wma *.mp4 *.mkv *.webm *.mov'),('Todos','*.*')]);
         if not p: return
+        self.main_tabs.select(0)
         self.music_folder=str(Path(p).parent); self.save_preferences()
         mode=self.background_mode.get(); library=self.background_library.get() or None
         audio=Path(p); background=self.background.get() or None; upload=self.auto.get(); local_replace=self.replace_local.get(); privacy=self.privacy_value(); title=core.video_title(audio)
