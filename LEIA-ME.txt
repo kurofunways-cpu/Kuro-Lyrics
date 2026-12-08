@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.23
+KURO LYRICS — versão 3.24
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -603,3 +603,15 @@ licença CC0/domínio público. A seleção usa metadados; não confirma a idade
 ou o conteúdo visual. Se não houver fotos elegíveis, usa fundo abstrato.
 A pasta sensual_adultos continua opcional. Sem nova IA ou dependências.
 Busca e renderização reais ainda não testados.
+
+3.24 — Sensual: usa exclusivamente imagens locais. Selecione Sensual e
+clique Importar ZIP de animes; escolha ZIPs de imagens autorizadas,
+não explícitas, de personagens adultos. O programa importa as fotos
+automaticamente para a biblioteca, incluindo subpastas do ZIP. Não é
+necessário extrair ou mover arquivos manualmente. ZIPs importados em versões
+anteriores precisam ser selecionados novamente, pois o importador AMV antigo
+ignorava imagens. Originais preservados, duplicados por SHA-256 ignorados.
+Sem busca online, sem classificação IA de sensualidade. As imagens importadas
+são alternadas automaticamente; conteúdo e idade não são verificados pelo
+importador. Outros modos continuam importando vídeos como antes.
+Teste isolado com ZIP sintético em Linux passou; Windows e render real pendentes.
