@@ -50,7 +50,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.23 — Sensual automático'); self.geometry('960x820'); self.minsize(750,700)
+        super().__init__(); self.title('Kuro Lyrics 3.24 — Fotos de ZIP'); self.geometry('960x820'); self.minsize(750,700)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -230,8 +230,17 @@ class App(tk.Tk):
         self.account.set('Autorização salva' if core.TOKEN.exists() else 'Conta não conectada')
     def log(self,msg): self.events.put(('log',str(msg)))
     def import_zip(self):
-        paths=filedialog.askopenfilenames(title='Selecione os ZIPs de clipes que você pode utilizar',filetypes=[('Arquivos ZIP','*.zip')])
-        if paths: self.import_clips(paths)
+        sensual=self.background_mode.get()==core.SENSUAL_MODE
+        title='Selecione ZIPs de imagens autorizadas, não explícitas, de adultos' if sensual else 'Selecione os ZIPs de clipes que você pode utilizar'
+        paths=filedialog.askopenfilenames(title=title,filetypes=[('Arquivos ZIP','*.zip')])
+        if not paths: return
+        if sensual:
+            if self.busy: return
+            library=self.background_library.get() or None
+            self.status.set('Importando fotos do ZIP...')
+            self.log('Sensual: importação local de imagens; originais preservados. Use somente imagens autorizadas, não explícitas, de adultos.')
+            self.launch(lambda:core.import_sensual_photos(paths,library,self.log))
+        else: self.import_clips(paths)
     def import_dir(self):
         path=filedialog.askdirectory(title='Selecione a pasta de clipes que você pode utilizar (inclui subpastas)')
         if path: self.import_clips([path])
@@ -426,7 +435,7 @@ class App(tk.Tk):
         if mode in core.AMV_MODES:
             self.log('AMV: estilo automático, romântico, ação ou festa/dança; cortes adaptados ao áudio e clipes autorizados.')
         elif mode==core.SENSUAL_MODE:
-            self.log('Sensual: busca automática de fotos de moda adulta não explícitas; pasta local opcional.')
+            self.log('Sensual: somente imagens locais importadas de ZIP ou da biblioteca; nenhuma busca online.')
         if upload and privacy!='private' and not messagebox.askyesno('Visibilidade',f'Enviar como {self.privacy.get()}? O vídeo poderá ser visto por outras pessoas.'): return
         settings=self.playlist_settings() if upload else (self.playlist_mode.get(),self.playlist_manual.get())
         if settings is None: return
