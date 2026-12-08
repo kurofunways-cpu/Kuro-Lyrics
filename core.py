@@ -1815,12 +1815,22 @@ def classify_anime_library(library,log=print):
     log(f'IA visual: {done} novos clipes analisados, {failed} falhas; resultados salvos para futuras AMVs.')
 
 
+def local_festive_score(scores):
+    """Prefer cheerful nonviolent settings; conservative heuristic on existing scores."""
+    if not scores or not amv_has_party_scores(scores): return 0.
+    party=sum(scores.get(k,0.) for k in ('danca','festa','palco'))
+    conflict=scores.get('conflito',0.)
+    negative=sum(scores.get(k,0.) for k in ('luta','impacto','tristeza'))
+    if conflict>=.26 or negative>=.45: return 0.
+    if party>=.40: return .55+.45*min(1.,party)
+    neutral=sum(scores.get(k,0.) for k in ('calmo','paisagem'))
+    if neutral>=.55 and conflict<=.12 and negative<=.20: return .35+.15*min(1.,neutral)
+    return 0.
+
+
 def amv_visual_affinity(scores,profile,theme=''):
     if not scores: return 0.
-    if profile=='edicao_local':
-        dance=sum(scores.get(k,0.) for k in ('danca','festa','palco'))
-        romance=sum(scores.get(k,0.) for k in ('abraco','casal'))
-        return min(1.,max(dance,romance))
+    if profile=='edicao_local': return local_festive_score(scores)
     if profile=='festa': return sum(scores.get(k,0.) for k in ('danca','festa','palco'))
     if profile=='acao': return sum(scores.get(k,0.) for k in ('luta','impacto','corrida'))
     if profile=='romance':
@@ -1994,7 +2004,7 @@ def amv_video_offset(windows,duration,seconds,profile,theme=''):
     choices=[]
     for a,b,scores in windows:
         score=amv_visual_affinity(scores,profile,theme)
-        if score>=.5 and b-a>=needed-.01:
+        if score>=(.35 if profile=='edicao_local' else .5) and b-a>=needed-.01:
             offset=max(a,(a+b-needed)/2)
             if duration is not None and offset+needed>duration+.01: continue
             choices.append((score,offset))
@@ -2034,6 +2044,19 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     usage=usage if usage is not None else {}
     def key(row):
         return row[0].relative_to(root).as_posix() if root else str(row[0])
+    if profile=='edicao_local':
+        # Filter before rotation: exhausting fresh clips must never admit unrelated scenes.
+        temporal=temporal or {}
+        eligible=[]
+        for row in pool:
+            path,_,length,_=row
+            if length is not None and length<seconds: continue
+            windows=[w for w in temporal.get(path,()) if w[1]-w[0]>=seconds-.01 and (length is None or w[1]<=length+.01)]
+            value=amv_video_affinity(windows,profile,theme)
+            if value>=.35: eligible.append((row,value))
+        preferred=[row for row,value in eligible if value>=.55]
+        pool=preferred or [row for row,value in eligible]
+        if not pool: return None
     rows=[row for row in pool if row[0] not in used]
     if not rows: rows=list(pool)
     if len(rows)>1 and last_path is not None:
@@ -2045,6 +2068,8 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
     visual=visual or {}; temporal=temporal or {}; anime_counts=anime_counts or {}
     def affinity(row):
         path=row[0]
+        if profile=='edicao_local':
+            return amv_video_affinity([w for w in temporal.get(path,()) if w[1]-w[0]>=seconds-.01 and (row[2] is None or w[1]<=row[2]+.01)],profile,theme)
         if path in temporal:
             needed=seconds*(1.12 if profile=='acao' and seconds<=1.8 else .94 if profile=='romance' else 1.)
             eligible=[window for window in temporal[path] if window[1]-window[0]>=needed-.01]
@@ -2067,8 +2092,8 @@ def choose_imported_clip(pool,profile,seconds,used,last_anime,index,usage=None,r
             return strong+moderate
         return strong
     confident=[]
-    if profile in ('festa','edicao_local'):
-        # Prioritize ordinary dance, music and general romance scenes, not sexual appearance.
+    if profile=='festa':
+        # Prioritize actual dance/music scenes.
         confident=[row for row in rows if score(row)>=.55]
         if confident:
             opposite=1 if profile=='acao' else 0
@@ -2409,9 +2434,35 @@ def add_amv_timeline(description,timeline):
     return description+header+'\n'.join(kept)+notice if kept else description
 
 
+def local_preview_ok(rgb):
+    """Reject mostly black or heavily red-tinted excerpts using small RGB samples."""
+    import numpy as np
+    if not len(rgb): return False
+    pixels=rgb.astype(np.float32)
+    luma=pixels[...,0]*.2126+pixels[...,1]*.7152+pixels[...,2]*.0722
+    means=luma.mean(axis=(1,2))
+    red=(pixels[...,0]-np.maximum(pixels[...,1],pixels[...,2])).mean(axis=(1,2))
+    return bool(np.median(means)>=40 and np.mean(means<35)<=.40 and np.mean(red>30)<=.40)
+
+
+def check_local_preview(asset,temp,offset,seconds,threads=None):
+    import numpy as np
+    raw=temp/('preview_'+uuid.uuid4().hex+'.rgb')
+    try:
+        run_ffmpeg([*(['-threads',str(threads),'-filter_threads','1'] if threads else []),'-ss',str(offset),'-i',asset,'-map','0:v:0','-an','-sn','-t',str(seconds),'-vf','fps=3,scale=96:54,format=rgb24','-f','rawvideo',raw])
+        data=np.fromfile(raw,dtype=np.uint8)
+        stride=96*54*3
+        if not local_preview_ok(data[:len(data)//stride*stride].reshape(-1,54,96,3)):
+            raise ValueError('Trecho escuro ou com excesso de vermelho; escolhendo outro.')
+    finally: raw.unlink(missing_ok=True)
+
+
 def encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,imported_row,licensed_clip,offset,previous_clip,log,threads=None):
     w,h=size; seconds=frames/24
     photo=asset.suffix.lower() not in VIDEO_EXT
+    if profile=='edicao_local':
+        if photo: raise ValueError('O modo de edição local exige vídeo.')
+        check_local_preview(asset,temp,offset,seconds,threads)
     if photo:
         inp=['-i',asset]
         speed=.0015 if profile=='acao' else .00048 if profile=='romance' else .00055 if mode=='Inteligente (fotos)' else .00078
@@ -2434,9 +2485,9 @@ def encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,i
                 vw=int(math.ceil(w*1.035/2)*2); vh=int(math.ceil(h*1.035/2)*2)
                 vf+=f",scale={vw}:{vh},crop={w}:{h}:x='(in_w-out_w)*(.35+.3*min(t/{seconds:.4f},1))':y='(in_h-out_h)/2'"
         vf+=',fps=24'
-        if profile=='edicao_local':
-            # Modest centered zoom at each cut; one output frame per input frame.
-            vf+=f",zoompan=z='1+0.07*min(on/12,1)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps=24"
+        if profile=='edicao_local' and index%3==0:
+            # Occasional smooth centered pulse, not a constant zoom or body tracking.
+            vf+=f",zoompan=z='1+0.04*sin(PI*min(on/24,1))':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps=24"
         # Avoid repeating the same shot inside a short scene. Pad a
         # short local excerpt to the requested exact frame count.
         if imported_row: vf+=f',tpad=stop_mode=clone:stop_duration={seconds:.4f}'
@@ -2444,7 +2495,10 @@ def encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,i
     saturation=1.10 if profile in ('acao','festa') else .90 if profile=='romance' else .95 if amv else .82
     contrast=1.13 if profile=='acao' else .95 if profile=='romance' else 1.0
     brightness=-.12 if profile=='acao' else -.08 if profile=='romance' else -.13
+    if profile=='edicao_local':
+        brightness=.025; saturation=1.08; contrast=.98; fade=0
     vf+=f',setsar=1,eq=brightness={brightness}:saturation={saturation}:contrast={contrast}'
+    if profile=='edicao_local': vf+=',eq=gamma=1.10'
     if profile=='romance': vf+=',colorbalance=rs=.025:bs=-.025:rm=.025:bm=-.02'
     if fade>0: vf+=f',fade=t=in:st=0:d={fade:.4f},fade=t=out:st={seconds-fade:.4f}:d={fade:.4f}'
     vf+=',format=yuv420p'
@@ -2586,7 +2640,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     clip_index=read_anime_index(usage_root) if amv else {}
     diversity=amv_diversity_context(imported,usage_root,clip_index,usage) if amv else None
     if local_only:
-        log(f'Sensual: {len(imported)} clipes locais; {len(visual)} com IA imagens e {len(temporal)} com IA de vídeo. Sem fotos ou busca online.')
+        log(f'Sensual: {len(imported)} clipes locais; {len(visual)} com IA imagens e {len(temporal)} com IA de vídeo. Preferência por festa/dança, rejeição de conflito e trechos escuros. Sem fotos ou internet.')
         if not imported: raise ValueError('Nenhum clipe de anime na biblioteca local.')
     if amv:
         fresh_count=sum(usage.get(row[0].relative_to(usage_root).as_posix(),0)==0 for row in imported)
@@ -2671,7 +2725,8 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
             return encode_background_scene(asset,clip,temp,size,index,frames,mode,profile,amv,imported_row,licensed_clip,offset,clips[-1] if clips else None,log)
         source='Sol Levante (CC BY 4.0)' if licensed_clip else ('arte anime Wikimedia Commons' if amv else 'foto Wikimedia Commons') if online_row else 'biblioteca local' if asset else 'abstrato cinematográfico'
         log(f'Fundo {index+1}/{len(scenes)} — {theme} ({source})')
-        for attempt in range(4):
+        max_attempts=16 if local_only else 4
+        for attempt in range(max_attempts):
             if asset is None: break
             try:
                 encode(asset)
@@ -2687,7 +2742,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                     if path in temporal:
                         best_window=max(temporal[path],key=lambda window:amv_visual_affinity(window[2],profile,theme))
                         scores=best_window[2]
-                    category_keys=AMV_PARTY_PROMPTS if profile=='festa' and amv_has_party_scores(scores) else AMV_BASE_KEYS
+                    category_keys=AMV_PARTY_PROMPTS if profile in ('festa','edicao_local') and amv_has_party_scores(scores) else AMV_BASE_KEYS
                     relevant={k:scores[k] for k in category_keys if k in scores}
                     label=max(relevant,key=relevant.get) if relevant else 'sem IA visual'
                     log(f'Clipe: {path.name} | {label} | uso registrado {usage[key]}')
@@ -2712,7 +2767,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
                 log('Mídia inválida: '+asset.name+' — '+str(exc)[:100])
                 if imported_row: failed_imports.add(imported_row[0])
                 asset=None; licensed_clip=False; online_row=None; offset=0; imported_row=None
-                if amv and attempt<3:
+                if amv and attempt<max_attempts-1:
                     available=[row for row in imported if row[0] not in failed_imports]
                     imported_row=choose_imported_clip(available,profile,seconds,imported_used,last_anime,index,usage,usage_root,theme,last_path,visual,temporal,anime_counts,diversity)
                     if imported_row:
