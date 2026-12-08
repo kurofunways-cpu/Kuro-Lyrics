@@ -2554,34 +2554,83 @@ def parallel_local_background(temp,scenes,size,mode,profile,imported,usage_root,
         shutil.rmtree(directory,ignore_errors=True)
 
 
-def sensual_photo_background(temp,cues,duration,size,root,log,credits=None):
-    """Use only the local, user-selected non-explicit adult photo library."""
+def local_romantic_frames(pool,visual,temporal):
+    """Reuse existing general romance scores, not ratings of sexual appearance or age."""
+    def affinity(scores):
+        return min(1.,scores.get('abraco',0.)+scores.get('casal',0.))
+    candidates={}
+    for path,_,duration,group in pool:
+        windows=[(affinity(scores),a,b) for a,b,scores in temporal.get(path,())]
+        if windows:
+            score,a,b=max(windows)
+            if score>=.55:
+                candidates[path]=(group,(a+b)/2,duration)
+                continue
+        if affinity(visual.get(path,{}))>=.55:
+            candidates[path]=(group,None,duration)
+    return candidates
+
+
+def sensual_photo_background(temp,cues,duration,size,root,log,credits=None,timeline=None):
+    """Use cached local anime romance classifications and optional curated stills."""
     import random
+    anime_root=prepare_amv_library(root).resolve()
+    pool=imported_anime_pool(anime_root)
+    visual=amv_visual_entries(anime_root,pool)
+    temporal=amv_video_entries(anime_root,pool)
+    candidates=local_romantic_frames(pool,visual,temporal)
+    clip_index=read_anime_index(anime_root)
     folder=prepare_sensual_library(root).resolve()
     photos=sorted(p for p in folder.iterdir()
                   if p.is_file() and not p.is_symlink() and p.suffix.lower() in PHOTO_EXT)
+    sources=list(candidates)+photos
     scenes=background_scenes(cues,duration)
-    random.shuffle(photos)
-    log(f'Sensual: {len(photos)} fotos locais importadas; nenhuma busca online.')
-    if not photos:
-        log('Sensual: importe um ZIP de imagens não explícitas de adultos. Usando fundo abstrato.')
-    available=list(photos); failed=set(); clips=[]; last=None; used_local=False
+    random.shuffle(sources)
+    log(f'Sensual: {len(pool)} clipes AMV existentes; {len(visual)} com IA imagens, {len(temporal)} com IA de vídeo; {len(candidates)} candidatos de romance e {len(photos)} fotos locais.')
+    log('Usando afinidade de abraço/casal, sem classificação de sensualidade ou idade; nenhuma busca online.')
+    if pool and not candidates:
+        log('Sem clipes com afinidade romântica suficiente no cache. IA imagens ou IA completa pode analisar clipes novos.')
+    if not sources:
+        log('Nenhuma mídia local elegível. Usando fundo abstrato.')
+    available=list(sources); failed=set(); clips=[]; last=None; used_local=False; rows=[]
     for index,(start,end,_) in enumerate(scenes):
         clip=temp/f'sensual_{index:05d}.mp4'
+        frame=temp/f'sensual_frame_{index:05d}.png'
         if not available:
-            available=[p for p in photos if p not in failed]
+            available=[p for p in sources if p not in failed]
             random.shuffle(available)
             if len(available)>1 and available[-1]==last:
                 available[-1],available[0]=available[0],available[-1]
         while available:
-            asset=available.pop()
+            source=available.pop()
             try:
+                asset=source
+                if source in candidates:
+                    group,offset,length=candidates[source]
+                    if offset is None:
+                        if length is None: _,length=audio_details(source)
+                        if not length or not math.isfinite(length) or length<=0:
+                            raise ValueError('Duração indisponível.')
+                        offset=max(0.,min(length-.05,length*.38))
+                    frame.unlink(missing_ok=True)
+                    run_ffmpeg(['-ss',str(offset),'-i',source,'-map','0:v:0','-an','-sn','-frames:v','1','-vf','scale=1920:1080:force_original_aspect_ratio=decrease',frame])
+                    if not frame.is_file(): raise ValueError('Quadro indisponível.')
+                    asset=frame
+                    rel=source.relative_to(anime_root).as_posix()
+                    info=clip_index.get(source.relative_to(anime_root/'importados').as_posix(),{}) if source.is_relative_to(anime_root/'importados') else {}
+                    parts=info.get('source_parts',[]) if isinstance(info,dict) else []
+                    source_parts=list(parts) if isinstance(parts,list) else []
+                    source_parts.extend(source.relative_to(anime_root).parts[:-1])
+                    identity=anime_credit_identity(source,group,source_parts)
+                    row={**identity,'start_frame':start,'end_frame':end,'start':round(start/24,3),'end':round(end/24,3),'file':rel,'source_offset':round(offset,3)}
                 encode_background_scene(asset,clip,temp,size,index,end-start,'Inteligente (fotos)','romance',False,None,False,0,None,log)
-                last=asset; used_local=True
+                if source in candidates: rows.append(row)
+                last=source; used_local=True
                 break
             except Exception as exc:
-                failed.add(asset); clip.unlink(missing_ok=True)
-                log('Foto inválida: '+str(exc)[:100])
+                failed.add(source); clip.unlink(missing_ok=True)
+                log('Mídia local inválida: '+str(exc)[:100])
+            finally: frame.unlink(missing_ok=True)
         else:
             art=temp/f'sensual_art_{index:05d}.ppm'
             cinematic_background(art,'amor',index+1)
@@ -2591,8 +2640,10 @@ def sensual_photo_background(temp,cues,duration,size,root,log,credits=None):
     listing.write_text(''.join(f"file '{p.name}'\n" for p in clips),encoding='ascii')
     output=temp/'smart_background.mp4'
     run_ffmpeg(['-f','concat','-safe','1','-i',listing.name,'-c','copy',output],cwd=temp)
+    if timeline is not None: timeline.extend(rows)
     if used_local and credits is not None:
-        credits.append({'title':'Fotos da biblioteca local','license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
+        credits.append({'title':'Fotos e quadros de anime da biblioteca local','license':'Autoria e licença não verificadas automaticamente','source':'Material fornecido pelo usuário','local':True})
+    log(f'Sensual: {len(rows)} cenas com quadros extraídos dos clipes locais.')
     return output
 
 
@@ -2603,7 +2654,7 @@ def smart_background(temp,cues,duration,size,mode,library,log,credits=None,audio
     w,h=size
     root=Path(library) if library else BACKGROUND_ROOT
     if mode==SENSUAL_MODE:
-        return sensual_photo_background(temp,cues,duration,size,root,log,credits)
+        return sensual_photo_background(temp,cues,duration,size,root,log,credits,timeline)
     if root==BACKGROUND_ROOT: prepare_background_library()
     amv=mode in AMV_MODES
     profile=amv_profile(cues,mode) if amv else 'neutro'
