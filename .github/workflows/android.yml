@@ -36,6 +36,8 @@ jobs:
           mkdir -p test-classes
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ZipScanner.java tests/ZipScannerTest.java
           java -cp test-classes io.github.kurofunways.lyrics.ZipScannerTest
+          javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/FrameQuality.java tests/FrameQualityTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.FrameQualityTest
       - name: Prepare signing
         id: signing
         env:

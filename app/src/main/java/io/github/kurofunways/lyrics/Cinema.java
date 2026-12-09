@@ -81,7 +81,7 @@ final class Cinema {
             if (photo != null && !photo.isRecycled()) {
                 float scale = Math.max(w/photo.getWidth(), h/photo.getHeight());
                 float pw = photo.getWidth()*scale, ph = photo.getHeight()*scale;
-                paint.setShader(null); paint.setFilterBitmap(true);
+                paint.setShader(null); paint.setColor(Color.WHITE); paint.setFilterBitmap(true);
                 c.drawBitmap(photo, null, new RectF((w-pw)/2, (h-ph)/2, (w+pw)/2, (h+ph)/2), paint);
                 return;
             }
@@ -178,7 +178,7 @@ final class Cinema {
                 holder.image=new Scene(c,0);
                 holder.image.setBackground(round(c,0xff38222b,8));
                 holder.image.setClipToOutline(true);
-                card.addView(holder.image,new LinearLayout.LayoutParams(dp(c,54),dp(c,72)));
+                card.addView(holder.image,new LinearLayout.LayoutParams(dp(c,90),dp(c,58)));
                 LinearLayout text=new LinearLayout(c);
                 text.setOrientation(LinearLayout.VERTICAL);
                 LinearLayout.LayoutParams textParams=new LinearLayout.LayoutParams(0,-2,1);
@@ -198,7 +198,7 @@ final class Cinema {
             if(full==null) full="";
             int slash=full.lastIndexOf('/');
             holder.name.setText(full.substring(slash+1));
-            holder.subtitle.setText(slash>=0 ? "ZIP  ·  "+full.substring(0,slash) : "Pacote de animações");
+            holder.subtitle.setText(failed.contains(full) ? "ZIP · Prévia indisponível" : photos.get(full) != null ? (slash>=0 ? "ZIP · "+full.substring(0,slash) : "Pacote de animações") : "Buscando prévia...");
             holder.image.setSeed(full.hashCode());
             holder.image.setPhoto(photos.get(full));
             requestCover(full);
