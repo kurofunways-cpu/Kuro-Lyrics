@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.11
+# Kuro Lyrics Android — 0.12
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -30,3 +30,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.10: usuário pediu IA melhor e exclusão imediata sem confirmação. CLIP B/16 quantizado offline, mais categorias, até oito quadros e até três rótulos por quadro; precisão ainda não medida. Exceção explícita à regra de não modificar ZIP: botão excluir no player, reconstrói e valida arquivo antes de trocar nomes, preserva backup em falha. Requer nova seleção de pasta com escrita. Sem lixeira de 1h nesta versão (opcional), não promete exclusão segura física. Testes de reconstrução no CI; SAF e modelo em aparelho pendentes.
 
 0.10: CI verde run 48304457620. Usuário mostrou clipe com mãos duplicado em Mãos/Fantasia, pediu IA específica. 0.11: WD ConvNext Tagger v3 oficial, revisão e SHA fixos, download ~395 MB, local; tags gerais permitidas e limiares independentes, sem categoria genérica Fantasia. Agrupamento por arquivo e melhor instante por filtro, aviso para índices antigos. Preserva player/exclusão. Até 8 amostras e sem análise temporal verdadeira; ações/emocões podem falhar. Não alegar ganho de precisão sem benchmark real. Testes CI de formato, inferência e seleção; validar memória/velocidade em aparelho.
+
+0.11: CI verde run 48306691466. 0.12: análise profunda opcional R3D-18 oficial Kinetics-400, 16 quadros sequenciais 15 fps em até duas janelas, filtro simples de corte/movimento e classificação conservadora, não treinado em anime. Modelo separado por hash, CI exporta e compara logits ONNX/PyTorch, sem alegar precisão real. WD permanece; correções manuais via toque longo persistem nas reanálises e são removidas na exclusão; não retreina. Sem alteração do player/exclusão/ZIP. Teste de aparelho pendente.

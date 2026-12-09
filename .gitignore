@@ -7,3 +7,5 @@ local.properties
 *.keystore
 
 /app/src/main/assets/scene_labels.json
+
+/app/src/main/assets/action_model.json

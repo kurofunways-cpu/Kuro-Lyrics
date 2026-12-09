@@ -19,8 +19,8 @@ final class SceneIndex {
     static final class Report {
         final JSONArray rows=new JSONArray();
         int total, scanned, skipped;
-        boolean limited;
-        JSONObject json()throws JSONException{return new JSONObject().put("engine","wd-convnext-v3").put("rows",rows).put("total",total).put("scanned",scanned).put("skipped",skipped).put("limited",limited);}
+        boolean limited, deep;
+        JSONObject json()throws JSONException{return new JSONObject().put("engine","wd-convnext-v3").put("deep",deep).put("rows",rows).put("total",total).put("scanned",scanned).put("skipped",skipped).put("limited",limited);}
     }
     static int kind(ZipEntry e){
         if(e.isDirectory())return 0;
@@ -31,7 +31,7 @@ final class SceneIndex {
         return 0;
     }
     static void check()throws InterruptedException{if(Thread.currentThread().isInterrupted())throw new InterruptedException();}
-    static Report analyze(Context c,Uri uri,File output,SceneClassifier model,SceneClassifier.Progress progress)throws Exception{
+    static Report analyze(Context c,Uri uri,File output,SceneClassifier model,ActionModel action,SceneClassifier.Progress progress)throws Exception{
         ParcelFileDescriptor fd=null;ZipFile zip=null;File staged=null;
         try{
             try{fd=c.getContentResolver().openFileDescriptor(uri,"r");if(fd!=null)zip=new ZipFile("/proc/self/fd/"+fd.getFd());}catch(Exception ignored){}
@@ -52,7 +52,7 @@ final class SceneIndex {
             while(all.hasMoreElements()){
                 check();ZipEntry e=all.nextElement();if(kind(e)!=0){entries.add(e);if(entries.size()>50000)throw new IOException("ZIP com entradas demais");}
             }
-            Report report=new Report();report.total=entries.size();
+            Report report=new Report();report.total=entries.size();report.deep=action!=null;
             long read=0;
             for(int i=0;i<entries.size();i++){
                 check();if(i>=MAX_MEDIA || read>=MAX_READ){report.limited=true;break;}
@@ -94,6 +94,14 @@ final class SceneIndex {
                                 save(frame,e.getName(),at,model,output,report,used);
                                 if(ms<=0)break;
                             }
+                            if(action!=null && ms>=1000){
+                                progress.show("Analisando movimentos · "+(i+1)+" / "+entries.size());
+                                for(double fraction:ms>=3000?new double[]{.33,.67}:new double[]{.5}){
+                                    check();
+                                    ActionModel.Result temporal=action.classify(r,(long)(ms*fraction),ms,w,h);
+                                    if(temporal!=null)saveMatches(temporal.preview,e.getName(),temporal.position,java.util.Collections.singletonList(temporal.match),output,report,used,"video");
+                                }
+                            }
                         }finally{try{r.release();}catch(Exception ignored){}}
                     }
                     if(report.rows.length()>before)report.scanned++;else report.skipped++;
@@ -120,6 +128,12 @@ final class SceneIndex {
             for(int y=0;y<12;y++)for(int x=0;x<12;x++)samples[y*12+x]=frame.getPixel(Math.min(frame.getWidth()-1,(2*x+1)*frame.getWidth()/24),Math.min(frame.getHeight()-1,(2*y+1)*frame.getHeight()/24));
             if(!FrameQuality.accept(samples))return;
             java.util.List<SceneClassifier.Match> matches=model.classify(frame);
+            saveMatches(frame,entry,ms,matches,output,report,used,"anime");
+            frame=null; // saveMatches owns the bitmap.
+        }finally{if(frame!=null && !frame.isRecycled())frame.recycle();}
+    }
+    private static void saveMatches(Bitmap frame,String entry,long ms,List<SceneClassifier.Match> matches,File output,Report report,Set<String> used,String source)throws Exception{
+        try{
             java.util.List<SceneClassifier.Match> fresh=new java.util.ArrayList<>();
             for(SceneClassifier.Match match:matches){
                 if("Indefinido".equals(match.label) && !used.isEmpty())continue;
@@ -139,7 +153,7 @@ final class SceneIndex {
             finally{if(small!=frame)small.recycle();}
             for(SceneClassifier.Match match:fresh){
                 used.add(match.label);
-                report.rows.put(new JSONObject().put("entry",entry).put("ms",ms).put("category",match.label).put("thumb",name).put("score",match.score));
+                report.rows.put(new JSONObject().put("entry",entry).put("ms",ms).put("category",match.label).put("thumb",name).put("score",match.score).put("source",source));
             }
         }finally{if(frame!=null && !frame.isRecycled())frame.recycle();}
     }

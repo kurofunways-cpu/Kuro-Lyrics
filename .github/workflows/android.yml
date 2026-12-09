@@ -44,6 +44,8 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.ArchiveRewriteTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/AnimeTags.java tests/AnimeTagsTest.java
           java -cp test-classes io.github.kurofunways.lyrics.AnimeTagsTest
+          javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ActionEvidence.java tests/ActionEvidenceTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.ActionEvidenceTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -51,6 +53,11 @@ jobs:
         run: |
           python -m pip install numpy==1.26.4 onnxruntime==1.22.0 tokenizers==0.21.4
           python scripts/prepare_scene_model.py
+      - name: Export and test temporal action model
+        run: |
+          python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx==1.17.0
+          python scripts/prepare_action_model.py
       - name: Prepare signing
         id: signing
         env:
@@ -104,9 +111,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest dist/action-r3d18-*.onnx --clobber
             gh release upload android-latest dist/Kuro-Lyrics-Android.apk dist/version.json --clobber
           else
-            gh release create android-latest dist/Kuro-Lyrics-Android.apk dist/version.json --target "$GITHUB_SHA" --title "Kuro Lyrics Android" --notes "Versão Android assinada para atualização dentro do aplicativo." --latest=false
+            gh release create android-latest dist/action-r3d18-*.onnx dist/Kuro-Lyrics-Android.apk dist/version.json --target "$GITHUB_SHA" --title "Kuro Lyrics Android" --notes "Versão Android assinada para atualização dentro do aplicativo." --latest=false
           fi
       - name: Remove temporary signing key
         if: always()
