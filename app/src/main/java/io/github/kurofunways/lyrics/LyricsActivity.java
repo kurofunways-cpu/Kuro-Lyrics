@@ -31,7 +31,7 @@ public final class LyricsActivity extends Activity {
     private LinearLayout videoPanel,letterPanel,markPanel,savePanel,footer,markControls;
     private ScrollView scroll;
     private Button[] steps=new Button[4];
-    private Button continueButton,tools;
+    private Button continueButton,tools,chooseVideo;
     private int step=1;
     private SeekBar seek;
     private Button play,mark,pause,back5,forward5,export;
@@ -81,15 +81,15 @@ public final class LyricsActivity extends Activity {
         tools=button("⋯",false,this::showTools);tools.setContentDescription("Ajustes de marcação");header.addView(tools,new LinearLayout.LayoutParams(dp(46),-1));
         LinearLayout tabs=row(root);
         String[] names={"Vídeo","Letra","Marcação","Salvar"};
-        for(int i=0;i<4;i++){final int target=i+1;steps[i]=button(target+" · "+names[i],false,()->showStep(target));steps[i].setTextSize(11);add(tabs,steps[i]);}
+        for(int i=0;i<4;i++){final int target=i+1;steps[i]=button(target+" · "+names[i],false,()->showStep(target));steps[i].setTextSize(11);steps[i].setPadding(dp(3),0,dp(3),0);add(tabs,steps[i]);}
         stepTitle=label("",22,Color.WHITE);stepTitle.setTypeface(null,android.graphics.Typeface.BOLD);stepTitle.setPadding(0,dp(10),0,0);root.addView(stepTitle);
         stepHint=label("",13,0xffc7b9bf);stepHint.setPadding(0,0,0,dp(8));root.addView(stepHint);
         scroll=new ScrollView(this);scroll.setFillViewport(false);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         videoPanel=new LinearLayout(this);videoPanel.setOrientation(1);body.addView(videoPanel,new LinearLayout.LayoutParams(-1,-2));
         fileLabel=label("Nenhum vídeo selecionado",12,0xffc7b9bf);fileLabel.setMaxLines(2);videoPanel.addView(fileLabel);
-        Button choose=button("Escolher / trocar vídeo",false,this::pickVideo);
-        videoPanel.addView(choose,new LinearLayout.LayoutParams(-1,dp(42)));
+        chooseVideo=button("Escolher / trocar vídeo",false,this::pickVideo);
+        videoPanel.addView(chooseVideo,new LinearLayout.LayoutParams(-1,dp(42)));
         preview=new FrameLayout(this);preview.setBackground(Cinema.round(this,Color.BLACK,14));preview.setClipToOutline(true);
         int height=getResources().getConfiguration().screenHeightDp;
         videoPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(height<650?110:156)));
@@ -172,6 +172,11 @@ public final class LyricsActivity extends Activity {
         if(step==2&&target!=2){hideKeyboard();lyrics.clearFocus();}
         step=target;
         videoPanel.setVisibility(step==1||step==3?View.VISIBLE:View.GONE);
+        chooseVideo.setVisibility(step==1?View.VISIBLE:View.GONE);
+        fileLabel.setVisibility(step==1?View.VISIBLE:View.GONE);
+        int screen=getResources().getConfiguration().screenHeightDp;
+        preview.getLayoutParams().height=dp(step==1?Math.max(156,Math.min(260,screen/3)):Math.max(80,Math.min(156,screen-550)));
+        preview.requestLayout();
         letterPanel.setVisibility(step==2?View.VISIBLE:View.GONE);
         markPanel.setVisibility(step==3?View.VISIBLE:View.GONE);
         savePanel.setVisibility(step==4?View.VISIBLE:View.GONE);
@@ -286,7 +291,7 @@ public final class LyricsActivity extends Activity {
         LyricTiming.Focus focus=LyricTiming.focus(text,cursor());
         previousVerse.setText("Verso anterior\n"+(focus.previous.isEmpty()?"—":focus.previous));
         nextVerse.setText("Próximo verso\n"+(focus.next.isEmpty()?"—":focus.next));
-        verseMeta.setText(focus.complete?"Marcação concluída":"Verso atual  ("+focus.ordinal+" / "+focus.total+")"+(focus.time>=0?"  ·  "+LyricTiming.stamp(focus.time):""));
+        verseMeta.setText(focus.complete?(focus.marked==focus.total?"Marcação concluída":"Fim da letra · há versos pendentes"):"Verso atual  ("+focus.ordinal+" / "+focus.total+")"+(focus.time>=0?"  ·  "+LyricTiming.stamp(focus.time):""));
         selected.setText(focus.complete?"Fim da letra":focus.current.isEmpty()?"Selecione um verso":focus.current);
         progressLabel.setText(focus.marked+" de "+focus.total+" versos marcados");
         saveSummary.setText(focus.marked+" / "+focus.total+" versos marcados\n"+(focus.marked==focus.total&&focus.total>0?"Pronto para validar e salvar.":"Ainda há versos sem tempo."));
