@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 08/12/2026. Versão do aplicativo publicada: **3.28**.
-Último commit funcional revisado para este resumo: `2661935f4710b1ab20dd33df549e1af386ed84fd`.
+Atualizado em 09/12/2026. Versão do aplicativo publicada: **3.29**.
+Último commit funcional revisado para este resumo: `efb83cd6cef1c8a0f8c9bf03d59a0fe7ddd89fcb`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -275,3 +275,6 @@ Revisão de vídeo renderizado fornecido pelo usuário: 187,385 s, 1920x1080, 24
 
 ## Interface simplificada (3.28)
 HUD reorganizado em quatro abas ttk.Notebook: Gerar (letra/LRC, revisão, sincronização manual e log com rolagem), Biblioteca AMV (importação, análise e fundos), YouTube (publicação, conta, playlists, créditos e duplicados) e Ajustes (busca de letra, leitura, sincronização, desempenho, GPU e notificação). Cabeçalho e rodapé comuns mantêm geração, estilo de fundo, envio automático, visibilidade, pasta de vídeos, resumo dinâmico das opções de playlist/duplicados e progresso. Ações sensíveis mantêm as confirmações existentes. Botão Ver atividade e seleção automática da aba Gerar ao escolher música. Janela inicial 960x700, mínimo 750x620; funções e preferências existentes preservadas. Core, dependências e mecanismos de renderização não alterados. Commits app 91ff11e2b6b7f89af7439429b89933b7a3d25cc6 e 2661935f4710b1ab20dd33df549e1af386ed84fd; LEIA-ME 0bb1165556f1ced4a2459eee5fb574168e6631ee. Verificações estáticas efetivamente realizadas: comparação de 61 nomes de widgets e 52 callbacks existentes sem perda na primeira reorganização; trecho de métodos após change_performance permaneceu idêntico nessa revisão inicial; releitura do layout publicado. Clone local indisponível por DNS. Não executados compilação integral, teste gráfico do aplicativo, Windows ou geração real. Próximos passos: verificar layout e escalonamento DPI, tamanho mínimo, navegação por abas e bloqueio de controles durante tarefas. Nenhum dado pessoal da captura foi registrado.
+
+## Atalhos do editor manual (3.29)
+Adicionados atalhos A/D para retroceder/avançar 5 s, S para marcar verso pelo mecanismo F8, setas cima/baixo para selecionar versos (pulando vazios e pausas), Espaço para reproduzir/pausar. F6 ou caixa Atalhos alterna modo; primeira reprodução pelo botão ativa automaticamente salvo escolha manual prévia. Desativado inicialmente para permitir digitação. Bindtag local ao diálogo, antes dos padrões de widgets, com proteção contra repetição de S/Espaço/F6 até soltura; modificadores e campos de entrada preservados. F7/F8/F9 mantidos. Commit app efb83cd6cef1c8a0f8c9bf03d59a0fe7ddd89fcb; LEIA-ME 76e33184b6fc45a005cda54faa3916a89ff5f9d8. Releitura do código publicado e teste Python isolado dos métodos de despacho, soltura e navegação com mocks concluídos: A/D, marcação e pausa sem repetição, salto de linhas vazias e pausa, F6, Ctrl+S e digitação normal. Teste de eventos Tk reais, áudio e interface Windows pendentes. Não alterados core ou dependências.
