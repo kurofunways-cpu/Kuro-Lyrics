@@ -31,7 +31,9 @@ public final class AnalysisActivity extends Activity {
     private TextView queueStatus;
     private File liveDirectory;
     private volatile Thread analysisThread;
-    private boolean refreshing;
+    private boolean refreshing, scrolling;
+    private String currentFilter="Todas";
+    private final Set<String> knownEntries=new LinkedHashSet<>();
     private ArrayAdapter<JSONObject> cardAdapter;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
@@ -56,6 +58,10 @@ public final class AnalysisActivity extends Activity {
         root.addView(deepButton,new LinearLayout.LayoutParams(-1,dp(46)));deepButton.setOnClickListener(v->begin(true));
         filter=new Spinner(this);root.addView(filter,new LinearLayout.LayoutParams(-1,dp(48)));
         list=new ListView(this);list.setDividerHeight(dp(5));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        list.setOnScrollListener(new AbsListView.OnScrollListener(){
+            public void onScrollStateChanged(AbsListView view,int state){scrolling=state!=SCROLL_STATE_IDLE;}
+            public void onScroll(AbsListView view,int first,int count,int total){}
+        });
         list.setOnItemClickListener((parent,view,position,id)->{
             Object item=parent.getItemAtPosition(position);
             if(!(item instanceof JSONObject))return;
@@ -76,7 +82,9 @@ public final class AnalysisActivity extends Activity {
             return true;
         });
         filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(!refreshing)showRows(pos,false);}
+            public void onItemSelected(AdapterView<?> p,View v,int pos,long id){
+                if(!refreshing&&pos>=0&&pos<categories.size()&&!currentFilter.equals(categories.get(pos))){currentFilter=categories.get(pos);showRows(pos,false);}
+            }
             public void onNothingSelected(AdapterView<?> p){}
         });
         load();
@@ -150,10 +158,15 @@ public final class AnalysisActivity extends Activity {
         catch(JSONException ex){throw new IllegalStateException(ex);}
     }
     private void seedRows(List<String> names){
+        knownEntries.clear();knownEntries.addAll(names);
+        JSONArray valid=new JSONArray();
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&knownEntries.contains(row.optString("entry")))valid.put(row);}
+        rows=valid;ensureKnownRows("Aguardando análise");refreshRows();
+    }
+    private void ensureKnownRows(String label){
         Set<String> existing=new HashSet<>();
         for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null)existing.add(row.optString("entry"));}
-        for(String name:names)if(existing.add(name))rows.put(placeholder(name,"Aguardando análise"));
-        refreshRows();
+        for(String name:knownEntries)if(existing.add(name))rows.put(placeholder(name,label));
     }
     private void replaceLive(String name,JSONArray result){
         if(pending.contains(name))return;
@@ -190,10 +203,10 @@ public final class AnalysisActivity extends Activity {
                 if(!"wd-convnext-v3".equals(data.optString("engine")))status.append("\nResultado antigo (CLIP). Analise novamente com a IA de anime.");
             }catch(Exception ex){status.setText("Não foi possível abrir o índice anterior.");}
         }
-        refreshRows();
+        ensureKnownRows("Sem prévia");refreshRows();
     }
     private void refreshRows(){
-        String selected=filter.getSelectedItemPosition()>=0&&filter.getSelectedItemPosition()<categories.size()?categories.get(filter.getSelectedItemPosition()):"Todas";
+        String selected=currentFilter;
         TreeMap<String,Set<String>> counts=new TreeMap<>();
         Map<String,Map<String,JSONObject>> grouped=groupedRows();
         for(Map.Entry<String,Map<String,JSONObject>> entry:grouped.entrySet())
@@ -203,6 +216,7 @@ public final class AnalysisActivity extends Activity {
         for(String c:counts.keySet())labels.add(c+" ("+counts.get(c).size()+")");
         ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         int selectedPosition=Math.max(0,categories.indexOf(selected));
+        currentFilter=categories.get(selectedPosition);
         refreshing=true;filter.setAdapter(options);filter.setSelection(selectedPosition);refreshing=false;
         showRows(selectedPosition,true);
     }
@@ -278,7 +292,7 @@ public final class AnalysisActivity extends Activity {
         };
         list.setAdapter(cardAdapter);
         }
-        if(keepScroll&&!visible.isEmpty())list.setSelectionFromTop(Math.max(0,Math.min(target,visible.size()-1)),top);
+        if(keepScroll&&!scrolling&&!visible.isEmpty())list.setSelectionFromTop(Math.max(0,Math.min(target,visible.size()-1)),top);
         else if(!keepScroll&&!visible.isEmpty())list.setSelection(0);
     }
     private void correct(JSONObject row){
@@ -338,6 +352,7 @@ public final class AnalysisActivity extends Activity {
                 if(isDestroyed()||isFinishing())return;
                 editing=false;pending.remove(removed);
                 if(done!=null){
+                    knownEntries.remove(removed);
                     document=done.uri;getIntent().setData(document);
                     directory=new File(getFilesDir(),"scene-index-v1/"+key(document.toString()));
                     setResult(RESULT_OK);
@@ -346,7 +361,7 @@ public final class AnalysisActivity extends Activity {
                         rows=kept;manual.remove(removed);refreshRows();status.setText("Clipe excluído. Reanalise para atualizar o índice.");
                     }
                     Toast.makeText(this,done.warning==null?"Clipe excluído do ZIP.":done.warning,Toast.LENGTH_LONG).show();
-                }else{refreshRows();Toast.makeText(this,"Falha na exclusão: "+message,Toast.LENGTH_LONG).show();}
+                }else{knownEntries.add(removed);ensureKnownRows("Sem prévia");refreshRows();Toast.makeText(this,"Falha na exclusão: "+message,Toast.LENGTH_LONG).show();}
                 updateControls();drainDeletes();
             });
         });
