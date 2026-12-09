@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.6
+# Kuro Lyrics Android — 0.7
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -21,3 +21,6 @@ Acesso aleatório ao ZIP quando o provedor permite, amostras distribuídas entre
 
 ## Miniaturas 0.6
 Mais candidatos, limite por mídia 128 MiB e total 384 MiB por estratégia de leitura. Se o provedor impedir acesso direto e a leitura sequencial falhar, tenta indexar uma cópia temporária do ZIP comprimido (até 1 GiB, com verificação de espaço), removida ao terminar. Motivo da falha exibido no cartão. Não modifica originais. A cópia não é descompactação integral.
+
+## Visual 0.7
+Banner mostra a primeira prévia disponível da biblioteca, substituída pela primeira com rosto detectado quando disponível; degradê mantém o título legível. Miniaturas procuram rostos com detector nativo offline Android (não identifica pessoas). Tenta outras posições de vídeo e até cinco prévias válidas adicionais, respeitando os limites anteriores. Se não detectar rosto, preserva a primeira cena válida; detecção pode falhar em desenhos de anime. Sem rede adicional.

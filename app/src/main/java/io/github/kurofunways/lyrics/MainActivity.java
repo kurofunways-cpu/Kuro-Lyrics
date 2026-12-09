@@ -71,7 +71,9 @@ public final class MainActivity extends Activity {
         hero.setBackground(Cinema.round(this, 0xff221219, 18));
         hero.setClipToOutline(true);
         root.addView(hero, new LinearLayout.LayoutParams(-1, dp(compact ? 90 : 144)));
-        hero.addView(new Cinema.Scene(this, 0), new FrameLayout.LayoutParams(-1, -1));
+        Cinema.Scene banner = new Cinema.Scene(this, 0);
+        banner.setHero(true);
+        hero.addView(banner, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout heading = new LinearLayout(this);
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setGravity(Gravity.BOTTOM);
@@ -83,7 +85,7 @@ public final class MainActivity extends Activity {
         TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         addLabel(heading, title, 0, 2);
-        addLabel(heading, label("Biblioteca de animações  ·  0.6", 12, 0xffe6d9db), 0, 0);
+        addLabel(heading, label("Biblioteca de animações  ·  0.7", 12, 0xffe6d9db), 0, 0);
 
         choose = Cinema.button(this, "Escolher pasta", true);
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -124,6 +126,7 @@ public final class MainActivity extends Activity {
         list.setPadding(0, 0, 0, dp(4));
         list.setClipToPadding(false);
         adapter = new Cinema.ArchiveAdapter(this);
+        adapter.setBanner(banner);
         list.setAdapter(adapter);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -132,7 +135,7 @@ public final class MainActivity extends Activity {
         updateParams.topMargin = dp(8);
         root.addView(updateButton, updateParams);
         updateButton.setOnClickListener(v -> checkUpdate());
-        TextView footer = label("Biblioteca local  ·  Sem IA", 11, 0xffa89ca3);
+        TextView footer = label("Biblioteca local  ·  Prévia offline", 11, 0xffa89ca3);
         footer.setGravity(Gravity.CENTER);
         addLabel(root, footer, 7, 0);
         String saved = getPreferences(MODE_PRIVATE).getString("folder", null);

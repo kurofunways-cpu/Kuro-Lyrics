@@ -27,11 +27,22 @@ final class ZipPreview {
     static final class Result {
         final Bitmap photo;
         final String message;
-        Result(Bitmap photo, String message){this.photo=photo;this.message=message;}
+        final boolean face;
+        Result(Bitmap photo, String message){this.photo=photo;this.message=message;this.face=hasFace(photo);}
     }
     private static final class Probe {
         boolean indexed, readError, oversized, limited;
         int media, attempted;
+        Bitmap fallback;
+        int extra;
+        boolean prefer(Bitmap photo){
+            if(photo==null) return false;
+            if(hasFace(photo)){if(fallback!=null){fallback.recycle();fallback=null;}return true;}
+            if(fallback==null) fallback=photo; else {photo.recycle();extra++;}
+            return false;
+        }
+        Bitmap takeFallback(){Bitmap result=fallback;fallback=null;return result;}
+        boolean done(){return fallback!=null && extra>=5;}
         String reason(){
             if(indexed && media==0) return "ZIP sem mídia compatível";
             if(attempted==0 && oversized) return "Clipes acima do limite";
@@ -127,10 +138,11 @@ final class ZipPreview {
             probe.attempted++;
             try(InputStream in=zip.getInputStream(e)){
                 Bitmap photo=readMedia(context,in,kind(e),remaining);
-                if(photo!=null) return photo;
+                if(probe.prefer(photo)) return photo;
+                if(probe.done()) break;
             }catch(Exception ignored){probe.readError=true; /* Try another clip. */ }
         }
-        return null;
+        return probe.takeFallback();
     }
     private static void addSamples(List<ZipEntry> out,List<ZipEntry> entries,int count){
         int n=entries.size(), k=Math.min(n,count);
@@ -143,23 +155,24 @@ final class ZipPreview {
     }
     private static Bitmap sequential(Context context, Uri document, Probe probe){
         try(InputStream raw=context.getContentResolver().openInputStream(document)){
-            if(raw==null) return null;
+            if(raw==null) return probe.takeFallback();
             try(ZipInputStream zip=new ZipInputStream(new java.io.BufferedInputStream(raw))){
                 long[] remaining={MAX_TOTAL};
                 int attempts=0;
                 for(int i=0;i<512 && attempts<MAX_ATTEMPTS && remaining[0]>0;i++){
-                    if(Thread.currentThread().isInterrupted()) return null;
+                    if(Thread.currentThread().isInterrupted()) return probe.takeFallback();
                     ZipEntry e=zip.getNextEntry();
                     if(e==null) break;
                     int type=kind(e);
                     if(type!=0) probe.media++;
                     if(type!=0 && e.getSize()>MAX_ENTRY) probe.oversized=true;
-                    if(e.getSize()>remaining[0]) {probe.limited=true;return null;}
+                    if(e.getSize()>remaining[0]) {probe.limited=true;return probe.takeFallback();}
                     if(type!=0 && e.getSize()<=MAX_ENTRY){
                         attempts++; probe.attempted++;
                         try {
                             Bitmap frame=readMedia(context,zip,type,remaining);
-                            if(frame!=null) return frame;
+                            if(probe.prefer(frame)) return frame;
+                            if(probe.done()) return probe.takeFallback();
                         }catch(LimitException ex){
                             // Drain only within the total remaining budget before moving to next entry.
                         }catch(Exception ignored){}
@@ -167,14 +180,14 @@ final class ZipPreview {
                     byte[] buffer=new byte[65536];
                     int n;
                     while((n=zip.read(buffer))!=-1){
-                        if(Thread.currentThread().isInterrupted() || n>remaining[0]) return null;
+                        if(Thread.currentThread().isInterrupted() || n>remaining[0]) return probe.takeFallback();
                         remaining[0]-=n;
                     }
                     zip.closeEntry();
                 }
             }
         }catch(Exception ignored){probe.readError=true;}
-        return null;
+        return probe.takeFallback();
     }
     private static final class LimitException extends java.io.IOException {}
     private static Bitmap readMedia(Context context, InputStream in,int type,long[] remaining) throws Exception {
@@ -209,6 +222,7 @@ final class ZipPreview {
     }
     private static Bitmap decodeVideo(File file){
         MediaMetadataRetriever retriever=new MediaMetadataRetriever();
+        Bitmap fallback=null;
         try{
             retriever.setDataSource(file.getAbsolutePath());
             String duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -218,7 +232,7 @@ final class ZipPreview {
             // Avoid decoding giant full-resolution frames on Android 6/7.
             if(Build.VERSION.SDK_INT<27 && (w>4096 || h>4096)) return null;
             for(double fraction:new double[]{.5,.75,.25,.9,.1}){
-                if(Thread.currentThread().isInterrupted()) return null;
+                if(Thread.currentThread().isInterrupted()) break;
                 long us=millis>0?(long)(millis*1000d*fraction):-1;
                 Bitmap frame=null;
                 try{
@@ -233,13 +247,37 @@ final class ZipPreview {
                         }else frame=retriever.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                     }
                     Bitmap photo=usable(frame);
-                    if(photo!=null) return photo;
+                    if(photo!=null){
+                        if(hasFace(photo)){if(fallback!=null)fallback.recycle();return photo;}
+                        if(fallback==null)fallback=photo;else photo.recycle();
+                    }
                 }catch(RuntimeException ignored){if(frame!=null && !frame.isRecycled()) frame.recycle();}
                 if(millis<=0) break;
             }
         }catch(RuntimeException ignored){}
         finally{try{retriever.release();}catch(Exception ignored){}}
-        return null;
+        return fallback;
+    }
+    // Native offline detector: no identification, model download or network.
+    // It is intended for human faces and may miss stylized anime faces.
+    private static boolean hasFace(Bitmap photo){
+        if(photo==null || photo.isRecycled() || Thread.currentThread().isInterrupted()) return false;
+        Bitmap rgb=null;
+        try{
+            int w=photo.getWidth() & ~1, h=photo.getHeight();
+            if(w<32 || h<32) return false;
+            rgb=Bitmap.createBitmap(w,h,Bitmap.Config.RGB_565);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(rgb);
+            canvas.drawBitmap(photo,null,new android.graphics.Rect(0,0,w,h),new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            android.media.FaceDetector detector=new android.media.FaceDetector(w,h,4);
+            android.media.FaceDetector.Face[] faces=new android.media.FaceDetector.Face[4];
+            int count=detector.findFaces(rgb,faces);
+            for(int i=0;i<count;i++){
+                if(faces[i]!=null && faces[i].confidence()>=0.4f && faces[i].eyesDistance()>=Math.min(w,h)*0.07f) return true;
+            }
+        }catch(RuntimeException ignored){}
+        finally{if(rgb!=null)rgb.recycle();}
+        return false;
     }
     private static int number(String value){try{return Integer.parseInt(value);}catch(Exception ex){return 0;}}
     private static Bitmap usable(Bitmap frame){

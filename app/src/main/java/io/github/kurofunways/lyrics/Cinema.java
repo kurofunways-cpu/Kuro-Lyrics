@@ -65,6 +65,8 @@ final class Cinema {
         private final Path path = new Path();
         private int seed;
         private Bitmap photo;
+        private boolean hero;
+        void setHero(boolean value){hero=value;invalidate();}
         void setPhoto(Bitmap bitmap) { if (photo != bitmap) { photo = bitmap; invalidate(); } }
         Scene(Context c, int seed) { super(c); this.seed = seed; setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
         void setSeed(int seed) { if (this.seed != seed) { this.seed = seed; invalidate(); } }
@@ -83,6 +85,12 @@ final class Cinema {
                 float pw = photo.getWidth()*scale, ph = photo.getHeight()*scale;
                 paint.setShader(null); paint.setColor(Color.WHITE); paint.setFilterBitmap(true);
                 c.drawBitmap(photo, null, new RectF((w-pw)/2, (h-ph)/2, (w+pw)/2, (h+ph)/2), paint);
+                if(hero){
+                    paint.setShader(new LinearGradient(0,0,w,0,new int[]{0xf50a090c,0xa00a090c,0x220a090c},new float[]{0f,.52f,1f},Shader.TileMode.CLAMP));
+                    c.drawRect(0,0,w,h,paint);paint.setShader(null);
+                    paint.setShader(new LinearGradient(0,0,0,h,0x000a090c,0xe00a090c,Shader.TileMode.CLAMP));
+                    c.drawRect(0,0,w,h,paint);paint.setShader(null);
+                }
                 return;
             }
             boolean banner = w > h*1.6f;
@@ -126,9 +134,14 @@ final class Cinema {
         private Uri tree;
         private java.util.concurrent.ExecutorService covers = java.util.concurrent.Executors.newSingleThreadExecutor();
         private int generation;
+        private Scene banner;
+        private boolean bannerFilled, bannerFace;
+        void setBanner(Scene scene){banner=scene;}
         ArchiveAdapter(Context c) { super(c, android.R.layout.simple_list_item_1, new ArrayList<String>()); }
         void closeCovers() {
             generation++;
+            bannerFilled=false;bannerFace=false;
+            if(banner!=null)banner.setPhoto(null);
             covers.shutdownNow();
             pending.clear(); failed.clear(); photos.evictAll();
             tree = null; ids = java.util.Collections.emptyMap();
@@ -152,9 +165,14 @@ final class Cinema {
                 catch(RuntimeException ex){result=new ZipPreview.Result(null,"Erro ao gerar prévia");}
                 final ZipPreview.Result outcome=result;
                 ui.post(() -> {
-                    if (epoch != generation) return;
+                    if (epoch != generation) {if(outcome.photo!=null)outcome.photo.recycle();return;}
                     pending.remove(path);
-                    if (outcome.photo == null) failed.put(path,outcome.message); else photos.put(path,outcome.photo);
+                    if (outcome.photo == null) failed.put(path,outcome.message); else {
+                        photos.put(path,outcome.photo);
+                        if(banner!=null && (!bannerFilled || (!bannerFace && outcome.face))){
+                            banner.setPhoto(outcome.photo);bannerFilled=true;bannerFace=outcome.face;
+                        }
+                    }
                     notifyDataSetChanged();
                 });
             });
