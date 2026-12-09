@@ -1,6 +1,9 @@
-# Kuro Lyrics Android — 0.2
+# Kuro Lyrics Android — 0.3
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
+
+## Visual 0.3
+Tema cinematográfico escuro com detalhes vermelhos, banner original desenhado localmente, cartões ZIP e miniaturas decorativas (não são capas oficiais). Sem leitura de conteúdo dos ZIPs, sem downloads de capas. Atualizador e seleção de pasta preservados.
 
 ## Assinatura permanente (uma única vez)
 O proprietário deve criar o secret de Actions KURO_ANDROID_SIGNING com duas linhas: senha da chave e PKCS12 em base64 (alias kuro-android, mesma senha de chave e arquivo). Nunca publicar a chave no código, issues ou logs. Guardar cópia privada. Sem secret, CI cria somente artefato debug, não publica a atualização estável. Após configurar, iniciar nova compilação por push na branch android. A primeira instalação assinada pode exigir desinstalar o debug 0.1; não apagar ZIPs originais. Futuras versões devem incrementar versionCode e usar a mesma chave.

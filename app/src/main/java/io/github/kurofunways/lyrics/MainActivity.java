@@ -10,6 +10,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.view.WindowInsets;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.text.TextUtils;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -47,38 +53,88 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(17, 24, 39));
-        root.setPadding(dp(20), dp(20), dp(20), dp(20));
+        root.setBackgroundColor(Cinema.BACKGROUND);
+        root.setPadding(dp(16), dp(10), dp(16), dp(10));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(dp(20)+bars.left, dp(20)+bars.top, dp(20)+bars.right, dp(20)+bars.bottom);
+                v.setPadding(dp(16)+bars.left, dp(10)+bars.top, dp(16)+bars.right, dp(10)+bars.bottom);
             } else {
-                v.setPadding(dp(20)+insets.getSystemWindowInsetLeft(), dp(20)+insets.getSystemWindowInsetTop(), dp(20)+insets.getSystemWindowInsetRight(), dp(20)+insets.getSystemWindowInsetBottom());
+                v.setPadding(dp(16)+insets.getSystemWindowInsetLeft(), dp(10)+insets.getSystemWindowInsetTop(), dp(16)+insets.getSystemWindowInsetRight(), dp(10)+insets.getSystemWindowInsetBottom());
             }
             return WindowInsets.CONSUMED;
         });
         setContentView(root);
         root.requestApplyInsets();
-        TextView title = label("KURO LYRICS", 27, Color.WHITE);
-        title.setTypeface(null, Typeface.BOLD); addLabel(root, title, 0, 3);
-        addLabel(root, label("Biblioteca de animações · 0.2", 15, 0xffcbd5e1), 0, 20);
-        choose = new Button(this); choose.setText("Escolher pasta");
-        root.addView(choose, new LinearLayout.LayoutParams(-1, -2));
+        boolean compact = getResources().getConfiguration().screenHeightDp < 600;
+        FrameLayout hero = new FrameLayout(this);
+        hero.setBackground(Cinema.round(this, 0xff221219, 18));
+        hero.setClipToOutline(true);
+        root.addView(hero, new LinearLayout.LayoutParams(-1, dp(compact ? 90 : 144)));
+        hero.addView(new Cinema.Scene(this, 0), new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.setGravity(Gravity.BOTTOM);
+        heading.setPadding(dp(16), dp(10), dp(16), dp(14));
+        hero.addView(heading, new FrameLayout.LayoutParams(-1, -1));
+        TextView eyebrow = label("K U R O   /   S T U D I O", 10, 0xfff6a0a8);
+        eyebrow.setTypeface(null, Typeface.BOLD);
+        addLabel(heading, eyebrow, 0, 3);
+        TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
+        title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        addLabel(heading, title, 0, 2);
+        addLabel(heading, label("Biblioteca de animações  ·  0.3", 12, 0xffe6d9db), 0, 0);
+
+        choose = Cinema.button(this, "Escolher pasta", true);
+        LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
+        chooseParams.topMargin = dp(12);
+        root.addView(choose, chooseParams);
         choose.setOnClickListener(v -> pickFolder());
-        location = label("Nenhuma pasta selecionada", 14, 0xffcbd5e1); addLabel(root, location, 10, 4);
-        refresh = new Button(this); refresh.setText("Atualizar lista"); refresh.setEnabled(false);
-        root.addView(refresh, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout folderRow = new LinearLayout(this);
+        folderRow.setGravity(Gravity.CENTER_VERTICAL);
+        folderRow.setOrientation(LinearLayout.HORIZONTAL);
+        folderRow.setPadding(dp(12), dp(3), dp(4), dp(3));
+        folderRow.setBackground(Cinema.round(this, 0xff181519, 13));
+        LinearLayout.LayoutParams folderParams = new LinearLayout.LayoutParams(-1, -2);
+        folderParams.topMargin = dp(8);
+        root.addView(folderRow, folderParams);
+        LinearLayout folderInfo = new LinearLayout(this);
+        folderInfo.setOrientation(LinearLayout.VERTICAL);
+        folderRow.addView(folderInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        addLabel(folderInfo, label("PASTA ATUAL", 10, 0xffa89ca3), 0, 2);
+        location = label("Nenhuma pasta selecionada", 14, Color.WHITE);
+        location.setMaxLines(2); location.setEllipsize(TextUtils.TruncateAt.END);
+        folderInfo.addView(location);
+        refresh = Cinema.button(this, "Atualizar lista", false);
+        refresh.setTextSize(12);
+        refresh.setEnabled(false);
+        folderRow.addView(refresh, new LinearLayout.LayoutParams(-2, dp(44)));
         refresh.setOnClickListener(v -> scan());
-        status = label("Escolha a pasta que contém os ZIPs de animações.", 15, 0xffa9c7ff);
-        addLabel(root, status, 16, 8);
+
+        TextView libraryTitle = label("Minha biblioteca", 20, Color.WHITE);
+        libraryTitle.setTypeface(null, Typeface.BOLD);
+        addLabel(root, libraryTitle, compact ? 10 : 18, 2);
+        status = label("Escolha a pasta que contém os ZIPs de animações.", 13, 0xffc7b9bf);
+        addLabel(root, status, 0, 8);
         ListView list = new ListView(this);
-        adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
-        list.setAdapter(adapter); root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        updateButton = new Button(this); updateButton.setText("Atualizar aplicativo");
-        root.addView(updateButton, new LinearLayout.LayoutParams(-1, -2));
+        list.setDivider(null);
+        list.setSelector(android.R.color.transparent);
+        list.setCacheColorHint(Color.TRANSPARENT);
+        list.setPadding(0, 0, 0, dp(4));
+        list.setClipToPadding(false);
+        adapter = new Cinema.ArchiveAdapter(this);
+        list.setAdapter(adapter);
+        root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        updateButton = Cinema.button(this, "Atualizar aplicativo", true);
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(-1, dp(48));
+        updateParams.topMargin = dp(8);
+        root.addView(updateButton, updateParams);
         updateButton.setOnClickListener(v -> checkUpdate());
-        addLabel(root, label("Somente leitura · Sem extração ou IA", 12, 0xff94a3b8), 10, 0);
+        TextView footer = label("Somente leitura  ·  Sem extração ou IA", 11, 0xffa89ca3);
+        footer.setGravity(Gravity.CENTER);
+        addLabel(root, footer, 7, 0);
         String saved = getPreferences(MODE_PRIVATE).getString("folder", null);
         if (saved != null) { folder = Uri.parse(saved); scan(); }
     }
@@ -146,7 +202,7 @@ public final class MainActivity extends Activity {
                     if (isDestroyed() || isFinishing()) return;
                     location.setText(name);
                     adapter.addAll(result.archives);
-                    status.setText(result.archives.size() + " ZIP(s) encontrado(s)." + (result.inaccessible > 0 ? " " + result.inaccessible + " pasta(s) inacessível(is)." : ""));
+                    status.setText(result.archives.size() + (result.archives.size() == 1 ? " pacote ZIP" : " pacotes ZIP") + (result.inaccessible > 0 ? " · " + result.inaccessible + " pasta(s) inacessível(is)." : " · Biblioteca local"));
                     endScan();
                 });
             } catch (Exception ex) {
