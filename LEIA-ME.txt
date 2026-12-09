@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.31
+KURO LYRICS — versão 3.32
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -687,3 +687,14 @@ a liberação dos controles. É possível fechar durante a preparação ou salva
 uma letra válida sem esperar pela prévia. Erros aparecem no status e no log.
 Em MP3, o salto de reprodução pode ser aproximado, conforme o arquivo.
 Testes isolados com áudio sintético passaram; Windows ainda não validado.
+
+3.32 — Análise recuperável: sincronização de letras em processo separado,
+com limite de 5 minutos sem mensagens de progresso e 20 minutos totais.
+No editor manual, Cancelar IA encerra o reconhecimento e preserva a letra.
+A preparação da prévia deixa de bloquear o editor após 50 segundos se a
+interface continuar responsiva; resultados tardios são ignorados. O log
+registra as etapas de preparação e reconhecimento. Modelos baixados são
+reutilizados; cache de reconhecimento em memória não atravessa processos.
+Testes isolados em Linux com reconhecimento simulado confirmaram retorno,
+falha, limite de inatividade, limite total, cancelamento e nova tentativa.
+Reconhecimento real e interface Windows ainda não testados.
