@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         addLabel(heading, title, 0, 2);
-        addLabel(heading, label("Biblioteca de animações  ·  0.14", 12, 0xffe6d9db), 0, 0);
+        addLabel(heading, label("Biblioteca de animações  ·  0.15", 12, 0xffe6d9db), 0, 0);
 
         choose = Cinema.button(this, "Escolher pasta", true);
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -131,6 +131,10 @@ public final class MainActivity extends Activity {
         adapter.setBanner(banner);
         list.setAdapter(adapter);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Button generate = Cinema.button(this,"Gerar vídeo · Letra manual",true);
+        root.addView(generate,new LinearLayout.LayoutParams(-1,dp(48)));
+        generate.setOnClickListener(v->startActivity(new Intent(this,LyricsActivity.class)));
 
         analyze = Cinema.button(this, "Analisar ZIPs", false);
         analyze.setEnabled(false);

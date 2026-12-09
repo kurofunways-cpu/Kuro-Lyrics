@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.14
+# Kuro Lyrics Android — 0.15
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -45,3 +45,6 @@ Resultados progressivos: nomes aparecem assim que o ZIP é enumerado, miniaturas
 
 ## 0.14 — Player por gestos
 Deslize para cima ou baixo na área do vídeo para próximo/anterior; botões equivalentes. Sequência é uma fotografia da lista filtrada ao abrir o player, sem mudanças de ordem durante análise. Próximos clipes começam do início. Exclusão direta solicita a fila existente e avança sem fechar player; se último, volta ao anterior; se vazio, retorna à lista. Não altera regras de gravação do ZIP. Cache do clipe anterior liberado e tarefas antigas canceladas; cada clipe ainda precisa ser preparado, não há pré-carregamento. Sessão em memória; após morte do processo, player individual e retorno à lista. Testes unitários da sequência, gestos e reprodução dependem de validação no aparelho.
+
+## 0.15 — primeira etapa de geração
+Botão Gerar vídeo · Letra manual abre editor local: seleção MP4/outro vídeo compatível via SAF, prévia com áudio, pausa/reprodução, barra de busca, ±5 s, texto colado, seleção por toque/verso anterior/próximo, marcação de início que avança, fim/pausa LRC, ajuste ±0,25 s, ouvir trecho, desfazer marcações e prévia de verso ativo. Exportação LRC UTF-8 via seletor Android somente após validar ordem/duração e versos marcados. Último rascunho local salvo ao sair; trocar vídeo preserva versos e limpa tempos anteriores. Baseado em ManualLyrics da versão PC main 3.33. Sem IA de letras, sem geração/renderização MP4, sem upload, sem alterações de ZIP. Testes unitários da lógica de tempos; UI e reprodução no aparelho pendentes.
