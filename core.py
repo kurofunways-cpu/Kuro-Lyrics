@@ -749,6 +749,89 @@ def align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_ALI
     finally:
         _alignment_lock.release()
 
+def _alignment_child(request_path):
+    """Run recognition in a separate process, with local-only inputs/results."""
+    request_path=Path(request_path)
+    request=json.loads(request_path.read_text(encoding='utf-8'))
+    output=request_path.with_name('result.json')
+    progress=request_path.with_name('progress.jsonl')
+    def report(message):
+        with progress.open('a',encoding='utf-8') as stream:
+            stream.write(json.dumps(str(message),ensure_ascii=False)+'\n')
+    try:
+        configure_performance(request['performance'],False)
+        report('Processo de sincronização iniciado.')
+        result=align_lyrics_local(Path(request['audio']),request['text'],report,request['language'],request['model'],request['pending'])
+        payload={'result':result}
+    except BaseException as exc:
+        payload={'error':str(exc) or type(exc).__name__}
+    output.write_text(json.dumps(payload,ensure_ascii=False),encoding='utf-8')
+
+
+def _stop_alignment_child(process):
+    if process.poll() is not None: return
+    try:
+        if os.name=='nt':
+            subprocess.run(['taskkill','/PID',str(process.pid),'/T','/F'],capture_output=True,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            import signal
+            os.killpg(process.pid,signal.SIGKILL)
+    except (OSError,subprocess.TimeoutExpired): pass
+    if process.poll() is None: process.kill()
+    process.wait(timeout=10)
+
+
+def align_lyrics_bounded(audio,text,log=print,language='pt',model_size=DEFAULT_ALIGN_MODEL,pending_only=False,cancel_event=None,timeout=1200,idle_timeout=300):
+    """Keep the editor recoverable even if a native model or download stalls."""
+    import sys
+    if not _alignment_lock.acquire(blocking=False):
+        raise RuntimeError('Já existe uma sincronização em andamento neste aplicativo.')
+    try:
+        with tempfile.TemporaryDirectory(prefix='kuro_recognition_') as folder:
+            root=Path(folder)
+            request=root/'request.json'; progress=root/'progress.jsonl'; result=root/'result.json'
+            request.write_text(json.dumps({'audio':str(Path(audio).resolve()),'text':text,'language':language,'model':model_size,'pending':pending_only,'performance':_performance_mode},ensure_ascii=False),encoding='utf-8')
+            kwargs={'cwd':str(ROOT),'stdout':subprocess.DEVNULL,'stderr':subprocess.DEVNULL}
+            if os.name=='nt': kwargs['creationflags']=subprocess.CREATE_NO_WINDOW
+            else: kwargs['start_new_session']=True
+            log('Iniciando sincronização isolada; limite de inatividade: 5 minutos.')
+            process=subprocess.Popen([sys.executable,'-u','-c','import core,sys; core._alignment_child(sys.argv[1])',str(request)],**kwargs)
+            started=last=time.monotonic(); position=0
+            def read_progress():
+                nonlocal position,last
+                if not progress.exists(): return
+                with progress.open('rb') as stream:
+                    stream.seek(position)
+                    while True:
+                        line=stream.readline()
+                        if not line or not line.endswith(b'\n'): break
+                        position=stream.tell()
+                        log(json.loads(line.decode('utf-8')))
+                        last=time.monotonic()
+            try:
+                while process.poll() is None:
+                    read_progress()
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise RuntimeError('Sincronização cancelada. Letra original preservada.')
+                    now=time.monotonic()
+                    if now-started>=timeout or now-last>=idle_timeout:
+                        raise RuntimeError('Sincronização interrompida por limite de tempo sem conclusão. Tente novamente ou use um modelo menor.')
+                    time.sleep(.2)
+                read_progress()
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RuntimeError('Sincronização cancelada. Letra original preservada.')
+                if not result.is_file():
+                    raise RuntimeError(f'O processo de reconhecimento terminou sem resultado (código {process.returncode}).')
+                payload=json.loads(result.read_text(encoding='utf-8'))
+                if 'error' in payload: raise RuntimeError(payload['error'])
+                value,count,total=payload['result']
+                return value,count,total
+            finally:
+                _stop_alignment_child(process)
+    finally:
+        _alignment_lock.release()
+
+
 def refine_reference_times(text,recognized,duration,log=print):
     """Refine a complete LRC around each original onset, never erase anchors.
     An unconfirmed verse keeps its source timing; only verified matches
@@ -898,7 +981,7 @@ def _align_lyrics_local(audio,text,log=print,language='pt',model_size=DEFAULT_AL
     recognized=[]
     with tempfile.TemporaryDirectory(prefix='kuro_align_') as folder:
         wav=Path(folder)/'voice.wav'
-        run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','1','-ar','16000','-c:a','pcm_s16le',wav])
+        run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','1','-ar','16000','-c:a','pcm_s16le',wav],timeout=120)
         log('Analisando áudio para localizar os versos. Nenhuma palavra será substituída.')
         # FFmpeg already decoded the audio. Pass mono 16 kHz float32 samples
         # directly, avoiding incompatible PyAV av.open keyword arguments.
