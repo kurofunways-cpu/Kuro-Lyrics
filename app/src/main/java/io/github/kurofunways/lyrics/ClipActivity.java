@@ -23,7 +23,7 @@ public final class ClipActivity extends Activity {
     private FrameLayout stage;
     private TextView status;
     private Button play, replay;
-    private boolean ready, resumed, deleting;
+    private boolean ready, resumed;
     private long position;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
@@ -59,32 +59,18 @@ public final class ClipActivity extends Activity {
         remove.setEnabled(false);
         remove.setOnClickListener(v->{
             String parent=getIntent().getStringExtra("parentUri");
-            if(parent==null || checkUriPermission(document,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            if(parent==null || checkUriPermission(ArchiveEdit.latest(document),android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                 status.setText("Volte à biblioteca e escolha a pasta novamente para permitir edição.");return;
             }
-            deleting=true;remove.setEnabled(false);back.setEnabled(false);
-            if(video!=null){video.stopPlayback();ready=false;play.setEnabled(false);replay.setEnabled(false);}
-            status.setText("Excluindo clipe e verificando ZIP...");
-            worker.submit(()->{
-                try{
-                    Uri updated=ArchiveEdit.remove(getApplicationContext(),document,Uri.parse(parent),entry);
-                    runOnUiThread(()->{
-                        deleting=false;
-                        android.content.Intent result=new android.content.Intent();
-                        result.setData(updated);result.putExtra("deletedEntry",entry);
-                        setResult(RESULT_OK,result);finish();
-                    });
-                }catch(Exception ex){runOnUiThread(()->{
-                    deleting=false;back.setEnabled(true);remove.setEnabled(true);
-                    status.setText("Falha na exclusão: "+ex.getMessage());
-                });}
-            });
+            android.content.Intent result=new android.content.Intent();
+            result.putExtra("deleteEntry",entry);
+            setResult(RESULT_OK,result);finish();
         });
         Context context=getApplicationContext();
         task=worker.submit(()->{
             File result=null;
             try{
-                result=prepare(context,document,entry);
+                synchronized(ArchiveEdit.SWAP_LOCK){result=prepare(context,ArchiveEdit.latest(document),entry);}
                 SceneIndex.check();
                 File local=result;
                 runOnUiThread(()->{
@@ -153,9 +139,8 @@ public final class ClipActivity extends Activity {
     @Override protected void onResume(){super.onResume();resumed=true;}
     @Override protected void onPause(){resumed=false;if(video!=null&&ready){position=video.getCurrentPosition();video.pause();play.setText("Reproduzir");}super.onPause();}
     @Override protected void onSaveInstanceState(Bundle out){out.putLong("position",video!=null&&ready?video.getCurrentPosition():position);super.onSaveInstanceState(out);}
-    @Override public void onBackPressed(){if(!deleting)super.onBackPressed();}
     @Override protected void onDestroy(){
-        if(deleting)worker.shutdown();else{if(task!=null)task.cancel(true);worker.shutdownNow();}
+        if(task!=null)task.cancel(true);worker.shutdownNow();
         if(controller!=null)controller.hide();if(video!=null)video.stopPlayback();
         if(media!=null)media.delete();super.onDestroy();
     }

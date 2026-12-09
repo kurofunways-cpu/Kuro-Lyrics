@@ -24,7 +24,15 @@ public final class AnalysisActivity extends Activity {
     private Spinner filter;
     private ListView list;
     private JSONArray rows=new JSONArray();
-    private boolean busy;
+    private boolean busy, editing;
+    private volatile boolean cancelling;
+    private final Set<String> pending=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final ArrayDeque<String> deleteQueue=new ArrayDeque<>();
+    private TextView queueStatus;
+    private File liveDirectory;
+    private volatile Thread analysisThread;
+    private boolean refreshing;
+    private ArrayAdapter<JSONObject> cardAdapter;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -39,19 +47,20 @@ public final class AnalysisActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(root);root.requestApplyInsets();
-        Button back=Cinema.button(this,"‹  Voltar à biblioteca",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->finish());
+        Button back=Cinema.button(this,"‹  Voltar à biblioteca",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->onBackPressed());
         TextView title=new TextView(this);title.setText(name==null?"Análise de cenas":name);title.setTextColor(Color.WHITE);title.setTextSize(21);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(16),0,dp(8));root.addView(title);
         status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setText("IA especializada em imagens de anime, offline. Até 8 quadros por vídeo; categorias são estimativas.");root.addView(status);
+        queueStatus=new TextView(this);queueStatus.setTextColor(0xfff6a0a8);queueStatus.setTextSize(13);queueStatus.setVisibility(View.GONE);root.addView(queueStatus);
         start=Cinema.button(this,SceneClassifier.installed(this)?"Analisar ZIP":"Baixar IA de anime (~395 MB)",true);root.addView(start,new LinearLayout.LayoutParams(-1,dp(52)));start.setOnClickListener(v->begin(false));
         deepButton=Cinema.button(this,ActionModel.installed(this)?"Análise profunda · vídeo":"Análise profunda · +128 MB",false);
         root.addView(deepButton,new LinearLayout.LayoutParams(-1,dp(46)));deepButton.setOnClickListener(v->begin(true));
         filter=new Spinner(this);root.addView(filter,new LinearLayout.LayoutParams(-1,dp(48)));
         list=new ListView(this);list.setDividerHeight(dp(5));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setOnItemClickListener((parent,view,position,id)->{
-            if(busy){Toast.makeText(this,"Conclua ou cancele a análise primeiro.",Toast.LENGTH_SHORT).show();return;}
             Object item=parent.getItemAtPosition(position);
             if(!(item instanceof JSONObject))return;
             JSONObject row=(JSONObject)item;
+            if(pending.contains(row.optString("entry")))return;
             Intent intent=new Intent(this,ClipActivity.class);
             intent.setData(document);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -61,13 +70,13 @@ public final class AnalysisActivity extends Activity {
             startActivityForResult(intent,21);
         });
         list.setOnItemLongClickListener((parent,view,position,id)->{
-            if(busy)return true;
+            if(busy||editing)return true;
             Object item=parent.getItemAtPosition(position);
             if(item instanceof JSONObject)correct((JSONObject)item);
             return true;
         });
         filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> p,View v,int pos,long id){showRows(pos);}
+            public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(!refreshing)showRows(pos,false);}
             public void onNothingSelected(AdapterView<?> p){}
         });
         load();
@@ -79,13 +88,17 @@ public final class AnalysisActivity extends Activity {
     private static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);f.delete();}
     private void post(String s){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())status.setText(s);});}
     private void begin(boolean deep){
-        if(busy){if(task!=null)task.cancel(true);start.setEnabled(false);status.setText("Cancelando...");return;}
-        busy=true;start.setText("Cancelar análise");deepButton.setEnabled(false);
+        if(busy){cancelling=true;Thread thread=analysisThread;if(thread!=null)thread.interrupt();start.setEnabled(false);status.setText("Cancelando...");return;}
+        if(editing||!deleteQueue.isEmpty())return;
+        busy=true;cancelling=false;start.setText("Cancelar análise");deepButton.setEnabled(false);
         final String savedManual=manual.toString();
         Context context=getApplicationContext();
         task=worker.submit(()->{
+            analysisThread=Thread.currentThread();
             File staged=null;
+            String failure=null;
             try{
+                if(cancelling)throw new InterruptedException();
                 SceneClassifier.ensure(context,this::post);
                 if(deep){
                     ActivityManager manager=(ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
@@ -96,22 +109,71 @@ public final class AnalysisActivity extends Activity {
                 post("Carregando modelo local...");
                 File parent=directory.getParentFile();if(!parent.mkdirs()&&!parent.isDirectory())throw new IOException("Pasta de resultados inacessível");
                 staged=new File(parent,directory.getName()+"-tmp-"+System.nanoTime());if(!staged.mkdir())throw new IOException("Falha ao criar índice");
+                final File currentStage=staged;
+                SceneIndex.Listener listener=new SceneIndex.Listener(){
+                    public void entries(List<String> names){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&busy){liveDirectory=currentStage;seedRows(names);}});}
+                    public void clip(String name,JSONArray result){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&busy){liveDirectory=currentStage;replaceLive(name,result);}});}
+                };
                 SceneIndex.Report report;
-                try(SceneClassifier classifier=new SceneClassifier(context);ActionModel action=deep?new ActionModel(context):null){report=SceneIndex.analyze(context,document,staged,classifier,action,this::post);}
+                try(SceneClassifier classifier=new SceneClassifier(context);ActionModel action=deep?new ActionModel(context):null){report=SceneIndex.analyze(context,document,staged,classifier,action,this::post,listener,pending);}
                 SceneIndex.check();
                 try(FileOutputStream out=new FileOutputStream(new File(staged,"index.json"))){out.write(report.json().put("manual",new JSONObject(savedManual)).toString().getBytes("UTF-8"));}
                 File old=new File(parent,directory.getName()+"-old");delete(old);
                 if(directory.exists()&&!directory.renameTo(old))throw new IOException("Não foi possível substituir índice");
                 if(!staged.renameTo(directory)){old.renameTo(directory);throw new IOException("Não foi possível salvar índice");}
                 delete(old);staged=null;
-                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())load();});
-            }catch(InterruptedException ex){post("Análise cancelada. Resultados anteriores preservados.");}
-            catch(Exception|LinkageError ex){post(Thread.currentThread().isInterrupted()?"Análise cancelada.":("Falha: "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage())));}
+            }catch(InterruptedException ex){failure="Análise cancelada. Resultados anteriores preservados.";}
+            catch(Exception|LinkageError ex){failure=Thread.currentThread().isInterrupted()?"Análise cancelada.":("Falha: "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage()));}
             finally{
                 if(staged!=null)delete(staged);
-                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){busy=false;start.setEnabled(true);deepButton.setEnabled(true);deepButton.setText(ActionModel.installed(this)?"Análise profunda · vídeo":"Análise profunda · +128 MB");start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar IA de anime (~395 MB)");}});
+                analysisThread=null;
+                Thread.interrupted();
+                final String message=failure;
+                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){
+                    busy=false;cancelling=false;liveDirectory=null;load();
+                    if(message!=null)status.setText(message);
+                    updateControls();drainDeletes();
+                }});
             }
         });
+    }
+    private void updateControls(){
+        start.setEnabled(busy?!cancelling:!editing&&pending.isEmpty());
+        deepButton.setEnabled(!busy&&!editing&&pending.isEmpty());
+        if(!busy)start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar IA de anime (~395 MB)");
+        deepButton.setText(ActionModel.installed(this)?"Análise profunda · vídeo":"Análise profunda · +128 MB");
+        queueStatus.setVisibility(pending.isEmpty()?View.GONE:View.VISIBLE);
+        queueStatus.setText(pending.size()+" exclusão(ões) · "+(busy?"aguardando análise":editing?"gravando ZIP":"na fila"));
+    }
+    private JSONObject placeholder(String name,String label){
+        try{return new JSONObject().put("entry",name).put("category",label).put("ms",-1).put("thumb","").put("score",0);}
+        catch(JSONException ex){throw new IllegalStateException(ex);}
+    }
+    private void seedRows(List<String> names){
+        Set<String> existing=new HashSet<>();
+        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null)existing.add(row.optString("entry"));}
+        for(String name:names)if(existing.add(name))rows.put(placeholder(name,"Aguardando análise"));
+        refreshRows();
+    }
+    private void replaceLive(String name,JSONArray result){
+        if(pending.contains(name))return;
+        JSONArray next=new JSONArray();boolean inserted=false;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null)continue;
+            if(name.equals(row.optString("entry"))){
+                if(!inserted){appendLive(next,name,result);inserted=true;}
+            }else next.put(row);
+        }
+        if(!inserted)appendLive(next,name,result);
+        rows=next;refreshRows();
+    }
+    private void appendLive(JSONArray next,String name,JSONArray result){
+        if(result.length()==0){next.put(placeholder(name,"Sem prévia"));return;}
+        for(int i=0;i<result.length();i++){
+            JSONObject row=result.optJSONObject(i);if(row==null)continue;
+            try{JSONObject copy=new JSONObject(row.toString());copy.put("_live",true);next.put(copy);}catch(JSONException ignored){}
+        }
     }
     private final List<String> categories=new ArrayList<>();
     private void load(){
@@ -128,6 +190,10 @@ public final class AnalysisActivity extends Activity {
                 if(!"wd-convnext-v3".equals(data.optString("engine")))status.append("\nResultado antigo (CLIP). Analise novamente com a IA de anime.");
             }catch(Exception ex){status.setText("Não foi possível abrir o índice anterior.");}
         }
+        refreshRows();
+    }
+    private void refreshRows(){
+        String selected=filter.getSelectedItemPosition()>=0&&filter.getSelectedItemPosition()<categories.size()?categories.get(filter.getSelectedItemPosition()):"Todas";
         TreeMap<String,Set<String>> counts=new TreeMap<>();
         Map<String,Map<String,JSONObject>> grouped=groupedRows();
         for(Map.Entry<String,Map<String,JSONObject>> entry:grouped.entrySet())
@@ -135,13 +201,17 @@ public final class AnalysisActivity extends Activity {
         categories.clear();categories.add("Todas");categories.addAll(counts.keySet());
         ArrayList<String> labels=new ArrayList<>();labels.add("Todas ("+grouped.size()+")");
         for(String c:counts.keySet())labels.add(c+" ("+counts.get(c).size()+")");
-        ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);filter.setAdapter(options);showRows(0);
+        ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        int selectedPosition=Math.max(0,categories.indexOf(selected));
+        refreshing=true;filter.setAdapter(options);filter.setSelection(selectedPosition);refreshing=false;
+        showRows(selectedPosition,true);
     }
     private Map<String,Map<String,JSONObject>> groupedRows(){
         Map<String,Map<String,JSONObject>> grouped=new LinkedHashMap<>();
         for(int i=0;i<rows.length();i++){
             JSONObject row=rows.optJSONObject(i);if(row==null)continue;
             String name=row.optString("entry"),category=row.optString("category");
+            if(pending.contains(name))continue;
             Map<String,JSONObject> byTag=grouped.computeIfAbsent(name,k->new LinkedHashMap<>());
             JSONObject previous=byTag.get(category);
             if(previous==null||row.optDouble("score",0)>previous.optDouble("score",0))byTag.put(category,row);
@@ -165,7 +235,7 @@ public final class AnalysisActivity extends Activity {
         }
         return grouped;
     }
-    private void showRows(int position){
+    private void showRows(int position,boolean keepScroll){
         if(position<0||position>=categories.size())return;
         ArrayList<JSONObject> visible=new ArrayList<>();
         for(Map<String,JSONObject> tags:groupedRows().values()){
@@ -181,12 +251,21 @@ public final class AnalysisActivity extends Activity {
                 card.put("displayCategories",(manual.has(best.optString("entry"))?"Corrigido · ":"")+android.text.TextUtils.join(" · ",names));visible.add(card);
             }catch(JSONException ignored){}
         }
-        list.setAdapter(new ArrayAdapter<JSONObject>(this,android.R.layout.simple_list_item_1,visible){
+        int first=list.getFirstVisiblePosition(),top=list.getChildCount()>0?list.getChildAt(0).getTop():0;
+        String anchor=null;
+        if(cardAdapter!=null&&first>=0&&first<cardAdapter.getCount())anchor=cardAdapter.getItem(first).optString("entry");
+        int target=first;
+        if(anchor!=null)for(int i=0;i<visible.size();i++)if(anchor.equals(visible.get(i).optString("entry"))){target=i;break;}
+        if(cardAdapter!=null){
+            cardAdapter.setNotifyOnChange(false);cardAdapter.clear();cardAdapter.addAll(visible);cardAdapter.notifyDataSetChanged();
+        }else{
+        cardAdapter=new ArrayAdapter<JSONObject>(this,android.R.layout.simple_list_item_1,visible){
             @Override public View getView(int pos,View recycled,ViewGroup parent){
                 JSONObject row=getItem(pos);
                 LinearLayout card=new LinearLayout(AnalysisActivity.this);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setBackground(Cinema.round(AnalysisActivity.this,0xff191519,12));
                 ImageView img=new ImageView(AnalysisActivity.this);img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                String thumb=row.optString("thumb");if(thumb.matches("[0-9]+\\.jpg"))img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(new File(directory,thumb).getPath()));
+                String thumb=row.optString("thumb");File base=row.optBoolean("_live")?liveDirectory:directory;
+                if(base!=null&&thumb.matches("[0-9]+\\.jpg"))img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(new File(base,thumb).getPath()));
                 card.addView(img,new LinearLayout.LayoutParams(dp(96),dp(64)));
                 TextView text=new TextView(AnalysisActivity.this);text.setTextColor(Color.WHITE);text.setTextSize(13);text.setPadding(dp(10),0,0,0);long ms=row.optLong("ms",-1);
                 text.setText(row.optString("displayCategories",row.optString("category"))+"\n"+row.optString("entry")+(ms<0?"":String.format(Locale.ROOT," · %d:%02d",ms/60000,(ms/1000)%60)));
@@ -196,7 +275,11 @@ public final class AnalysisActivity extends Activity {
                 card.addView(action,new LinearLayout.LayoutParams(-2,-2));
                 return card;
             }
-        });
+        };
+        list.setAdapter(cardAdapter);
+        }
+        if(keepScroll&&!visible.isEmpty())list.setSelectionFromTop(Math.max(0,Math.min(target,visible.size()-1)),top);
+        else if(!keepScroll&&!visible.isEmpty())list.setSelection(0);
     }
     private void correct(JSONObject row){
         String name=row.optString("entry");
@@ -230,40 +313,72 @@ public final class AnalysisActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode!=21||resultCode!=RESULT_OK||data==null)return;
-        String removed=data.getStringExtra("deletedEntry");
-        Uri next=data.getData();
-        if(removed==null||next==null)return;
-        setResult(RESULT_OK);
-        File previous=directory;
-        File target=new File(getFilesDir(),"scene-index-v1/"+key(next.toString()));
-        document=next;getIntent().setData(next);
-        try{
-            android.util.AtomicFile atomic=new android.util.AtomicFile(new File(previous,"index.json"));
-            JSONObject index=new JSONObject(new String(atomic.readFully(),java.nio.charset.StandardCharsets.UTF_8));
-            JSONArray old=index.getJSONArray("rows"),kept=new JSONArray();
-            Set<String> obsolete=new HashSet<>(),retained=new HashSet<>();
-            for(int i=0;i<old.length();i++){
-                JSONObject row=old.getJSONObject(i);
-                if(removed.equals(row.optString("entry")))obsolete.add(row.optString("thumb"));
-                else {kept.put(row);retained.add(row.optString("thumb"));}
-            }
-            JSONObject corrections=index.optJSONObject("manual");if(corrections!=null)corrections.remove(removed);
-            index.put("rows",kept).put("total",Math.max(0,index.optInt("total")-1)).put("scanned",Math.max(0,index.optInt("scanned")-1));
-            FileOutputStream out=atomic.startWrite();
-            try{out.write(index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);}
-            catch(Exception ex){atomic.failWrite(out);throw ex;}
-            obsolete.removeAll(retained);
-            for(String thumb:obsolete)if(thumb.matches("[0-9]+\\.jpg"))new File(previous,thumb).delete();
-            if(!previous.equals(target)){
-                if(target.exists()||!previous.renameTo(target))throw new IOException("Índice precisa ser atualizado");
-            }
-            directory=target;load();
-            Toast.makeText(this,"Clipe excluído do ZIP.",Toast.LENGTH_SHORT).show();
-        }catch(Exception ex){
-            directory=target;
-            rows=new JSONArray();categories.clear();list.setAdapter(null);filter.setAdapter(null);
-            status.setText("Clipe excluído. Analise novamente para atualizar o índice.");
-        }
+        String removed=data.getStringExtra("deleteEntry");
+        if(removed==null||removed.isEmpty()||!pending.add(removed))return;
+        deleteQueue.add(removed);
+        refreshRows();updateControls();drainDeletes();
     }
-    @Override protected void onDestroy(){if(task!=null)task.cancel(true);worker.shutdownNow();super.onDestroy();}
+    private void drainDeletes(){
+        if(busy||editing||deleteQueue.isEmpty()){updateControls();return;}
+        String removed=deleteQueue.removeFirst();
+        String parent=getIntent().getStringExtra("parentUri");
+        Uri original=document;
+        File previous=directory;
+        editing=true;updateControls();
+        worker.submit(()->{
+            ArchiveEdit.Result outcome=null;String error=null;boolean indexOkay=true;
+            try{
+                if(parent==null)throw new IOException("Pasta sem autorização de edição");
+                outcome=ArchiveEdit.remove(getApplicationContext(),original,Uri.parse(parent),removed);
+                try{updateDeletedIndex(previous,outcome.uri,removed);}
+                catch(Exception ex){indexOkay=false;}
+            }catch(Exception ex){error=ex.getMessage()==null?"Falha ao excluir":ex.getMessage();}
+            final ArchiveEdit.Result done=outcome;final String message=error;final boolean saved=indexOkay;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing())return;
+                editing=false;pending.remove(removed);
+                if(done!=null){
+                    document=done.uri;getIntent().setData(document);
+                    directory=new File(getFilesDir(),"scene-index-v1/"+key(document.toString()));
+                    setResult(RESULT_OK);
+                    if(saved)load();else{
+                        JSONArray kept=new JSONArray();for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&!removed.equals(row.optString("entry")))kept.put(row);}
+                        rows=kept;manual.remove(removed);refreshRows();status.setText("Clipe excluído. Reanalise para atualizar o índice.");
+                    }
+                    Toast.makeText(this,done.warning==null?"Clipe excluído do ZIP.":done.warning,Toast.LENGTH_LONG).show();
+                }else{refreshRows();Toast.makeText(this,"Falha na exclusão: "+message,Toast.LENGTH_LONG).show();}
+                updateControls();drainDeletes();
+            });
+        });
+    }
+    private void updateDeletedIndex(File previous,Uri next,String removed)throws Exception{
+        File target=new File(getFilesDir(),"scene-index-v1/"+key(next.toString()));
+        File indexPath=new File(previous,"index.json");
+        if(!indexPath.isFile())return;
+        android.util.AtomicFile atomic=new android.util.AtomicFile(indexPath);
+        JSONObject index=new JSONObject(new String(atomic.readFully(),java.nio.charset.StandardCharsets.UTF_8));
+        JSONArray old=index.getJSONArray("rows"),kept=new JSONArray();
+        Set<String> obsolete=new HashSet<>(),retained=new HashSet<>();
+        boolean analyzed=false;
+        for(int i=0;i<old.length();i++){
+            JSONObject row=old.getJSONObject(i);
+            if(removed.equals(row.optString("entry"))){obsolete.add(row.optString("thumb"));analyzed=true;}
+            else {kept.put(row);retained.add(row.optString("thumb"));}
+        }
+        JSONObject corrections=index.optJSONObject("manual");if(corrections!=null)corrections.remove(removed);
+        index.put("rows",kept).put("total",Math.max(0,index.optInt("total")-1));
+        if(analyzed)index.put("scanned",Math.max(0,index.optInt("scanned")-1));
+        else index.put("skipped",Math.max(0,index.optInt("skipped")-1));
+        FileOutputStream out=atomic.startWrite();
+        try{out.write(index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);}
+        catch(Exception ex){atomic.failWrite(out);throw ex;}
+        obsolete.removeAll(retained);
+        for(String thumb:obsolete)if(thumb.matches("[0-9]+\\.jpg"))new File(previous,thumb).delete();
+        if(!previous.equals(target)&&(target.exists()||!previous.renameTo(target)))throw new IOException("Índice precisa ser atualizado");
+    }
+    @Override public void onBackPressed(){
+        if(!pending.isEmpty()){Toast.makeText(this,"As exclusões continuam na fila. Você pode navegar ou cancelar a análise.",Toast.LENGTH_SHORT).show();return;}
+        super.onBackPressed();
+    }
+    @Override protected void onDestroy(){if(editing)worker.shutdown();else{if(task!=null)task.cancel(true);worker.shutdownNow();}super.onDestroy();}
 }

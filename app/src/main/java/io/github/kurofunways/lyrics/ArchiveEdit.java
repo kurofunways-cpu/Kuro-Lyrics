@@ -9,6 +9,13 @@ import java.util.UUID;
 
 /** Stage and verify sibling before swapping names. Never truncate the original. */
 final class ArchiveEdit {
+    static final Object SWAP_LOCK=new Object();
+    private static final java.util.concurrent.ConcurrentHashMap<Uri,Uri> aliases=new java.util.concurrent.ConcurrentHashMap<>();
+    static Uri latest(Uri uri){for(int i=0;i<1000;i++){Uri next=aliases.get(uri);if(next==null||next.equals(uri))return uri;uri=next;}return uri;}
+    static final class Result{
+        final Uri uri;final String warning;
+        Result(Uri uri,String warning){this.uri=uri;this.warning=warning;}
+    }
     private static String display(ContentResolver r,Uri uri)throws IOException{
         try(Cursor c=r.query(uri,new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME},null,null,null)){
             if(c!=null&&c.moveToFirst())return c.getString(0);
@@ -18,7 +25,8 @@ final class ArchiveEdit {
         if(in==null)throw new IOException("Arquivo inacessível");
         try(InputStream s=in){MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] b=new byte[128*1024];int n;while((n=s.read(b))!=-1)md.update(b,0,n);return md.digest();}
     }
-    static synchronized Uri remove(Context c,Uri original,Uri parent,String entry)throws Exception{
+    static synchronized Result remove(Context c,Uri original,Uri parent,String entry)throws Exception{
+        original=latest(original);
         ContentResolver r=c.getContentResolver();
         String name=display(r,original),tag=UUID.randomUUID().toString();
         File source=null,target=null;Uri staged=null,backup=null,updated=null;
@@ -41,6 +49,8 @@ final class ArchiveEdit {
                 ClipCopy.copy(in,out,target.length());
             }
             if(!MessageDigest.isEqual(expected,hash(r.openInputStream(staged))))throw new IOException("Cópia não verificada");
+            synchronized(SWAP_LOCK){
+            try{
             if(!MessageDigest.isEqual(hash(new FileInputStream(source)),hash(r.openInputStream(original))))throw new IOException("ZIP mudou durante a edição");
             backup=DocumentsContract.renameDocument(r,original,"kuro-"+tag+".bak");
             if(backup==null)throw new IOException("Pasta não permite renomear ZIP");
@@ -49,11 +59,13 @@ final class ArchiveEdit {
             staged=null;
             if(!name.equals(display(r,updated))||!MessageDigest.isEqual(expected,hash(r.openInputStream(updated))))throw new IOException("ZIP novo não verificado");
             committed=true;
+            if(!original.equals(updated))aliases.put(original,updated);
+            String warning=null;
             // Keep the original on exceptional provider failures, not silently lose data.
             try{if(!DocumentsContract.deleteDocument(r,backup))throw new IOException("Backup não removido");backup=null;}
-            catch(Exception ex){throw new IOException("ZIP atualizado, mas backup "+display(r,backup)+" não removido",ex);}
-            return updated;
-        }catch(Exception ex){
+            catch(Exception ex){warning="Clipe removido do ZIP, mas backup kuro-"+tag+".bak não foi apagado.";}
+            return new Result(updated,warning);
+            }catch(Exception ex){
             if(!committed&&backup!=null){
                 try{
                     if(updated!=null){if(!DocumentsContract.deleteDocument(r,updated))throw new IOException("Não foi possível remover substituto");}
@@ -63,6 +75,8 @@ final class ArchiveEdit {
                 }catch(Exception restore){throw new IOException("ZIP original preservado como kuro-"+tag+".bak; restaure o nome manualmente",ex);}
             }
             throw ex;
+            }
+            }
         }finally{
             if(staged!=null)try{DocumentsContract.deleteDocument(r,staged);}catch(Exception ignored){}
             if(source!=null)source.delete();if(target!=null)target.delete();

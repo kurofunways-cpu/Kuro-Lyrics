@@ -31,7 +31,11 @@ final class SceneIndex {
         return 0;
     }
     static void check()throws InterruptedException{if(Thread.currentThread().isInterrupted())throw new InterruptedException();}
-    static Report analyze(Context c,Uri uri,File output,SceneClassifier model,ActionModel action,SceneClassifier.Progress progress)throws Exception{
+    interface Listener {
+        void entries(List<String> names);
+        void clip(String name,JSONArray rows);
+    }
+    static Report analyze(Context c,Uri uri,File output,SceneClassifier model,ActionModel action,SceneClassifier.Progress progress,Listener listener,Set<String> pending)throws Exception{
         ParcelFileDescriptor fd=null;ZipFile zip=null;File staged=null;
         try{
             try{fd=c.getContentResolver().openFileDescriptor(uri,"r");if(fd!=null)zip=new ZipFile("/proc/self/fd/"+fd.getFd());}catch(Exception ignored){}
@@ -53,19 +57,22 @@ final class SceneIndex {
                 check();ZipEntry e=all.nextElement();if(kind(e)!=0){entries.add(e);if(entries.size()>50000)throw new IOException("ZIP com entradas demais");}
             }
             Report report=new Report();report.total=entries.size();report.deep=action!=null;
+            List<String> names=new ArrayList<>();
+            for(int i=0;i<Math.min(MAX_MEDIA,entries.size());i++)names.add(entries.get(i).getName());
+            listener.entries(names);
             long read=0;
             for(int i=0;i<entries.size();i++){
                 check();if(i>=MAX_MEDIA || read>=MAX_READ){report.limited=true;break;}
                 ZipEntry e=entries.get(i);long size=e.getSize();
                 progress.show("Analisando "+(i+1)+" / "+entries.size()+" clipes · "+report.rows.length()+" cenas");
-                if(size<0 || size>MAX_ENTRY || size>MAX_READ-read){report.skipped++;continue;}
+                if(pending.contains(e.getName())||size<0 || size>MAX_ENTRY || size>MAX_READ-read){report.skipped++;listener.clip(e.getName(),new JSONArray());continue;}
+                int before=report.rows.length();
                 File temp=File.createTempFile("scene-media-",".tmp",c.getCacheDir());
                 try{
                     try(InputStream in=zip.getInputStream(e);FileOutputStream out=new FileOutputStream(temp)){
                         byte[] b=new byte[65536];int n;long copied=0;
                         while((n=in.read(b))!=-1){check();copied+=n;read+=n;if(copied>MAX_ENTRY || read>MAX_READ)throw new IOException("Limite de leitura");out.write(b,0,n);}
                     }
-                    int before=report.rows.length();
                     if(kind(e)==1){
                         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeFile(temp.getPath(),opts);
                         opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>512)opts.inSampleSize*=2;
@@ -82,6 +89,7 @@ final class SceneIndex {
                             Set<String> used=new HashSet<>();
                             int samples=(int)Math.max(3,Math.min(8,(ms+2499)/2500));
                             for(int sample=0;sample<samples;sample++){
+                                if(pending.contains(e.getName()))break;
                                 double fraction=(sample+.5)/samples;
                                 check();long at=ms>0?(long)(ms*fraction):-1;
                                 Bitmap frame=null;
@@ -94,7 +102,7 @@ final class SceneIndex {
                                 save(frame,e.getName(),at,model,output,report,used);
                                 if(ms<=0)break;
                             }
-                            if(action!=null && ms>=1000){
+                            if(action!=null && ms>=1000 && !pending.contains(e.getName())){
                                 progress.show("Analisando movimentos · "+(i+1)+" / "+entries.size());
                                 for(double fraction:ms>=3000?new double[]{.33,.67}:new double[]{.5}){
                                     check();
@@ -109,6 +117,9 @@ final class SceneIndex {
                 catch(ai.onnxruntime.OrtException ex){throw ex;}
                 catch(Exception ex){report.skipped++;}
                 finally{temp.delete();}
+                JSONArray published=new JSONArray();
+                for(int j=before;j<report.rows.length();j++)published.put(report.rows.getJSONObject(j));
+                listener.clip(e.getName(),published);
             }
             return report;
         }finally{

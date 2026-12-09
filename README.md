@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.12
+# Kuro Lyrics Android — 0.13
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -39,3 +39,6 @@ WD ConvNext Tagger v3 (SmilingWolf, Apache-2.0, revisão 7c4015e3bfa5e29dcee87ba
 
 ## 0.12 — análise de vídeo experimental e correções
 Mantém WD ConvNext. Modo profundo opcional baixa R3D-18 Kinetics-400 (aprox. 128 MiB), exportado de pesos oficiais torchvision 0.20.1 e validado por paridade ONNX/PyTorch em CI. Hash e tamanho incorporados ao APK; ativo separado em release com nome por digest. Analisa 16 quadros a 15 fps em até duas janelas por clipe, descarta cortes abruptos aproximados e ações sem movimento, só usa classes mapeadas com evidência forte. Não é treinado em anime, não interpreta história, emoção ou vídeo inteiro; ganho real precisa ser medido. Modo normal permanece disponível. Segurar cartão permite corrigir categorias; correções locais têm prioridade e sobrevivem à reanálise, sem retreinar o modelo. Exclusão remove correção correspondente. Requer memória e espaço; nenhuma mídia enviada. Fonte: https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.video.r3d_18.html
+
+## 0.13 — navegação durante análise e edição
+Resultados progressivos: nomes aparecem assim que o ZIP é enumerado, miniaturas/categorias atualizam por clipe, cartão pode ser aberto durante a análise. Exclusão sem confirmação retorna imediatamente ao navegador, oculta entrada pendente e entra na fila serial. Durante análise, a escrita aguarda conclusão ou cancelamento para não alterar arquivo aberto pela IA; análise pula entradas pendentes quando possível. Enquanto a fila grava, pode rolar/abrir outros clipes; leitura é brevemente serializada com a troca de nomes do ZIP e URIs atualizadas. Falhas devolvem cartão e exibem erro; backup excepcional é informado. Fila em memória enquanto tela ativa, sem garantia se processo for encerrado; voltar à biblioteca bloqueado apenas enquanto existem exclusões pendentes. Não inicia nova análise durante escrita. Mantém posição de rolagem e filtro nas atualizações. Correções manuais indisponíveis durante análise/edição para evitar perder alterações.
