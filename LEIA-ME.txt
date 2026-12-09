@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.32
+KURO LYRICS — versão 3.33
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -698,3 +698,12 @@ reutilizados; cache de reconhecimento em memória não atravessa processos.
 Testes isolados em Linux com reconhecimento simulado confirmaram retorno,
 falha, limite de inatividade, limite total, cancelamento e nova tentativa.
 Reconhecimento real e interface Windows ainda não testados.
+
+3.33 — Corrigida a causa confirmada da falha de abertura e fechamento
+no editor manual: o identificador dos atalhos iniciava com ponto, que
+Tk interpretava como caminho de janela inexistente. O novo identificador
+começa com KuroSync_, e a limpeza dos atalhos é tolerante a falhas.
+Se registrar atalhos falhar, a preparação de áudio continua. Reproduzido
+o erro antigo em Tk 8.6 real no Linux; três ciclos de abertura, registro,
+evento de teclado, remoção e fechamento passaram com os métodos corrigidos.
+Teste integral de áudio e Windows pendente.
