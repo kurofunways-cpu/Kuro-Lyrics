@@ -38,12 +38,24 @@ public final class AnalysisActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(root);root.requestApplyInsets();
-        Button back=Cinema.button(this,"‹  Voltar à biblioteca",false);root.addView(back);back.setOnClickListener(v->finish());
+        Button back=Cinema.button(this,"‹  Voltar à biblioteca",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->finish());
         TextView title=new TextView(this);title.setText(name==null?"Análise de cenas":name);title.setTextColor(Color.WHITE);title.setTextSize(21);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(16),0,dp(8));root.addView(title);
         status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setText("Análise experimental por IA local. Até 3 quadros por vídeo; categorias são estimativas.");root.addView(status);
         start=Cinema.button(this,SceneClassifier.installed(this)?"Analisar ZIP":"Baixar modelo (~89 MB) e analisar",true);root.addView(start,new LinearLayout.LayoutParams(-1,dp(52)));start.setOnClickListener(v->begin());
         filter=new Spinner(this);root.addView(filter,new LinearLayout.LayoutParams(-1,dp(48)));
         list=new ListView(this);list.setDividerHeight(dp(5));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        list.setOnItemClickListener((parent,view,position,id)->{
+            if(busy){Toast.makeText(this,"Conclua ou cancele a análise primeiro.",Toast.LENGTH_SHORT).show();return;}
+            Object item=parent.getItemAtPosition(position);
+            if(!(item instanceof JSONObject))return;
+            JSONObject row=(JSONObject)item;
+            Intent intent=new Intent(this,ClipActivity.class);
+            intent.setData(document);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.putExtra("entry",row.optString("entry"));
+            intent.putExtra("positionMs",row.optLong("ms",-1));
+            startActivity(intent);
+        });
         filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){showRows(pos);}
             public void onNothingSelected(AdapterView<?> p){}
@@ -116,7 +128,11 @@ public final class AnalysisActivity extends Activity {
                 card.addView(img,new LinearLayout.LayoutParams(dp(96),dp(64)));
                 TextView text=new TextView(AnalysisActivity.this);text.setTextColor(Color.WHITE);text.setTextSize(13);text.setPadding(dp(10),0,0,0);long ms=row.optLong("ms",-1);
                 text.setText(row.optString("category")+"\n"+row.optString("entry")+(ms<0?"":String.format(Locale.ROOT," · %d:%02d",ms/60000,(ms/1000)%60)));
-                text.setMaxLines(5);card.addView(text,new LinearLayout.LayoutParams(0,-2,1));return card;
+                text.setMaxLines(5);card.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+                TextView action=new TextView(AnalysisActivity.this);action.setText(row.optString("entry").toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp)$")?"Ver":"▶");
+                action.setTextColor(0xfff6a0a8);action.setTextSize(20);action.setPadding(dp(8),0,dp(4),0);
+                card.addView(action,new LinearLayout.LayoutParams(-2,-2));
+                return card;
             }
         });
     }

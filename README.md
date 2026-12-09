@@ -1,6 +1,6 @@
-# Kuro Lyrics Android — 0.8
+# Kuro Lyrics Android — 0.9
 
-Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
+Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
 ## Visual 0.3
 Tema cinematográfico escuro com detalhes vermelhos, banner original desenhado localmente, cartões ZIP e miniaturas decorativas (não são capas oficiais). Sem leitura de conteúdo dos ZIPs, sem downloads de capas. Atualizador e seleção de pasta preservados.
@@ -27,3 +27,6 @@ Banner mostra a primeira prévia disponível da biblioteca, substituída pela pr
 
 ## Análise experimental de cenas 0.8
 Botão Analisar ZIPs, seleção de um arquivo, download inicial explícito (~89 MB) de CLIP ViT-B/32 quantizado (MIT; Xenova/clip-vit-base-patch32, revisão fixa e SHA-256 validado). Inferência offline com ONNX Runtime. CI calcula embeddings de 19 categorias e testa os encoders. Até 1000 mídias por execução, três pontos por vídeo, imagens individuais, máximo 128 MiB por mídia, 8 GiB de leitura e fallback temporário de ZIP comprimido até 2 GiB. Categorias são sugestões visuais, não reconhecimento temporal confiável. Índice e JPEGs privados por ZIP, filtráveis; análise novamente substitui o índice. Não altera ZIPs. Praia/piscina em contexto não sexual. Miniaturas do painel principal permanecem inalteradas. Modelo CLIP: https://github.com/openai/CLIP (MIT); ONNX: https://huggingface.co/Xenova/clip-vit-base-patch32.
+
+## Reprodução 0.9
+Toque numa cena analisada para abrir o clipe original no player interno, começando no instante indexado. Controles de reprodução/pausa, início e barra de busca. Imagens abrem em tela própria. Usa cópia privada temporária de uma entrada (até 128 MiB), verificação de tamanho e CRC, e fallback de ZIP comprimido até 2 GiB se necessário. Remove cópias ao sair normalmente; nenhum ZIP original alterado. Suporte a codecs depende do Android. Índices existentes da 0.8 continuam compatíveis.

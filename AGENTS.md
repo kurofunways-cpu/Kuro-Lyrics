@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.8
+# Kuro Lyrics Android — 0.9
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -24,3 +24,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.6: CI verde run 48298780715 e captura do usuário confirmou as duas miniaturas reais. 0.7: usuário pediu banner com imagem e preferência por rostos. Banner usa primeira prévia válida e prioriza a primeira com rosto detectado, sem trocar constantemente; degradê para texto. Detector nativo android.media.FaceDetector offline, sem reconhecimento de identidade, com fallback para primeira cena válida quando nenhum rosto é detectado. Pode falhar em anime estilizado; busca limitada por orçamento de leitura e número de candidatos. Teste de aparelho pendente.
 
 0.7: usuário confirmou atualização instalada e pediu adiar melhorias de rostos. 0.8: análise de cenas por ZIP selecionado, com classificação visual experimental CLIP offline, 19 categorias, índice local e filtro com prévias, três quadros por vídeo. Download inicial explícito do modelo validado por SHA-256; embeddings gerados e testados em CI. Não extrai pacote inteiro nem modifica originais. Praia/piscina como categoria não sexual; sem busca de nudez. Limites e incerteza explicitados. Sem teste em dispositivo nem avaliação de precisão em animes reais ainda.
+
+0.8: minSdk ajustado para 24 (Android 7.0) devido ao ONNX Runtime; run 48301531984 verde, usuário mostrou análise Angel's Egg com 9 mídias e 13 cenas, classificação ainda experimental. 0.9: toque na cena abre player interno no instante indexado, controles, retorno à análise e visualização de imagens. ClipCopy extrai somente a entrada exata para cache privado, limite 128 MiB, CRC e tamanho conferidos; fallback comprimido até 2 GiB. Nenhuma alteração ao original. Mantém índice 0.8 e modelo; novo teste unitário ClipCopy no CI. Reprodução depende do codec e precisa de validação no celular.

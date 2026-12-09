@@ -10,5 +10,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".AnalysisActivity" android:exported="false" />
+        <activity android:name=".ClipActivity" android:exported="false" />
     </application>
 </manifest>

@@ -38,6 +38,8 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.ZipScannerTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/FrameQuality.java tests/FrameQualityTest.java
           java -cp test-classes io.github.kurofunways.lyrics.FrameQualityTest
+          javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ClipCopy.java tests/ClipCopyTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.ClipCopyTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
