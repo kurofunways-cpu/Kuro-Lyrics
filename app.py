@@ -51,7 +51,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.32 — Análise recuperável'); self.geometry('960x700'); self.minsize(750,620)
+        super().__init__(); self.title('Kuro Lyrics 3.33 — Correção do editor'); self.geometry('960x700'); self.minsize(750,620)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -981,7 +981,11 @@ class ManualLyrics(tk.Toplevel):
         self.karaoke_state=None
         # Pack the lyric area last; only this area shrinks when space is limited.
         area.pack(fill='both',expand=True,pady=(5,5))
-        self.install_sync_shortcuts()
+        try: self.install_sync_shortcuts()
+        except tk.TclError as exc:
+            self.remove_sync_shortcuts()
+            self.sync_keys.set(False)
+            self.parent.log('Editor manual: atalhos opcionais indisponíveis — '+str(exc))
         self.text.focus_set()
         if initial_text is not None: self.set_text(initial_text)
         def load():
@@ -1100,14 +1104,27 @@ class ManualLyrics(tk.Toplevel):
             self.align_message='Cancelando sincronização; preservando a letra...'
 
     def install_sync_shortcuts(self):
-        # A dialog-specific bindtag runs before Text/Button/Scale defaults.
-        self.sync_bindtag=str(self)+'.sync_shortcuts'
-        self.bind_class(self.sync_bindtag,'<KeyPress>',self.sync_shortcut)
-        self.bind_class(self.sync_bindtag,'<KeyRelease>',self.sync_shortcut_release)
+        # Tk interprets a leading dot as a window path, not a class bindtag.
+        self.sync_bindtag='KuroSync_'+str(self)
+        self.sync_bindings={}
+        for sequence,handler in (('<KeyPress>',self.sync_shortcut),('<KeyRelease>',self.sync_shortcut_release)):
+            self.sync_bindings[sequence]=self.bind_class(self.sync_bindtag,sequence,handler)
         def attach(widget):
             widget.bindtags((self.sync_bindtag,*widget.bindtags()))
             for child in widget.winfo_children(): attach(child)
         attach(self)
+
+    def remove_sync_shortcuts(self):
+        tag=getattr(self,'sync_bindtag',None)
+        if not tag: return
+        for sequence,funcid in getattr(self,'sync_bindings',{}).items():
+            try: self.unbind_class(tag,sequence)
+            except tk.TclError: pass
+            if funcid:
+                try: self._root().deletecommand(funcid)
+                except (tk.TclError,ValueError): pass
+        self.sync_bindings.clear()
+        self.sync_bindtag=None
 
     def sync_keys_changed(self):
         self.sync_keys_started=True
@@ -1722,8 +1739,7 @@ class ManualLyrics(tk.Toplevel):
             except OSError: pass
         if worker and worker.is_alive(): threading.Thread(target=cleanup,daemon=True).start()
         else: cleanup()
-        self.unbind_class(self.sync_bindtag,'<KeyPress>')
-        self.unbind_class(self.sync_bindtag,'<KeyRelease>')
-        self.destroy()
+        try: self.remove_sync_shortcuts()
+        finally: self.destroy()
 
 if __name__=='__main__': App().mainloop()
