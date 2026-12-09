@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.28
+KURO LYRICS — versão 3.29
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -663,3 +663,11 @@ atividade retorna ao registro; escolher música também seleciona a aba Gerar.
 Nenhuma função anterior foi removida. Preferências e lógica de geração
 preservadas. Revisão estática dos controles e comandos; interface real no
 Windows ainda não testada.
+
+3.29 — Atalhos no editor manual: A volta 5 s; D avança 5 s; S marca o
+verso como F8; setas para cima/baixo selecionam o verso anterior/seguinte,
+pulando linhas vazias e marcas de pausa; Espaço reproduz/pausa. F6 ou a
+caixa Atalhos alterna entre sincronização e digitação normal. Ativa ao
+clicar Reproduzir pela primeira vez, salvo escolha manual anterior.
+F7/F8/F9 e atalhos de seleção/cópia/colagem preservados. Teste isolado
+com objetos simulados passou; eventos reais no Windows ainda pendentes.
