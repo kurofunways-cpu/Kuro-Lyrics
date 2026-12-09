@@ -51,7 +51,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.29 — Atalhos de sincronização'); self.geometry('960x700'); self.minsize(750,620)
+        super().__init__(); self.title('Kuro Lyrics 3.30 — Editor manual'); self.geometry('960x700'); self.minsize(750,620)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -890,6 +890,7 @@ class ManualLyrics(tk.Toplevel):
         self.mixer=None; self.temp=tempfile.TemporaryDirectory(prefix='kuro_manual_')
         self.preview=Path(self.temp.name)/'preview.ogg'
         self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align; self.align_started=0.; self.align_message=''
+        self.manual_workers={}; self.draining_jobs=False; self.closing=False; self.preview_error=None
         self.timer=None
         self.waveform=(); self.view_start=0.; self.view_span=20.; self.timeline_drag=None; self.timeline_dirty=True
         self.held_verse=None; self.loop_range=None
@@ -998,7 +999,7 @@ class ManualLyrics(tk.Toplevel):
             if not error:
                 try: self.jobs.put(('waveform',core.preview_waveform(audio)))
                 except Exception: self.jobs.put(('waveform',()))
-        threading.Thread(target=load,daemon=True).start()
+        self.start_manual_worker('loading',load)
         self.tick()
 
     def changed(self,event=None):
@@ -1036,7 +1037,7 @@ class ManualLyrics(tk.Toplevel):
         except Exception as exc: messagebox.showerror('Letra',str(exc),parent=self)
 
     def fetch_lyrics(self):
-        if self.aligning or self.fetching or not self.replace_allowed(): return
+        if self.loading or self.aligning or self.fetching or not self.replace_allowed(): return
         self.fetching=True; self.fetch_btn.configure(state='disabled'); self.status.set('Buscando letra sem IA...')
         def worker():
             try:
@@ -1045,7 +1046,7 @@ class ManualLyrics(tk.Toplevel):
             except core.LyricsNeedTiming as exc:
                 self.jobs.put(('lyrics',(exc.text or '', '' if exc.text else str(exc))))
             except Exception as exc: self.jobs.put(('lyrics',('',str(exc))))
-        threading.Thread(target=worker,daemon=True).start()
+        self.start_manual_worker('fetching',worker)
 
     def align_automatic(self,pending_only=False):
         if self.loading or self.fetching or self.aligning: return
@@ -1068,7 +1069,7 @@ class ManualLyrics(tk.Toplevel):
                 self.jobs.put(('aligned',(value,count,total,'')))
             except Exception as exc:
                 self.jobs.put(('aligned',('',0,0,str(exc))))
-        threading.Thread(target=worker,daemon=True).start()
+        self.start_manual_worker('aligning',worker)
 
     def install_sync_shortcuts(self):
         # A dialog-specific bindtag runs before Text/Button/Scale defaults.
@@ -1491,59 +1492,107 @@ class ManualLyrics(tk.Toplevel):
         for y,value,color,size in zip((14,40,66),(before,current,after),colors,(10,12,10)):
             c.create_text(x,y,text=value,fill=color,font=('Arial',size,'bold'),width=max(10,c.winfo_width()-12))
 
-    def tick(self):
+    def start_manual_worker(self,flag,job):
+        # Track the actual worker, not only the UI's busy flag.
+        def run():
+            try: job()
+            except BaseException as exc:
+                self.jobs.put(('worker_failed',(flag,str(exc) or type(exc).__name__)))
+        worker=threading.Thread(target=run,daemon=True)
+        self.manual_workers[flag]=worker
+        try: worker.start()
+        except Exception as exc:
+            self.jobs.put(('worker_failed',(flag,str(exc))))
+
+    def recover_manual_worker(self,flag,reason):
+        if not getattr(self,flag,False): return
+        setattr(self,flag,False)
+        if flag=='aligning': self.text.configure(state='normal')
+        if not (self.loading or self.fetching or self.aligning):
+            for button in (self.fetch_btn,self.align_btn,self.pending_btn):
+                button.configure(state='normal')
+        self.status.set('Tarefa encerrada: '+reason[:130]+'. Texto preservado.')
+        self.parent.log('Editor manual: '+flag+' — '+reason)
+
+    def drain_manual_jobs(self):
+        if self.draining_jobs or self.closing: return
+        self.draining_jobs=True
         try:
             while True:
-                kind,payload=self.jobs.get_nowait()
-                if kind=='ready':
-                    initial,duration,error=payload; self.loading=False; self.duration=duration or 0.
-                    if self.zoom_value.get()=='Música inteira': self.view_span=max(.1,self.duration)
-                    self.timeline_dirty=True
-                    if initial and not self.text.get('1.0','end-1c').strip(): self.set_text(initial)
-                    self.fetch_btn.configure(state='normal'); self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal')
-                    if error: self.status.set('Prévia indisponível: '+error)
-                    else:
-                        try:
-                            import pygame
-                            pygame.mixer.init(frequency=44100)
-                            self.mixer=pygame.mixer; self.mixer.music.load(str(self.preview))
-                            self.slider.configure(to=self.duration,state='normal')
-                            for w in (self.play_btn,self.back_btn,self.forward_btn,self.mark_btn,self.pause_btn): w.configure(state='normal')
-                            self.status.set('Áudio pronto. Reproduza para ativar A/D/S, setas e Espaço; F6 alterna.')
-                        except Exception as exc:
-                            self.status.set('Áudio indisponível: '+str(exc)[:120])
-                    if self.auto_align:
-                        self.auto_align=False
-                        if core.alignment_lines(self.text.get('1.0','end-1c')): self.after_idle(self.align_automatic)
-                        else: self.status.set('Cole a letra e clique em Sincronizar automaticamente.')
-                elif kind=='waveform':
-                    self.waveform=payload; self.timeline_dirty=True
-                elif kind=='align_progress':
-                    self.align_message=payload[:140]
-                elif kind=='aligned':
-                    value,count,total,error=payload
-                    self.aligning=False; self.text.configure(state='normal')
-                    self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal'); self.fetch_btn.configure(state='normal')
-                    if error:
-                        self.status.set('Sincronização indisponível; texto preservado.')
-                        messagebox.showerror('Sincronização',error[:1000],parent=self)
-                    elif count==0:
-                        self.status.set('Nenhum verso identificado com segurança. Texto preservado.')
-                    else:
-                        self.set_text(value,keep_undo=True); self.dirty=True
-                        if count==total:
-                            self.status.set(f'{count}/{total} versos com tempos. Confira o log e ouça antes de salvar.')
-                        else:
-                            self.status.set(f'{count}/{total} versos marcados. Complete as linhas sem tempo.')
-                            for n,line in enumerate(value.splitlines(),1):
-                                if line.strip() and not re.match(r'^\s*\[\d+:',line):
-                                    self.text.mark_set('insert',f'{n}.0'); self.text.see('insert'); break
-                elif kind=='lyrics':
-                    value,error=payload; self.fetching=False; self.fetch_btn.configure(state='normal')
-                    if error: self.status.set('Sem letra encontrada. Cole a letra manualmente.')
-                    elif not self.dirty or self.replace_allowed():
-                        self.set_text(value); self.dirty=True; self.status.set('Letra carregada. Edite o texto ou os tempos.')
-        except queue.Empty: pass
+                try: kind,payload=self.jobs.get_nowait()
+                except queue.Empty: break
+                try: self.handle_manual_job(kind,payload)
+                except Exception as exc:
+                    self.parent.log('Editor manual: falha ao receber '+kind+' — '+str(exc))
+                    flag={'ready':'loading','lyrics':'fetching','aligned':'aligning'}.get(kind)
+                    if flag:
+                        setattr(self,flag,True)
+                        self.recover_manual_worker(flag,'falha ao aplicar resultado: '+str(exc))
+            # A finished worker cannot enqueue another result. Check the queue
+            # after is_alive() to avoid clearing a flag ahead of its result.
+            for flag,worker in list(self.manual_workers.items()):
+                if not worker.is_alive() and self.jobs.empty():
+                    self.manual_workers.pop(flag,None)
+                    if getattr(self,flag,False):
+                        self.recover_manual_worker(flag,'tarefa terminou sem resultado')
+        finally:
+            self.draining_jobs=False
+
+    def handle_manual_job(self,kind,payload):
+        if kind=='worker_failed':
+            flag,reason=payload
+            self.recover_manual_worker(flag,reason)
+            return
+        if kind=='ready':
+            initial,duration,error=payload; self.loading=False; self.duration=duration or 0.
+            if self.zoom_value.get()=='Música inteira': self.view_span=max(.1,self.duration)
+            self.timeline_dirty=True
+            if initial and not self.text.get('1.0','end-1c').strip(): self.set_text(initial)
+            self.fetch_btn.configure(state='normal'); self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal')
+            if error: self.status.set('Prévia indisponível: '+error)
+            else:
+                try:
+                    import pygame
+                    pygame.mixer.init(frequency=44100)
+                    self.mixer=pygame.mixer; self.mixer.music.load(str(self.preview))
+                    self.slider.configure(to=self.duration,state='normal')
+                    for w in (self.play_btn,self.back_btn,self.forward_btn,self.mark_btn,self.pause_btn): w.configure(state='normal')
+                    self.status.set('Áudio pronto. Reproduza para ativar A/D/S, setas e Espaço; F6 alterna.')
+                except Exception as exc:
+                    self.status.set('Áudio indisponível: '+str(exc)[:120])
+            if self.auto_align:
+                self.auto_align=False
+                if core.alignment_lines(self.text.get('1.0','end-1c')): self.after_idle(self.align_automatic)
+                else: self.status.set('Cole a letra e clique em Sincronizar automaticamente.')
+        elif kind=='waveform':
+            self.waveform=payload; self.timeline_dirty=True
+        elif kind=='align_progress':
+            self.align_message=payload[:140]
+        elif kind=='aligned':
+            value,count,total,error=payload
+            self.aligning=False; self.text.configure(state='normal')
+            self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal'); self.fetch_btn.configure(state='normal')
+            if error:
+                self.status.set('Sincronização indisponível; texto preservado.')
+                messagebox.showerror('Sincronização',error[:1000],parent=self)
+            elif count==0:
+                self.status.set('Nenhum verso identificado com segurança. Texto preservado.')
+            else:
+                self.set_text(value,keep_undo=True); self.dirty=True
+                if count==total:
+                    self.status.set(f'{count}/{total} versos com tempos. Confira o log e ouça antes de salvar.')
+                else:
+                    self.status.set(f'{count}/{total} versos marcados. Complete as linhas sem tempo.')
+                    for n,line in enumerate(value.splitlines(),1):
+                        if line.strip() and not re.match(r'^\s*\[\d+:',line):
+                            self.text.mark_set('insert',f'{n}.0'); self.text.see('insert'); break
+        elif kind=='lyrics':
+            value,error=payload; self.fetching=False; self.fetch_btn.configure(state='normal')
+            if error: self.status.set('Sem letra encontrada. Cole a letra manualmente.')
+            elif not self.dirty or self.replace_allowed():
+                self.set_text(value); self.dirty=True; self.status.set('Letra carregada. Edite o texto ou os tempos.')
+
+    def update_manual_preview(self):
         if self.aligning:
             elapsed=int(time.monotonic()-self.align_started)
             self.status.set(f'{self.align_message} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
@@ -1559,11 +1608,37 @@ class ManualLyrics(tk.Toplevel):
         self.update_preview_highlight()
         self.update_timeline(); self.draw_karaoke()
         self.clock.set(core.format_lrc_stamp(self.position)[1:-1]+' / '+core.format_lrc_stamp(self.duration)[1:-1])
-        self.timer=self.after(75,self.tick)
+
+    def tick(self):
+        self.timer=None
+        if self.closing: return
+        try:
+            self.drain_manual_jobs()
+            if self.closing: return
+            try:
+                self.update_manual_preview()
+                self.preview_error=None
+            except Exception as exc:
+                # A failed waveform/playback refresh must not stop task results.
+                error=str(exc) or type(exc).__name__
+                if error!=self.preview_error:
+                    self.parent.log('Editor manual: atualização da prévia — '+error)
+                    self.preview_error=error
+        finally:
+            if not self.closing:
+                self.timer=self.after(75,self.tick)
+
+    def manual_busy(self):
+        self.drain_manual_jobs()
+        if self.loading: task='Preparação do áudio'
+        elif self.fetching: task='Busca da letra'
+        elif self.aligning: task='Sincronização'
+        else: return False
+        messagebox.showinfo('Letra',task+' ainda em andamento. O texto foi mantido.',parent=self)
+        return True
 
     def save(self,generate):
-        if self.loading or self.fetching or self.aligning:
-            messagebox.showinfo('Letra','A preparação, busca ou sincronização ainda está em andamento.',parent=self); return
+        if self.manual_busy(): return
         try:
             self.saved_text=self.text.get('1.0','end-1c')
             core.save_manual_lyrics(self.audio,self.saved_text)
@@ -1572,9 +1647,9 @@ class ManualLyrics(tk.Toplevel):
         self.saved=True; self.generate=generate; self.dirty=False; self.close()
 
     def close(self):
-        if self.loading or self.fetching or self.aligning:
-            messagebox.showinfo('Letra','A preparação, busca ou sincronização ainda está em andamento.',parent=self); return
+        if self.manual_busy(): return
         if self.dirty and not messagebox.askyesno('Letra manual','Sair sem salvar as alterações?',parent=self): return
+        self.closing=True
         if self.timer: self.after_cancel(self.timer)
         if self.mixer:
             try: self.mixer.music.stop(); self.mixer.music.unload(); self.mixer.quit()
