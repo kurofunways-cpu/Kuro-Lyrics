@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.16
+# Kuro Lyrics Android — 0.17
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -51,3 +51,6 @@ Botão Gerar vídeo · Letra manual abre editor local: seleção MP4/outro víde
 
 ## 0.16 — editor por etapas
 Design 1 escolhido pelo usuário: Vídeo → Letra → Marcação → Salvar. Editor de texto separado, cartões anterior/atual/próximo com verso atual destacado e progresso real; toque no cartão atual abre seleção de verso. Reprodução, ±5 s, marcação e navegação ficam fixas abaixo durante a marcação; ajustes finos, ouvir, desfazer e editar no menu. Mantém vermelho/preto da biblioteca (preferência por mudança de uso, não de cor). Salva LRC validado e rascunho com etapa. Não renderiza MP4; teste visual e de interação no aparelho pendente.
+
+## 0.17 — seleção de mídia sem filtro de extensão
+O editor usa ACTION_OPEN_DOCUMENT com MIME */*: permite selecionar qualquer arquivo acessível no seletor, inclusive áudio e mídias com MIME incorreto. Reprodução continua pelo motor nativo Android, sem conversão; formatos/codecs incompatíveis exibem erro. Áudio sem vídeo tem cartão próprio. A troca só confirma a nova origem e limpa tempos antigos depois de preparar uma mídia válida; rejeição preserva o rascunho anterior. Arquivos não multimídia não são reproduzíveis. Teste de dispositivo pendente.

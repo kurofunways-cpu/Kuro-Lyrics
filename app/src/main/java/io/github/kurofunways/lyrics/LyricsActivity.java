@@ -23,7 +23,10 @@ public final class LyricsActivity extends Activity {
     private static final int MAX_TEXT=100000;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ArrayDeque<LyricTiming.Edit> undo=new ArrayDeque<>();
-    private Uri source;
+    private Uri source, candidate;
+    private int oldPosition, oldDuration;
+    private TextView audioCard;
+    private boolean selecting;
     private VideoView video;
     private FrameLayout preview;
     private EditText lyrics;
@@ -87,13 +90,15 @@ public final class LyricsActivity extends Activity {
         scroll=new ScrollView(this);scroll.setFillViewport(false);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         videoPanel=new LinearLayout(this);videoPanel.setOrientation(1);body.addView(videoPanel,new LinearLayout.LayoutParams(-1,-2));
-        fileLabel=label("Nenhum vídeo selecionado",12,0xffc7b9bf);fileLabel.setMaxLines(2);videoPanel.addView(fileLabel);
-        chooseVideo=button("Escolher / trocar vídeo",false,this::pickVideo);
+        fileLabel=label("Nenhum arquivo selecionado",12,0xffc7b9bf);fileLabel.setMaxLines(2);videoPanel.addView(fileLabel);
+        chooseVideo=button("Escolher arquivo de áudio ou vídeo",false,this::pickVideo);
         videoPanel.addView(chooseVideo,new LinearLayout.LayoutParams(-1,dp(42)));
         preview=new FrameLayout(this);preview.setBackground(Cinema.round(this,Color.BLACK,14));preview.setClipToOutline(true);
         int height=getResources().getConfiguration().screenHeightDp;
         videoPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(height<650?110:156)));
         preview.setOnClickListener(v->toggle());
+        audioCard=label("♫\nÁudio",24,0xfff6a0a8);audioCard.setGravity(Gravity.CENTER);audioCard.setBackground(Cinema.round(this,0xff191519,14));
+        preview.addView(audioCard,new FrameLayout.LayoutParams(-1,-1));audioCard.setVisibility(View.GONE);audioCard.setOnClickListener(v->toggle());
         active=label("",16,Color.WHITE);active.setGravity(Gravity.CENTER);active.setPadding(dp(8),dp(6),dp(8),dp(6));active.setBackgroundColor(0xAA000000);
         FrameLayout.LayoutParams ap=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);preview.addView(active,ap);active.setVisibility(View.GONE);
         timeLabel=label("00:00.00 / 00:00.00",12,0xffc7b9bf);timeLabel.setGravity(Gravity.CENTER);videoPanel.addView(timeLabel);
@@ -126,7 +131,7 @@ public final class LyricsActivity extends Activity {
         saveSummary=label("",17,Color.WHITE);saveSummary.setPadding(dp(12),dp(16),dp(12),dp(16));saveSummary.setBackground(Cinema.round(this,0xff191519,12));savePanel.addView(saveSummary);
         savePanel.addView(label("O arquivo LRC contém os tempos e a letra. A renderização do vídeo será uma etapa futura.",13,0xffc7b9bf));
         footer=new LinearLayout(this);footer.setOrientation(1);root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
-        status=label("Escolha o vídeo para começar.",12,0xffc7b9bf);status.setMaxLines(2);status.setPadding(0,dp(3),0,0);footer.addView(status);
+        status=label("Escolha um arquivo para começar.",12,0xffc7b9bf);status.setMaxLines(2);status.setPadding(0,dp(3),0,0);footer.addView(status);
         markControls=new LinearLayout(this);markControls.setOrientation(1);footer.addView(markControls);
         LinearLayout player=row(markControls);
         back5=button("−5 s",false,()->seekTo(now()-5000));play=button("▶ Reproduzir",true,this::toggle);forward5=button("+5 s",false,()->seekTo(now()+5000));
@@ -166,7 +171,8 @@ public final class LyricsActivity extends Activity {
     @Override public void onBackPressed(){backStep();}
     private void showStep(int target){
         if(target<1||target>4)return;
-        if(target>=2&&source==null){status.setText("Escolha o vídeo primeiro.");return;}
+        if(selecting){status.setText("Verificando o arquivo selecionado…");return;}
+        if(target>=2&&source==null){status.setText("Escolha um arquivo primeiro.");return;}
         if(target>=3&&LyricTiming.focus(lyrics.getText().toString(),cursor()).total==0){status.setText("Cole a letra antes de marcar.");return;}
         if(target==2||target==4){pausePlayback();if(video!=null){generation++;video.stopPlayback();preview.removeView(video);video=null;}setReady(false);}
         if(step==2&&target!=2){hideKeyboard();lyrics.clearFocus();}
@@ -188,8 +194,8 @@ public final class LyricsActivity extends Activity {
         continueButton.setVisibility(step==4?View.GONE:View.VISIBLE);
         continueButton.setText(step==1?"Continuar para letra ›":step==2?"Começar marcação ›":"Revisar e salvar ›");
         export.setVisibility(step==4?View.VISIBLE:View.GONE);
-        String[] titles={"Escolher vídeo","Adicionar letra","Marcar versos","Salvar sincronização"};
-        String[] hints={"Selecione o vídeo da música.","Cole a letra, um verso por linha.","Reproduza o vídeo e marque o início de cada verso.","Confira os versos antes de exportar."};
+        String[] titles={"Escolher arquivo","Adicionar letra","Marcar versos","Salvar sincronização"};
+        String[] hints={"Selecione um áudio ou vídeo. Todas as extensões ficam visíveis.","Cole a letra, um verso por linha.","Reproduza a música e marque o início de cada verso.","Confira os versos antes de exportar."};
         stepTitle.setText(titles[step-1]);stepHint.setText(hints[step-1]);
         String[] names={"Vídeo","Letra","Marcação","Salvar"};
         for(int i=0;i<4;i++){
@@ -224,9 +230,10 @@ public final class LyricsActivity extends Activity {
         export.setEnabled(step==4&&duration>0);
     }
     private void pickVideo(){
+        if(selecting)return;
         pausePlayback();
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("video/*");intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         try{startActivityForResult(intent,PICK_VIDEO);}catch(RuntimeException ex){status.setText("Seletor de vídeo indisponível.");}
     }
@@ -234,25 +241,48 @@ public final class LyricsActivity extends Activity {
         try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(c!=null&&c.moveToFirst()&&!c.isNull(0))return c.getString(0);
         }catch(Exception ignored){}
-        return "Vídeo selecionado";
+        return "Arquivo selecionado";
     }
     private void openVideo(int at){
         int epoch=++generation;
         setReady(false);duration=0;position=Math.max(0,at);seek.setMax(1);seek.setProgress(0);showTime(0);
+        audioCard.setVisibility(View.GONE);
+        final Uri opening=candidate!=null?candidate:source;
         if(video!=null){video.stopPlayback();preview.removeView(video);}
         video=new VideoView(this);VideoView current=video;current.setOnClickListener(v->toggle());
         preview.addView(current,0,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-        fileLabel.setText(name(source));status.setText("Preparando vídeo…");
+        fileLabel.setText(name(opening));status.setText("Verificando mídia…");
         current.setOnPreparedListener(mp->{
             if(epoch!=generation||current!=video)return;
             duration=current.getDuration();
-            if(duration<=0){status.setText("Não foi possível determinar a duração.");return;}
-            seek.setMax(duration);setReady(true);seekTo(position);updateSelected();
-            status.setText("Reproduza, selecione um verso e toque em Marcar verso.");
+            if(duration<=0){rejectMedia("Não foi possível determinar a duração.");return;}
+            if(selecting){
+                if(source!=null&&!source.equals(opening)){
+                    StringBuilder plain=new StringBuilder();
+                    for(String line:lyrics.getText().toString().split("\\n",-1)){
+                        String words=LyricTiming.lyric(line);if(!words.trim().isEmpty())plain.append(words).append('\\n');
+                    }
+                    lyrics.setText(plain.toString());undo.clear();
+                }
+                source=opening;candidate=null;selecting=false;chooseVideo.setEnabled(true);
+            }
+            audioCard.setVisibility(mp.getVideoWidth()==0||mp.getVideoHeight()==0?View.VISIBLE:View.GONE);
+            seek.setMax(duration);setReady(true);seekTo(position);updateSelected();persist();
+            status.setText("Arquivo pronto. Reproduza a música ou continue para a letra.");
         });
-        current.setOnErrorListener((mp,what,extra)->{if(epoch==generation){setReady(false);status.setText("Vídeo ou formato incompatível. Escolha outro arquivo.");}return true;});
+        current.setOnErrorListener((mp,what,extra)->{if(epoch==generation)rejectMedia("Formato não reproduzível neste aparelho.");return true;});
         current.setOnCompletionListener(mp->{if(epoch==generation){position=duration;play.setText("Reproduzir");showTime(duration);}});
-        try{current.setVideoURI(source);}catch(Exception ex){status.setText("Não foi possível abrir o vídeo.");}
+        try{current.setVideoURI(opening);}catch(Exception ex){rejectMedia("Não foi possível abrir este arquivo.");}
+    }
+    private void rejectMedia(String message){
+        generation++;if(video!=null){video.stopPlayback();preview.removeView(video);video=null;}
+        setReady(false);audioCard.setVisibility(View.GONE);
+        if(selecting){
+            selecting=false;candidate=null;chooseVideo.setEnabled(true);duration=oldDuration;position=oldPosition;
+            if(source!=null){openVideo(position);android.widget.Toast.makeText(this,message+" Rascunho preservado.",Toast.LENGTH_LONG).show();return;}
+        }
+        fileLabel.setText(source==null?"Nenhum arquivo selecionado":name(source));
+        status.setText(message+" Escolha outro áudio ou vídeo.");
     }
     private int now(){
         if(ready&&video!=null){
@@ -329,7 +359,7 @@ public final class LyricsActivity extends Activity {
     }
     private File draft(){return new File(getFilesDir(),"lyrics-draft.json");}
     private void persist(){
-        if(lyrics==null)return;
+        if(lyrics==null||selecting)return;
         android.util.AtomicFile file=new android.util.AtomicFile(draft());FileOutputStream out=null;
         try{
             JSONObject data=new JSONObject().put("step",step).put("duration",duration).put("source",source==null?"":source.toString()).put("text",lyrics.getText().toString()).put("cursor",cursor()).put("position",now());
@@ -359,15 +389,10 @@ public final class LyricsActivity extends Activity {
         if(requestCode==PICK_VIDEO){
             Uri chosen=data.getData();
             try{getContentResolver().takePersistableUriPermission(chosen,data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
-            if(source!=null&&!source.equals(chosen)){
-                // Keep words, but do not carry the old recording's timing into a different video.
-                StringBuilder plain=new StringBuilder();
-                for(String line:lyrics.getText().toString().split("\n",-1)){
-                    String words=LyricTiming.lyric(line);if(!words.trim().isEmpty())plain.append(words).append('\n');
-                }
-                lyrics.setText(plain.toString());undo.clear();position=0;
-            }
-            source=chosen;position=0;duration=0;if(video!=null){generation++;video.stopPlayback();preview.removeView(video);video=null;}showStep(1);persist();
+            if(chosen.equals(source)&&ready)return;
+            persist();oldPosition=now();oldDuration=duration;
+            candidate=chosen;selecting=true;chooseVideo.setEnabled(false);
+            openVideo(0);
         }else if(requestCode==SAVE_LRC&&pendingExport!=null){
             try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
                 if(out==null)throw new IOException("Arquivo indisponível");
@@ -379,7 +404,7 @@ public final class LyricsActivity extends Activity {
     @Override protected void onResume(){super.onResume();foreground=true;handler.removeCallbacks(tick);handler.post(tick);}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(tick);pausePlayback();persist();super.onPause();}
     @Override protected void onSaveInstanceState(Bundle out){
-        persist();if(source!=null)out.putString("source",source.toString());out.putInt("position",now());out.putInt("step",step);out.putString("pendingExport",pendingExport);super.onSaveInstanceState(out);
+        persist();if(source!=null)out.putString("source",source.toString());out.putInt("position",selecting?oldPosition:now());out.putInt("step",step);out.putString("pendingExport",pendingExport);super.onSaveInstanceState(out);
     }
     @Override protected void onDestroy(){generation++;handler.removeCallbacks(tick);if(video!=null)video.stopPlayback();super.onDestroy();}
 }
