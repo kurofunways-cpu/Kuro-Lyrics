@@ -126,9 +126,10 @@ def load_visual_device(model,torch,log):
         torch.cuda.empty_cache()
     return device
 
-def run_ffmpeg(args, cwd=None):
+def run_ffmpeg(args, cwd=None, timeout=None):
     cmd = [ffmpeg_path(), '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', *map(str,args)]
     kwargs = {'cwd': cwd, 'capture_output': True, 'text': True, 'encoding': 'utf-8', 'errors': 'replace'}
+    if timeout is not None: kwargs['timeout']=timeout
     if os.name == 'nt':
         kwargs['creationflags'] = subprocess.CREATE_NO_WINDOW
     result = subprocess.run(cmd, **kwargs)
@@ -486,8 +487,11 @@ def save_manual_lyrics(audio,text):
 
 def prepare_lyric_preview(audio,dest):
     """Decode a local preview for seekable playback; never upload audio."""
-    run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','2','-ar','44100',
-                '-c:a','libvorbis','-q:a','4',dest])
+    try:
+        run_ffmpeg(['-i',audio,'-map','0:a:0','-vn','-sn','-ac','2','-ar','44100',
+                    '-c:a','libvorbis','-q:a','4',dest],timeout=30)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError('A conversão da prévia excedeu 30 s.') from exc
 
 def preview_waveform(audio):
     """Peak envelope at 50 samples/s, using a local mono decode."""
