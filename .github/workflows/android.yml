@@ -27,8 +27,8 @@ jobs:
           gradle-version: '8.13'
       - name: Configure Android SDK
         uses: android-actions/setup-android@v3
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
       - name: Test ZIP scanner
         run: |
           mkdir -p test-classes
