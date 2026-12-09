@@ -51,7 +51,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.28 — Interface simplificada'); self.geometry('960x700'); self.minsize(750,620)
+        super().__init__(); self.title('Kuro Lyrics 3.29 — Atalhos de sincronização'); self.geometry('960x700'); self.minsize(750,620)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -893,6 +893,7 @@ class ManualLyrics(tk.Toplevel):
         self.timer=None
         self.waveform=(); self.view_start=0.; self.view_span=20.; self.timeline_drag=None; self.timeline_dirty=True
         self.held_verse=None; self.loop_range=None
+        self.sync_keys=tk.BooleanVar(value=False); self.sync_keys_started=False; self.sync_pressed=set()
         frame=ttk.Frame(self,padding=10); frame.pack(fill='both',expand=True)
         # Reserve the footer before allocating space to the expanding text box.
         footer=ttk.Frame(frame); footer.pack(side='bottom',fill='x')
@@ -900,7 +901,7 @@ class ManualLyrics(tk.Toplevel):
         ttk.Button(save_row,text='Salvar letra',command=lambda:self.save(False)).pack(side='left')
         ttk.Button(save_row,text='Salvar e gerar vídeo',command=lambda:self.save(True)).pack(side='left',padx=6)
         ttk.Button(save_row,text='Fechar',command=self.close).pack(side='right')
-        ttk.Label(frame,text='Cole a letra ou carregue a letra encontrada. F8: verso; F9: fim/pausa.',wraplength=max(240,width-36)).pack(anchor='w',pady=(0,5))
+        ttk.Label(frame,text='Cole ou carregue a letra. F8: verso; F9: fim/pausa; F6: alternar atalhos.',wraplength=max(240,width-36)).pack(anchor='w',pady=(0,5))
         top=ttk.Frame(frame); top.pack(fill='x')
         self.fetch_btn=ttk.Button(top,text='Carregar letra encontrada',command=self.fetch_lyrics,state='disabled'); self.fetch_btn.pack(side='left')
         ttk.Button(top,text='Abrir TXT/LRC...',command=self.open_text).pack(side='left',padx=6)
@@ -925,10 +926,13 @@ class ManualLyrics(tk.Toplevel):
         self.bind('<F8>',self.mark_event); self.bind('<F9>',self.pause_event)
         self.bind('<KeyPress-F7>',self.hold_begin); self.bind('<KeyRelease-F7>',self.hold_end)
         player=ttk.Frame(footer); player.pack(fill='x')
-        self.play_btn=ttk.Button(player,text='Reproduzir',command=self.toggle_play,state='disabled'); self.play_btn.pack(side='left')
-        self.back_btn=ttk.Button(player,text='−5 s',command=lambda:self.seek(self.current_time()-5),state='disabled'); self.back_btn.pack(side='left',padx=4)
-        self.forward_btn=ttk.Button(player,text='+5 s',command=lambda:self.seek(self.current_time()+5),state='disabled'); self.forward_btn.pack(side='left')
+        self.play_btn=ttk.Button(player,text='Reproduzir',command=self.play_with_shortcuts,state='disabled'); self.play_btn.pack(side='left')
+        self.back_btn=ttk.Button(player,text='−5 s (A)',command=lambda:self.seek(self.current_time()-5),state='disabled'); self.back_btn.pack(side='left',padx=4)
+        self.forward_btn=ttk.Button(player,text='+5 s (D)',command=lambda:self.seek(self.current_time()+5),state='disabled'); self.forward_btn.pack(side='left')
         self.clock=tk.StringVar(value='00:00.00 / 00:00.00'); ttk.Label(player,textvariable=self.clock).pack(side='right')
+        shortcut_row=ttk.Frame(footer); shortcut_row.pack(fill='x',pady=(2,0))
+        ttk.Checkbutton(shortcut_row,text='Atalhos (F6)',variable=self.sync_keys,command=self.sync_keys_changed).pack(side='left')
+        ttk.Label(shortcut_row,text='A/D: −/+5 s   S: marcar   ↑/↓: verso   Espaço: tocar/pausar',wraplength=max(180,width-160)).pack(side='left',padx=5)
         self.countdown=tk.StringVar(value=''); ttk.Label(footer,textvariable=self.countdown,foreground='#ffe36c',font=('Arial',12,'bold')).pack(anchor='center')
         self.slider=ttk.Scale(footer,from_=0,to=1,orient='horizontal',state='disabled'); self.slider.pack(fill='x',pady=3)
         self.slider.bind('<ButtonRelease-1>',lambda e:self.seek(self.slider.get()))
@@ -936,7 +940,7 @@ class ManualLyrics(tk.Toplevel):
         self.dragging=False
         self.slider.bind('<ButtonPress-1>',lambda e:setattr(self,'dragging',True))
         row=ttk.Frame(footer); row.pack(fill='x',pady=2)
-        self.mark_btn=ttk.Button(row,text='Marcar verso (F8)',command=self.mark,state='disabled'); self.mark_btn.pack(side='left')
+        self.mark_btn=ttk.Button(row,text='Marcar verso (S/F8)',command=self.mark,state='disabled'); self.mark_btn.pack(side='left')
         self.pause_btn=ttk.Button(row,text='Marcar fim/pausa (F9)',command=self.mark_pause,state='disabled'); self.pause_btn.pack(side='left',padx=5)
         self.follow=tk.BooleanVar(value=True); ttk.Checkbutton(row,text='Acompanhar letra',variable=self.follow).pack(side='right')
         review=ttk.Frame(footer); review.pack(fill='x',pady=2)
@@ -973,6 +977,7 @@ class ManualLyrics(tk.Toplevel):
         self.karaoke_state=None
         # Pack the lyric area last; only this area shrinks when space is limited.
         area.pack(fill='both',expand=True,pady=(5,5))
+        self.install_sync_shortcuts()
         self.text.focus_set()
         if initial_text is not None: self.set_text(initial_text)
         def load():
@@ -1064,6 +1069,76 @@ class ManualLyrics(tk.Toplevel):
             except Exception as exc:
                 self.jobs.put(('aligned',('',0,0,str(exc))))
         threading.Thread(target=worker,daemon=True).start()
+
+    def install_sync_shortcuts(self):
+        # A dialog-specific bindtag runs before Text/Button/Scale defaults.
+        self.sync_bindtag=str(self)+'.sync_shortcuts'
+        self.bind_class(self.sync_bindtag,'<KeyPress>',self.sync_shortcut)
+        self.bind_class(self.sync_bindtag,'<KeyRelease>',self.sync_shortcut_release)
+        def attach(widget):
+            widget.bindtags((self.sync_bindtag,*widget.bindtags()))
+            for child in widget.winfo_children(): attach(child)
+        attach(self)
+
+    def sync_keys_changed(self):
+        self.sync_keys_started=True
+        self.sync_pressed.clear()
+        if self.sync_keys.get():
+            self.status.set('Atalhos ativos. F6 desativa para editar o texto.')
+        else:
+            self.status.set('Atalhos desativados. Digitação normal; F6 para ativar.')
+
+    def play_with_shortcuts(self):
+        if not self.mixer: return
+        if not self.playing and not self.sync_keys_started:
+            self.sync_keys.set(True)
+            self.sync_keys_changed()
+        self.toggle_play()
+
+    def sync_shortcut(self,event):
+        key=event.keysym.lower()
+        # Preserve text selection, clipboard shortcuts and modified keystrokes.
+        if event.state & (0x0001|0x0004|0x0008|0x0080|0x20000): return None
+        if key=='f6':
+            if key not in self.sync_pressed:
+                self.sync_keys.set(not self.sync_keys.get())
+                self.sync_keys_changed()
+                self.sync_pressed.add(key)
+            return 'break'
+        if not self.sync_keys.get() or key not in ('a','d','s','up','down','space'): return None
+        if isinstance(event.widget,(ttk.Combobox,ttk.Entry,tk.Entry,ttk.Spinbox,tk.Spinbox)): return None
+        if key in ('s','space') and key in self.sync_pressed: return 'break'
+        self.sync_pressed.add(key)
+        if key=='a': self.seek(self.current_time()-5)
+        elif key=='d': self.seek(self.current_time()+5)
+        elif key=='s':
+            if self.editing_allowed(): self.mark()
+        elif key=='space': self.toggle_play()
+        elif self.editing_allowed(): self.move_verse(-1 if key=='up' else 1)
+        return 'break'
+
+    def sync_shortcut_release(self,event):
+        key=event.keysym.lower()
+        if key in self.sync_pressed:
+            self.sync_pressed.discard(key)
+            return 'break'
+        return None
+
+    def move_verse(self,direction):
+        line=int(self.text.index('insert').split('.')[0])+direction
+        last=int(self.text.index('end-1c').split('.')[0])
+        while 1<=line<=last:
+            raw=self.text.get(f'{line}.0',f'{line}.end')
+            lyric=re.sub(r'^\s*\[\d+:\d{1,2}(?:[.:]\d{1,3})?\]','',raw)
+            if lyric.strip():
+                self.text.tag_remove('sel','1.0','end')
+                self.text.mark_set('insert',f'{line}.0')
+                self.text.tag_remove('next','1.0','end')
+                self.text.tag_add('next',f'{line}.0',f'{line}.end')
+                self.text.see('insert'); self.text.focus_set()
+                self.select_timeline_view()
+                return
+            line+=direction
 
     def current_time(self):
         if self.playing and self.mixer:
@@ -1434,7 +1509,7 @@ class ManualLyrics(tk.Toplevel):
                             self.mixer=pygame.mixer; self.mixer.music.load(str(self.preview))
                             self.slider.configure(to=self.duration,state='normal')
                             for w in (self.play_btn,self.back_btn,self.forward_btn,self.mark_btn,self.pause_btn): w.configure(state='normal')
-                            self.status.set('Áudio pronto. F8 marca o verso; F9 marca uma pausa.')
+                            self.status.set('Áudio pronto. Reproduza para ativar A/D/S, setas e Espaço; F6 alterna.')
                         except Exception as exc:
                             self.status.set('Áudio indisponível: '+str(exc)[:120])
                     if self.auto_align:
@@ -1506,6 +1581,8 @@ class ManualLyrics(tk.Toplevel):
             except Exception: pass
         try: self.temp.cleanup()
         except OSError: pass
+        self.unbind_class(self.sync_bindtag,'<KeyPress>')
+        self.unbind_class(self.sync_bindtag,'<KeyRelease>')
         self.destroy()
 
 if __name__=='__main__': App().mainloop()
