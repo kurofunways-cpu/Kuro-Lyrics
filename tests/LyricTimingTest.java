@@ -18,6 +18,12 @@ public class LyricTimingTest{
         try{LyricTiming.export(original,10000);throw new AssertionError("unmarked");}catch(IllegalArgumentException expected){}
         try{LyricTiming.adjust(p.text,0,-2000,10000);throw new AssertionError("negative");}catch(IllegalArgumentException expected){}
         check(LyricTiming.time("[01:02.345]abc")==62345,"parse");
-        System.out.println("11 manual lyric timing checks passed");
+        LyricTiming.Focus first=LyricTiming.focus(original,0);
+        check(first.total==2&&first.ordinal==1&&first.next.equals("Segunda linha"),"focus first");
+        LyricTiming.Focus second=LyricTiming.focus(a.text,a.cursor);
+        check(second.ordinal==2&&second.marked==1&&second.previous.equals("Primeira linha")&&second.current.equals("Segunda linha"),"focus blank gap");
+        LyricTiming.Focus done=LyricTiming.focus(p.text,p.cursor);
+        check(done.complete&&done.marked==2&&done.previous.equals("Fim / pausa"),"focus end");
+        System.out.println("14 manual lyric timing checks passed");
     }
 }

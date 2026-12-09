@@ -38,6 +38,34 @@ final class LyricTiming {
         }
         return text.length();
     }
+    static final class Focus {
+        final String previous,current,next;
+        final int ordinal,total,marked;
+        final long time;
+        final boolean complete;
+        Focus(String previous,String current,String next,int ordinal,int total,int marked,long time,boolean complete){
+            this.previous=previous;this.current=current;this.next=next;this.ordinal=ordinal;this.total=total;this.marked=marked;this.time=time;this.complete=complete;
+        }
+    }
+    static Focus focus(String text,int cursor){
+        int selected=start(text,cursor),total=0,marked=0,ordinal=0;
+        String previous="",current="",next="";
+        long at=-1;
+        boolean found=false;
+        for(int p=0;p<text.length();){
+            int e=end(text,p);String raw=text.substring(p,e);
+            String words=lyric(raw);boolean verse=!words.trim().isEmpty();long timestamp=time(raw);
+            if(verse){total++;if(timestamp>=0)marked++;}
+            if(!raw.trim().isEmpty()){
+                String shown=verse?words:"Fim / pausa";
+                if(p<selected){previous=shown;}
+                else if(!found){found=true;current=shown;ordinal=total;at=timestamp;}
+                else if(next.isEmpty())next=shown;
+            }
+            p=e+1;
+        }
+        return new Focus(previous,current,next,found?Math.max(1,ordinal):total,total,marked,at,!found&&total>0);
+    }
     private static void validateNeighbors(String text,int line,int after,long value,long duration,boolean pause){
         if(duration<=0||value<0||value>duration||(!pause&&value==duration))throw new IllegalArgumentException("Tempo fora da duração do vídeo.");
         long before=-1,next=-1;

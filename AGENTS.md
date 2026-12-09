@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.15
+# Kuro Lyrics Android — 0.16
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -38,3 +38,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.13: CI verde run 48310185504. 0.14: usuário esclareceu navegação tipo Shorts dentro do player. Gestos verticais e botões anterior/próximo sobre sequência estável do filtro no momento da abertura; reproduz do início ao avançar. Exclusão usa fila da AnalysisActivity e avança automaticamente sem sair, sem confirmação; mantém restrições de 0.13. Sem pré-carregar, sessão em memória, teste em aparelho pendente. Teste ClipSequence no CI.
 
 0.14: CI verde run 48312222102. 0.15: usuário pediu iniciar geração com calma e fluxo de marcação do PC; consultado app.py ManualLyrics em main 3.33 (mark, mark_pause, move_verse, adjust_selected). Implementado editor Android manual com vídeo SAF, reprodução, busca, ±5 s, versos por toque/anterior/próximo, marcação de início/pausa, ajustes ±0,25 s, ouvir verso e desfazer; LRC validado/exportável, rascunho privado. Ao trocar de vídeo limpa tempos antigos e mantém letra. Não renderiza MP4, não acessa YouTube nem usa IA para alterar letra. Testes LyricTiming no CI; dispositivo pendente. Preservar biblioteca/IA/atualizador existentes.
+
+0.15: CI verde run 48313653767. 0.16: usuário escolheu primeiro mockup da segunda série, fluxo de quatro etapas, foco em cartões de versos e controles fixos. Implementado sem trocar cores gerais, menu de ajustes, seleção por toque, progresso de versos marcados, rascunho com etapa. Preserva validação LRC e lógica de marcação, nenhuma renderização. Testes de foco por verso adicionados. Sem teste em dispositivo.
