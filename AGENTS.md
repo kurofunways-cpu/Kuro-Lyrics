@@ -1,7 +1,7 @@
 # Kuro Lyrics — contexto para continuar o desenvolvimento
 
-Atualizado em 09/12/2026. Versão do aplicativo publicada: **3.29**.
-Último commit funcional revisado para este resumo: `efb83cd6cef1c8a0f8c9bf03d59a0fe7ddd89fcb`.
+Atualizado em 09/12/2026. Versão do aplicativo publicada: **3.30**.
+Último commit funcional revisado para este resumo: `93f98b47530e4bab35ca13489178f778a0e40ead`.
 O código da branch main é a fonte de verdade; este documento pode ficar desatualizado.
 
 ## Objetivo e experiência desejada
@@ -278,3 +278,6 @@ HUD reorganizado em quatro abas ttk.Notebook: Gerar (letra/LRC, revisão, sincro
 
 ## Atalhos do editor manual (3.29)
 Adicionados atalhos A/D para retroceder/avançar 5 s, S para marcar verso pelo mecanismo F8, setas cima/baixo para selecionar versos (pulando vazios e pausas), Espaço para reproduzir/pausar. F6 ou caixa Atalhos alterna modo; primeira reprodução pelo botão ativa automaticamente salvo escolha manual prévia. Desativado inicialmente para permitir digitação. Bindtag local ao diálogo, antes dos padrões de widgets, com proteção contra repetição de S/Espaço/F6 até soltura; modificadores e campos de entrada preservados. F7/F8/F9 mantidos. Commit app efb83cd6cef1c8a0f8c9bf03d59a0fe7ddd89fcb; LEIA-ME 76e33184b6fc45a005cda54faa3916a89ff5f9d8. Releitura do código publicado e teste Python isolado dos métodos de despacho, soltura e navegação com mocks concluídos: A/D, marcação e pausa sem repetição, salto de linhas vazias e pausa, F6, Ctrl+S e digitação normal. Teste de eventos Tk reais, áudio e interface Windows pendentes. Não alterados core ou dependências.
+
+## Recuperação do editor manual (3.30)
+Relato de aviso de tarefa em andamento mesmo após o término aparente. Causa exata não confirmada sem log. Código anterior permitia que uma exceção na atualização da prévia interrompesse a consulta periódica da fila, deixando flags de ocupação desatualizadas. Agora start_manual_worker registra as threads e comunica falhas; drain_manual_jobs processa resultados, recupera falhas ao aplicar eventos e libera flags de threads terminadas sem resultado, sem liberar tarefas ainda vivas. tick rearma o temporizador em finally; falhas da prévia não interrompem recebimento de resultados e são registradas sem repetição consecutiva. Salvar/fechar consultam fila antes de bloquear e informam qual tarefa permanece ativa. Busca não inicia durante preparação. Atalhos 3.29 preservados. Commit app 93f98b47530e4bab35ca13489178f778a0e40ead, LEIA-ME 335cddb5a58447296148a7c04ad594334ae99a75. Teste isolado Python com métodos reproduzidos e objetos simulados: cinco cenários passaram (thread encerrada sem resultado, thread viva continua ocupada, exceção da thread, falha da prévia sem perda de polling e falha ao aplicar evento). Não testado aplicativo completo, Tk real, áudio nem Windows. Próximo passo: confirmar salvamento e fechamento após sincronização real e verificar log caso o problema persista. Nenhum dado pessoal registrado; core e dependências inalterados.
