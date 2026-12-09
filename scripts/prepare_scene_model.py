@@ -3,8 +3,8 @@ import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
-BASE="https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6ef1ebc8b0766a7a8d11b146462c99cdf74dd22d/"
-VISION_SHA="583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299"
+BASE="https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/342fdf2f67aded64d138ff074745fb4a5d2bba5f/"
+VISION_SHA="44eece4fe5fe4e0359a88268a327adf758633a1aade3917690b952bef1501f96"
 LABELS = {
     "Romance": ["a romantic anime scene, a loving couple together", "an affectionate embrace between two anime characters"],
     "Ação": ["anime action scene, a battle or martial arts fight", "anime characters fighting and attacking"],
@@ -24,7 +24,19 @@ LABELS = {
     "Cidade": ["anime city streets and buildings", "an animated urban skyline"],
     "Conversando": ["anime characters talking to one another", "a dialogue scene between anime characters"],
     "Abraço": ["two anime characters hugging each other", "an animated embrace"],
-    "Outros": ["a generic anime frame with no particular event", "a neutral animated scene with ordinary objects"]
+    "Céu": ["an anime sky with clouds and atmospheric scenery", "a wide shot of the sky at sunset"],
+    "Noite": ["a nighttime anime scene", "a dark nighttime city or landscape"],
+    "Personagem": ["a close-up of an anime character standing still", "a portrait of an animated character"],
+    "Mãos": ["close-up of hands in anime", "an animated hand gesture"],
+    "Objetos": ["an anime close-up of an object or artifact", "a still life of objects in an animated film"],
+    "Caminhando": ["anime character walking along a road", "an animated character walking"],
+    "Correndo": ["anime character running or sprinting", "a chase scene with a running character"],
+    "Água": ["water, ocean, lake or waves in an anime scene", "an animated water landscape"],
+    "Luz": ["a glowing light, luminous magic or light rays in anime", "an animated scene of light and shadows"],
+    "Veículos": ["a vehicle, car, train or spaceship in anime", "an animated vehicle scene"],
+    "Fantasia": ["surreal fantasy imagery in an animated film", "a mysterious supernatural anime scene"],
+    "Interior": ["an anime scene inside a room or building", "animated indoor scenery"],
+    "Silêncio": ["a quiet still anime landscape or contemplative character", "a peaceful atmospheric animated scene"]
 }
 def download(name, target):
     urllib.request.urlretrieve(BASE+name,target)

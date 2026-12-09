@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private Uri folder;
     private Button choose, refresh, analyze;
     private java.util.Map<String,String> archiveIds=java.util.Collections.emptyMap();
+    private java.util.Map<String,String> parentIds=java.util.Collections.emptyMap();
     private TextView location, status;
     private Cinema.ArchiveAdapter adapter;
     private boolean scanning;
@@ -86,7 +87,7 @@ public final class MainActivity extends Activity {
         TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         addLabel(heading, title, 0, 2);
-        addLabel(heading, label("Biblioteca de animações  ·  0.9", 12, 0xffe6d9db), 0, 0);
+        addLabel(heading, label("Biblioteca de animações  ·  0.10", 12, 0xffe6d9db), 0, 0);
 
         choose = Cinema.button(this, "Escolher pasta", true);
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -158,19 +159,21 @@ public final class MainActivity extends Activity {
                 Intent intent=new Intent(this,AnalysisActivity.class);
                 intent.setData(document);
                 intent.putExtra("archiveName",names[which]);
+                intent.putExtra("parentUri",DocumentsContract.buildDocumentUriUsingTree(folder,parentIds.get(names[which])).toString());
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(intent);
+                startActivityForResult(intent,12);
             }).setNegativeButton("Cancelar",null).show();
     }
 
     private void pickFolder() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
         try { startActivityForResult(intent, PICK_FOLDER); }
         catch (RuntimeException ex) { status.setText("Seletor de pastas indisponível neste aparelho."); }
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 12) { if(resultCode==RESULT_OK)scan(); return; }
         if (requestCode == INSTALL_PERMISSION) {
             if (Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) openInstaller();
             else android.widget.Toast.makeText(this, "Instalação não autorizada.", android.widget.Toast.LENGTH_LONG).show();
@@ -180,11 +183,11 @@ public final class MainActivity extends Activity {
         Uri selected = data.getData();
         boolean persisted = false;
         try {
-            getContentResolver().takePersistableUriPermission(selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(selected, data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
             persisted = true;
         } catch (SecurityException ex) { /* Session access may still be available. */ }
         if (folder != null && !folder.equals(selected)) {
-            try { getContentResolver().releasePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+            try { getContentResolver().releasePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
             catch (SecurityException ex) { /* Not previously persisted. */ }
         }
         folder = selected;
@@ -226,6 +229,7 @@ public final class MainActivity extends Activity {
                     if (isDestroyed() || isFinishing()) return;
                     location.setText(name);
                     archiveIds=new java.util.HashMap<>(result.documentIds);
+                    parentIds=new java.util.HashMap<>(result.parentIds);
                     adapter.setDocuments(tree, result.documentIds);
                     adapter.addAll(result.archives);
                     status.setText(result.archives.size() + (result.archives.size() == 1 ? " pacote ZIP" : " pacotes ZIP") + (result.inaccessible > 0 ? " · " + result.inaccessible + " pasta(s) inacessível(is)." : " · Biblioteca local"));

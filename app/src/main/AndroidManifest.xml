@@ -10,6 +10,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".AnalysisActivity" android:exported="false" />
-        <activity android:name=".ClipActivity" android:exported="false" />
+        <activity android:name=".ClipActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
 </manifest>

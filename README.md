@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.9
+# Kuro Lyrics Android — 0.10
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -30,3 +30,6 @@ Botão Analisar ZIPs, seleção de um arquivo, download inicial explícito (~89 
 
 ## Reprodução 0.9
 Toque numa cena analisada para abrir o clipe original no player interno, começando no instante indexado. Controles de reprodução/pausa, início e barra de busca. Imagens abrem em tela própria. Usa cópia privada temporária de uma entrada (até 128 MiB), verificação de tamanho e CRC, e fallback de ZIP comprimido até 2 GiB se necessário. Remove cópias ao sair normalmente; nenhum ZIP original alterado. Suporte a codecs depende do Android. Índices existentes da 0.8 continuam compatíveis.
+
+## 0.10
+CLIP B/16 quantizado (novo download ~88 MB), até oito quadros, categorias adicionais, até três rótulos por quadro, incerteza explícita. Não há validação de precisão em animes reais. Exclusão direta no player: autorizar novamente a pasta com escrita, reconstruir ZIP sem a entrada selecionada, verificar CRC de todas as demais, gravar e verificar substituto antes de renomear original para backup; remove backup após sucesso. Provedores sem criação/renomeação/exclusão não suportam edição. Exige espaço livre e ZIP até 2 GiB para cópia original; ZIP reconstruído pode crescer por usar STORED. Em falha de restauração, backup .bak fica na pasta para recuperação manual. Sem lixeira de uma hora nesta versão. Índice remove todas as linhas do clipe após sucesso.

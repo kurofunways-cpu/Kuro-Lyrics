@@ -12,15 +12,15 @@ import java.security.MessageDigest;
 import java.util.Collections;
 
 final class SceneClassifier implements AutoCloseable {
-    private static final String SHA="583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299";
-    private static final String URL="https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6ef1ebc8b0766a7a8d11b146462c99cdf74dd22d/onnx/vision_model_quantized.onnx";
+    private static final String SHA="44eece4fe5fe4e0359a88268a327adf758633a1aade3917690b952bef1501f96";
+    private static final String URL="https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/342fdf2f67aded64d138ff074745fb4a5d2bba5f/onnx/vision_model_quantized.onnx";
     private static final long MAX_MODEL=100L*1024*1024;
     interface Progress {void show(String text);}
     private final OrtEnvironment env;
     private final OrtSession session;
     private final String[] labels;
     private final float[][] vectors;
-    static File model(Context c){return new File(c.getFilesDir(),"clip-vision-v1.onnx");}
+    static File model(Context c){return new File(c.getFilesDir(),"clip-vision-b16.onnx");}
     static boolean installed(Context c){return model(c).isFile();}
     private static String hash(File file)throws Exception{
         MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -77,7 +77,7 @@ final class SceneClassifier implements AutoCloseable {
         final String label;final float score;
         Match(String label,float score){this.label=label;this.score=score;}
     }
-    Match classify(Bitmap image)throws Exception{
+    java.util.List<Match> classify(Bitmap image)throws Exception{
         int side=Math.min(image.getWidth(),image.getHeight());
         Bitmap crop=Bitmap.createBitmap(image,(image.getWidth()-side)/2,(image.getHeight()-side)/2,side,side);
         Bitmap scaled=Bitmap.createScaledBitmap(crop,224,224,true);
@@ -94,13 +94,21 @@ final class SceneClassifier implements AutoCloseable {
             OrtSession.Result result=session.run(Collections.singletonMap("pixel_values",tensor))){
             float[] x=((float[][])result.get("image_embeds").get().getValue())[0];
             double norm=0;for(float v:x)norm+=v*v;norm=Math.sqrt(norm);
-            if(x.length!=512 || norm<=0 || !Double.isFinite(norm))return new Match("Outros",0);
-            int best=0;float top=-1,second=-1;
+            if(x.length!=512 || norm<=0 || !Double.isFinite(norm))return Collections.singletonList(new Match("Indefinido",0));
+            java.util.ArrayList<Match> ranked=new java.util.ArrayList<>();
             for(int i=0;i<labels.length;i++){
                 float dot=0;for(int j=0;j<x.length;j++)dot+=x[j]*vectors[i][j]/norm;
-                if(dot>top){second=top;top=dot;best=i;}else if(dot>second)second=dot;
+                ranked.add(new Match(labels[i],dot));
             }
-            return new Match(top<.19f || top-second<.008f ? "Outros":labels[best],top);
+            ranked.sort((a,b)->Float.compare(b.score,a.score));
+            java.util.ArrayList<Match> selected=new java.util.ArrayList<>();
+            float top=ranked.get(0).score;
+            for(Match m:ranked){
+                if(selected.size()>=3)break;
+                if(m.score>=.19f && m.score>=top-.025f)selected.add(m);
+            }
+            if(selected.isEmpty())selected.add(new Match("Indefinido",top));
+            return selected;
         }
     }
     @Override public void close()throws OrtException{session.close();}

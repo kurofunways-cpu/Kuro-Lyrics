@@ -40,8 +40,8 @@ public final class AnalysisActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         Button back=Cinema.button(this,"‹  Voltar à biblioteca",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->finish());
         TextView title=new TextView(this);title.setText(name==null?"Análise de cenas":name);title.setTextColor(Color.WHITE);title.setTextSize(21);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(16),0,dp(8));root.addView(title);
-        status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setText("Análise experimental por IA local. Até 3 quadros por vídeo; categorias são estimativas.");root.addView(status);
-        start=Cinema.button(this,SceneClassifier.installed(this)?"Analisar ZIP":"Baixar modelo (~89 MB) e analisar",true);root.addView(start,new LinearLayout.LayoutParams(-1,dp(52)));start.setOnClickListener(v->begin());
+        status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setText("Análise experimental por IA local. Até 8 quadros por vídeo; categorias são estimativas.");root.addView(status);
+        start=Cinema.button(this,SceneClassifier.installed(this)?"Analisar ZIP":"Baixar novo modelo (~88 MB) e analisar",true);root.addView(start,new LinearLayout.LayoutParams(-1,dp(52)));start.setOnClickListener(v->begin());
         filter=new Spinner(this);root.addView(filter,new LinearLayout.LayoutParams(-1,dp(48)));
         list=new ListView(this);list.setDividerHeight(dp(5));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setOnItemClickListener((parent,view,position,id)->{
@@ -54,7 +54,8 @@ public final class AnalysisActivity extends Activity {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra("entry",row.optString("entry"));
             intent.putExtra("positionMs",row.optLong("ms",-1));
-            startActivity(intent);
+            intent.putExtra("parentUri",getIntent().getStringExtra("parentUri"));
+            startActivityForResult(intent,21);
         });
         filter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             public void onItemSelected(AdapterView<?> p,View v,int pos,long id){showRows(pos);}
@@ -92,7 +93,7 @@ public final class AnalysisActivity extends Activity {
             catch(Exception|LinkageError ex){post(Thread.currentThread().isInterrupted()?"Análise cancelada.":("Falha: "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage())));}
             finally{
                 if(staged!=null)delete(staged);
-                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){busy=false;start.setEnabled(true);start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar modelo (~89 MB) e analisar");}});
+                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){busy=false;start.setEnabled(true);start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar novo modelo (~88 MB) e analisar");}});
             }
         });
     }
@@ -135,6 +136,43 @@ public final class AnalysisActivity extends Activity {
                 return card;
             }
         });
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=21||resultCode!=RESULT_OK||data==null)return;
+        String removed=data.getStringExtra("deletedEntry");
+        Uri next=data.getData();
+        if(removed==null||next==null)return;
+        setResult(RESULT_OK);
+        File previous=directory;
+        File target=new File(getFilesDir(),"scene-index-v1/"+key(next.toString()));
+        document=next;getIntent().setData(next);
+        try{
+            android.util.AtomicFile atomic=new android.util.AtomicFile(new File(previous,"index.json"));
+            JSONObject index=new JSONObject(new String(atomic.readFully(),java.nio.charset.StandardCharsets.UTF_8));
+            JSONArray old=index.getJSONArray("rows"),kept=new JSONArray();
+            Set<String> obsolete=new HashSet<>(),retained=new HashSet<>();
+            for(int i=0;i<old.length();i++){
+                JSONObject row=old.getJSONObject(i);
+                if(removed.equals(row.optString("entry")))obsolete.add(row.optString("thumb"));
+                else {kept.put(row);retained.add(row.optString("thumb"));}
+            }
+            index.put("rows",kept).put("total",Math.max(0,index.optInt("total")-1)).put("scanned",Math.max(0,index.optInt("scanned")-1));
+            FileOutputStream out=atomic.startWrite();
+            try{out.write(index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));atomic.finishWrite(out);}
+            catch(Exception ex){atomic.failWrite(out);throw ex;}
+            obsolete.removeAll(retained);
+            for(String thumb:obsolete)if(thumb.matches("[0-9]+\\.jpg"))new File(previous,thumb).delete();
+            if(!previous.equals(target)){
+                if(target.exists()||!previous.renameTo(target))throw new IOException("Índice precisa ser atualizado");
+            }
+            directory=target;load();
+            Toast.makeText(this,"Clipe excluído do ZIP.",Toast.LENGTH_SHORT).show();
+        }catch(Exception ex){
+            directory=target;
+            rows=new JSONArray();categories.clear();list.setAdapter(null);filter.setAdapter(null);
+            status.setText("Clipe excluído. Analise novamente para atualizar o índice.");
+        }
     }
     @Override protected void onDestroy(){if(task!=null)task.cancel(true);worker.shutdownNow();super.onDestroy();}
 }

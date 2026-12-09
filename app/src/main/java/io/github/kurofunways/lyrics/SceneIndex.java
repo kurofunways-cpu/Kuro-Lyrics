@@ -80,7 +80,9 @@ final class SceneIndex {
                             int w=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                             int h=Integer.parseInt(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
                             Set<String> used=new HashSet<>();
-                            for(double fraction:new double[]{.2,.5,.8}){
+                            int samples=(int)Math.max(3,Math.min(8,(ms+2499)/2500));
+                            for(int sample=0;sample<samples;sample++){
+                                double fraction=(sample+.5)/samples;
                                 check();long at=ms>0?(long)(ms*fraction):-1;
                                 Bitmap frame=null;
                                 try{
@@ -117,15 +119,17 @@ final class SceneIndex {
             int[] samples=new int[144];
             for(int y=0;y<12;y++)for(int x=0;x<12;x++)samples[y*12+x]=frame.getPixel(Math.min(frame.getWidth()-1,(2*x+1)*frame.getWidth()/24),Math.min(frame.getHeight()-1,(2*y+1)*frame.getHeight()/24));
             if(!FrameQuality.accept(samples))return;
-            SceneClassifier.Match match=model.classify(frame);
-            if(!used.add(match.label))return;
+            java.util.List<SceneClassifier.Match> matches=model.classify(frame);
+            java.util.List<SceneClassifier.Match> fresh=new java.util.ArrayList<>();
+            for(SceneClassifier.Match match:matches)if(used.add(match.label))fresh.add(match);
+            if(fresh.isEmpty())return;
             if(output.getUsableSpace()<32L*1024*1024)throw new IOException("Espaço insuficiente");
             String name=String.format(Locale.ROOT,"%05d.jpg",report.rows.length());
             float scale=Math.min(1f,320f/Math.max(frame.getWidth(),frame.getHeight()));
             Bitmap small=Bitmap.createScaledBitmap(frame,Math.max(1,Math.round(frame.getWidth()*scale)),Math.max(1,Math.round(frame.getHeight()*scale)),true);
             try(FileOutputStream out=new FileOutputStream(new File(output,name))){if(!small.compress(Bitmap.CompressFormat.JPEG,80,out))throw new IOException("Falha ao salvar prévia");}
             finally{if(small!=frame)small.recycle();}
-            report.rows.put(new JSONObject().put("entry",entry).put("ms",ms).put("category",match.label).put("thumb",name));
+            for(SceneClassifier.Match match:fresh)report.rows.put(new JSONObject().put("entry",entry).put("ms",ms).put("category",match.label).put("thumb",name).put("score",match.score));
         }finally{if(frame!=null && !frame.isRecycled())frame.recycle();}
     }
 }

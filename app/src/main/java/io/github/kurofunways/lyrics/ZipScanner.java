@@ -20,6 +20,7 @@ final class ZipScanner {
     static final class Result {
         final List<String> archives = new ArrayList<>();
         final java.util.Map<String, String> documentIds = new java.util.HashMap<>();
+        final java.util.Map<String, String> parentIds = new java.util.HashMap<>();
         int inaccessible;
     }
     private static final class Folder {
@@ -49,6 +50,7 @@ final class ZipScanner {
                 else if (entry.name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
                     result.archives.add(path);
                     result.documentIds.put(path, entry.id);
+                    result.parentIds.put(path, folder.id);
                 }
             }
         }
