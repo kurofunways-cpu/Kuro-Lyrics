@@ -1,10 +1,7 @@
-.venv/
-__pycache__/
-models/
-videos/
-client_secret*.json
-token*.json
-.versao-github
-*.mp4
-*.mp3
-fundos/
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+*.jks
+*.keystore
