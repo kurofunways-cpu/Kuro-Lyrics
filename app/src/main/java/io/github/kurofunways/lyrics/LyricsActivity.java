@@ -260,7 +260,7 @@ public final class LyricsActivity extends Activity {
                 if(source!=null&&!source.equals(opening)){
                     StringBuilder plain=new StringBuilder();
                     for(String line:lyrics.getText().toString().split("\\n",-1)){
-                        String words=LyricTiming.lyric(line);if(!words.trim().isEmpty())plain.append(words).append('\\n');
+                        String words=LyricTiming.lyric(line);if(!words.trim().isEmpty())plain.append(words).append('\n');
                     }
                     lyrics.setText(plain.toString());undo.clear();
                 }
