@@ -16,6 +16,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,15 +36,62 @@ jobs:
           mkdir -p test-classes
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ZipScanner.java tests/ZipScannerTest.java
           java -cp test-classes io.github.kurofunways.lyrics.ZipScannerTest
+      - name: Prepare signing
+        id: signing
+        env:
+          SIGNING_BUNDLE: ${{ secrets.KURO_ANDROID_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_BUNDLE" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Permanent signing secret is missing; building test APK only."
+            exit 0
+          fi
+          password=$(printf '%s\n' "$SIGNING_BUNDLE" | sed -n '1p' | tr -d '\r')
+          echo "::add-mask::$password"
+          umask 077
+          printf '%s\n' "$SIGNING_BUNDLE" | tail -n +2 | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/kuro-signing.p12"
+          echo "KURO_KEYSTORE=$RUNNER_TEMP/kuro-signing.p12" >> "$GITHUB_ENV"
+          echo "KURO_STORE_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Build APK
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Save APK
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Kuro-Lyrics-Android-0.1.apk
+          if [ "$SIGNED" = true ]; then
+            gradle --no-daemon :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk dist/Kuro-Lyrics-Android.apk
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Kuro-Lyrics-Android.apk
+          else
+            gradle --no-daemon :app:assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk dist/Kuro-Lyrics-Android.apk
+          fi
+      - name: Prepare version information
+        run: |
+          python - <<'PY'
+          import hashlib, json, pathlib, re
+          source = pathlib.Path('app/build.gradle').read_text()
+          apk = pathlib.Path('dist/Kuro-Lyrics-Android.apk').read_bytes()
+          version = int(re.search(r'\bversionCode\s+(\d+)', source).group(1))
+          pathlib.Path('dist/version.json').write_text(json.dumps({'versionCode':version,'sha256':hashlib.sha256(apk).hexdigest(),'size':len(apk)}))
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Kuro-Lyrics-Android-0.1
-          path: dist/Kuro-Lyrics-Android-0.1.apk
+          name: Kuro-Lyrics-Android
+          path: dist/Kuro-Lyrics-Android.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Publish stable download
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/android'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest dist/Kuro-Lyrics-Android.apk dist/version.json --clobber
+          else
+            gh release create android-latest dist/Kuro-Lyrics-Android.apk dist/version.json --target "$GITHUB_SHA" --title "Kuro Lyrics Android" --notes "Versão Android assinada para atualização dentro do aplicativo." --latest=false
+          fi
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kuro-signing.p12"

@@ -1,9 +1,5 @@
-# Kuro Lyrics Android — 0.1
+# Kuro Lyrics Android — 0.2
 
-Branch android exclusivamente para Android. Preservar main e recomeco (Windows). Projeto Java nativo sem dependências de terceiros no aplicativo, minSdk 23, compileSdk/targetSdk 36, AGP 8.13.2, Gradle 8.13, JDK 17.
+Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
-Escopo: localizar ZIPs na pasta selecionada via Storage Access Framework; busca recursiva somente leitura, contador, lista e persistência de acesso quando concedida. Não extrair, enviar ou modificar mídia, nem acessar YouTube. A etapa seguinte só deve ser implementada quando solicitada.
-
-GitHub Actions: Android APK executa os testes Java e compila APK debug; guardar artefato ZIP contendo APK. Não incluir credenciais/chaves privadas no GitHub. Debug não oferece garantia de assinatura idêntica entre builds; planejar assinatura persistente antes de distribuição estável.
-
-Verificar o resultado real da execução antes de declarar compilação aprovada; teste em aparelho Android pendente. Não inventar resultados de testes.
+A assinatura privada permanente deve ficar em Actions secret KURO_ANDROID_SIGNING (senha + PKCS12 base64 em duas linhas, alias kuro-android), nunca no repositório, e deve ser preservada pelo proprietário. CI sem secret gera debug para teste, não publica APK estável; com secret gera release assinado e publica. Primeira migração do debug pode exigir desinstalação do app, mas não da mídia. A cada nova versão incrementar versionCode. Verificar resultado do CI; teste em dispositivo pendente.

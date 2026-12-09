@@ -22,6 +22,9 @@ import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final int PICK_FOLDER = 10;
+    private static final int INSTALL_PERMISSION = 11;
+    private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
+    private Button updateButton;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Uri folder;
     private Button choose, refresh;
@@ -59,7 +62,7 @@ public final class MainActivity extends Activity {
         root.requestApplyInsets();
         TextView title = label("KURO LYRICS", 27, Color.WHITE);
         title.setTypeface(null, Typeface.BOLD); addLabel(root, title, 0, 3);
-        addLabel(root, label("Biblioteca de animações · 0.1", 15, 0xffcbd5e1), 0, 20);
+        addLabel(root, label("Biblioteca de animações · 0.2", 15, 0xffcbd5e1), 0, 20);
         choose = new Button(this); choose.setText("Escolher pasta");
         root.addView(choose, new LinearLayout.LayoutParams(-1, -2));
         choose.setOnClickListener(v -> pickFolder());
@@ -72,6 +75,9 @@ public final class MainActivity extends Activity {
         ListView list = new ListView(this);
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>());
         list.setAdapter(adapter); root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        updateButton = new Button(this); updateButton.setText("Atualizar aplicativo");
+        root.addView(updateButton, new LinearLayout.LayoutParams(-1, -2));
+        updateButton.setOnClickListener(v -> checkUpdate());
         addLabel(root, label("Somente leitura · Sem extração ou IA", 12, 0xff94a3b8), 10, 0);
         String saved = getPreferences(MODE_PRIVATE).getString("folder", null);
         if (saved != null) { folder = Uri.parse(saved); scan(); }
@@ -85,6 +91,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == INSTALL_PERMISSION) {
+            if (Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) openInstaller();
+            else android.widget.Toast.makeText(this, "Instalação não autorizada.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode != PICK_FOLDER || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
         boolean persisted = false;
@@ -148,5 +159,39 @@ public final class MainActivity extends Activity {
         });
     }
     private void endScan() { scanning = false; choose.setEnabled(true); refresh.setEnabled(folder != null); }
-    @Override protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
+
+    private void updateMessage(String message) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+    }
+    private void openInstaller() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), INSTALL_PERMISSION);
+            } else AppUpdater.install(this);
+        } catch (RuntimeException ex) { updateMessage("Não foi possível abrir o instalador."); }
+    }
+    private void checkUpdate() {
+        if (!updateButton.isEnabled() || isDestroyed()) return;
+        updateButton.setEnabled(false);
+        updateButton.setText("Verificando e baixando...");
+        updateWorker.execute(() -> {
+            try {
+                boolean available = AppUpdater.prepare(this);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    resetUpdateButton();
+                    if (available) openInstaller();
+                    else updateMessage("Você já está na versão mais recente.");
+                });
+            } catch (Exception ex) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    resetUpdateButton();
+                    updateMessage("Atualização: " + ex.getMessage());
+                });
+            }
+        });
+    }
+    private void resetUpdateButton() { updateButton.setText("Atualizar aplicativo"); updateButton.setEnabled(true); }
+    @Override protected void onDestroy() { worker.shutdownNow(); updateWorker.shutdownNow(); super.onDestroy(); }
 }

@@ -1,18 +1,11 @@
-# Kuro Lyrics Android — 0.1
+# Kuro Lyrics Android — 0.2
 
-Primeira etapa da versão móvel. Android 6.0+ (API 23). Interface em português, seleção de pasta pelo sistema, busca recursiva de ZIPs, contador e atualização. A pasta é lembrada se o provedor conceder permissão persistente. Somente leitura; sem extração, IA, edição ou acesso ao YouTube. Sem permissão de internet no aplicativo.
+Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
-## Instalar usando apenas o celular
+## Assinatura permanente (uma única vez)
+O proprietário deve criar o secret de Actions KURO_ANDROID_SIGNING com duas linhas: senha da chave e PKCS12 em base64 (alias kuro-android, mesma senha de chave e arquivo). Nunca publicar a chave no código, issues ou logs. Guardar cópia privada. Sem secret, CI cria somente artefato debug, não publica a atualização estável. Após configurar, iniciar nova compilação por push na branch android. A primeira instalação assinada pode exigir desinstalar o debug 0.1; não apagar ZIPs originais. Futuras versões devem incrementar versionCode e usar a mesma chave.
 
-1. Abra https://github.com/kurofunways-cpu/Kuro-Lyrics/actions?query=branch%3Aandroid e entre na conta GitHub.
-2. Abra a execução bem-sucedida mais recente de **Android APK** na branch android.
-3. Na seção Artifacts, baixe **Kuro-Lyrics-Android-0.1**. Extraia o ZIP e abra o APK.
-4. Se necessário, autorize temporariamente a instalação de aplicativos dessa fonte. Escolha uma subpasta própria para os ZIPs, por exemplo Animes. Android 11+ pode bloquear a raiz de Downloads, do armazenamento e Android/data ou Android/obb.
+APK estável: https://github.com/kurofunways-cpu/Kuro-Lyrics/releases/download/android-latest/Kuro-Lyrics-Android.apk
+Actions: https://github.com/kurofunways-cpu/Kuro-Lyrics/actions?query=branch%3Aandroid
 
-O APK é de desenvolvimento (debug); uma compilação com outra chave poderá exigir desinstalar a versão anterior. Ainda não há distribuição de produção assinada.
-
-## Compilação
-
-JDK 17, Android SDK 36, Gradle 8.13 e AGP 8.13.2. GitHub Actions compila com gradle :app:assembleDebug e testa o scanner Java antes da compilação. Também é possível abrir no Android Studio usando Gradle 8.13 instalado. Não inclui Gradle Wrapper.
-
-O funcionamento em aparelho real deve ser verificado. Esta branch é independente de main e recomeco; não instalar nem atualizar usando os arquivos BAT de Windows.
+Compilação: JDK 17, Gradle 8.13, AGP 8.13.2, Android SDK 36. Windows permanece independente.

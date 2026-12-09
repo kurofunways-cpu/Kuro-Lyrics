@@ -6,8 +6,25 @@ android {
         applicationId 'io.github.kurofunways.lyrics'
         minSdk 23
         targetSdk 36
-        versionCode 1
-        versionName '0.1'
+        versionCode 2
+        versionName '0.2'
+    }
+    signingConfigs {
+        if (System.getenv('KURO_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('KURO_KEYSTORE'))
+                storePassword System.getenv('KURO_STORE_PASSWORD')
+                keyAlias 'kuro-android'
+                keyPassword System.getenv('KURO_STORE_PASSWORD')
+                storeType 'PKCS12'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (System.getenv('KURO_KEYSTORE')) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
