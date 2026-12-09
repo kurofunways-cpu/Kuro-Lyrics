@@ -51,7 +51,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.30 — Editor manual'); self.geometry('960x700'); self.minsize(750,620)
+        super().__init__(); self.title('Kuro Lyrics 3.31 — Prévia de áudio'); self.geometry('960x700'); self.minsize(750,620)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -346,7 +346,7 @@ class App(tk.Tk):
         if self.busy: return
         editor=ManualLyrics(self,audio,initial_text=pasted if pasted else None)
         if pasted: editor.dirty=True
-        editor.status.set('Sem tempos compatíveis. Cole a letra e use Sincronizar automaticamente (IA) ou F8.')
+        if not editor.loading: editor.status.set('Sem tempos compatíveis. Cole a letra e use Sincronizar automaticamente (IA) ou F8.')
         self.wait_window(editor)
         if editor.saved:
             self.clear_lyric()
@@ -891,6 +891,7 @@ class ManualLyrics(tk.Toplevel):
         self.preview=Path(self.temp.name)/'preview.ogg'
         self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align; self.align_started=0.; self.align_message=''
         self.manual_workers={}; self.draining_jobs=False; self.closing=False; self.preview_error=None
+        self.load_cancel=threading.Event(); self.load_started=time.monotonic(); self.load_stage='Lendo duração do áudio...'
         self.timer=None
         self.waveform=(); self.view_start=0.; self.view_span=20.; self.timeline_drag=None; self.timeline_dirty=True
         self.held_verse=None; self.loop_range=None
@@ -982,21 +983,36 @@ class ManualLyrics(tk.Toplevel):
         self.text.focus_set()
         if initial_text is not None: self.set_text(initial_text)
         def load():
-            initial=''; duration=0.; error=''
+            duration=0.; error=''; source=None
             try:
                 _,duration=core.audio_details(audio)
                 if not duration: raise ValueError('Duração indisponível.')
-                manual=core.manual_lyric_path(audio)
-                if initial_text is not None: initial=initial_text
-                elif manual.is_file(): initial=manual.read_text(encoding='utf-8-sig')
-                elif audio.with_suffix('.lrc').is_file(): initial=core.cues_to_manual_lrc(core.read_lrc(audio.with_suffix('.lrc')))
+                self.jobs.put(('audio_info',duration))
+                if self.load_cancel.is_set(): return
+                self.jobs.put(('load_stage','Preparando reprodução...'))
+                if audio.suffix.lower() in ('.mp3','.ogg'):
+                    source=audio
                 else:
-                    cache=core.ROOT/'letras'/'.cache_lrclib'/(core.file_digest(audio)+'.lrc')
-                    if cache.is_file(): initial=core.cues_to_manual_lrc(core.read_lrc(cache))
-                core.prepare_lyric_preview(audio,self.preview)
-            except Exception as exc: error=str(exc)[:200]
-            self.jobs.put(('ready',(initial,duration,error)))
-            if not error:
+                    core.prepare_lyric_preview(audio,self.preview)
+                    source=self.preview
+            except Exception as exc: error=str(exc)[:200] or type(exc).__name__
+            if self.load_cancel.is_set(): return
+            self.jobs.put(('ready',(duration,error,source)))
+            # The saved lyric and waveform must not delay the playback controls.
+            initial=''
+            try:
+                if initial_text is None:
+                    manual=core.manual_lyric_path(audio)
+                    if manual.is_file(): initial=manual.read_text(encoding='utf-8-sig')
+                    elif audio.with_suffix('.lrc').is_file(): initial=core.cues_to_manual_lrc(core.read_lrc(audio.with_suffix('.lrc')))
+                    else:
+                        cache=core.ROOT/'letras'/'.cache_lrclib'/(manual.stem+'.lrc')
+                        if cache.is_file(): initial=core.cues_to_manual_lrc(core.read_lrc(cache))
+            except Exception as exc:
+                self.jobs.put(('load_warning','Não foi possível ler a letra local: '+str(exc)[:160]))
+            if self.load_cancel.is_set(): return
+            self.jobs.put(('initial_lyrics',initial))
+            if source is not None:
                 try: self.jobs.put(('waveform',core.preview_waveform(audio)))
                 except Exception: self.jobs.put(('waveform',()))
         self.start_manual_worker('loading',load)
@@ -1049,7 +1065,8 @@ class ManualLyrics(tk.Toplevel):
         self.start_manual_worker('fetching',worker)
 
     def align_automatic(self,pending_only=False):
-        if self.loading or self.fetching or self.aligning: return
+        if self.closing or self.loading or self.fetching or self.aligning: return
+        self.auto_align=False
         original=self.text.get('1.0','end-1c')
         if not core.alignment_lines(original):
             self.status.set('Cole a letra correta antes de sincronizar.'); return
@@ -1084,6 +1101,7 @@ class ManualLyrics(tk.Toplevel):
     def sync_keys_changed(self):
         self.sync_keys_started=True
         self.sync_pressed.clear()
+        if self.loading or self.aligning or self.fetching: return
         if self.sync_keys.get():
             self.status.set('Atalhos ativos. F6 desativa para editar o texto.')
         else:
@@ -1543,27 +1561,44 @@ class ManualLyrics(tk.Toplevel):
             flag,reason=payload
             self.recover_manual_worker(flag,reason)
             return
-        if kind=='ready':
-            initial,duration,error=payload; self.loading=False; self.duration=duration or 0.
+        if kind=='audio_info':
+            self.duration=payload
             if self.zoom_value.get()=='Música inteira': self.view_span=max(.1,self.duration)
             self.timeline_dirty=True
-            if initial and not self.text.get('1.0','end-1c').strip(): self.set_text(initial)
-            self.fetch_btn.configure(state='normal'); self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal')
-            if error: self.status.set('Prévia indisponível: '+error)
+        elif kind=='load_stage':
+            self.load_stage=payload
+        elif kind=='load_warning':
+            self.parent.log('Editor manual: '+payload)
+        elif kind=='ready':
+            duration,error,source=payload; self.loading=False; self.duration=duration or 0.
+            if self.zoom_value.get()=='Música inteira': self.view_span=max(.1,self.duration)
+            self.timeline_dirty=True
+            for w in (self.fetch_btn,self.align_btn,self.pending_btn): w.configure(state='normal')
+            if error:
+                self.status.set('Prévia indisponível: '+error)
+                self.parent.log('Editor manual: '+error)
             else:
                 try:
                     import pygame
                     pygame.mixer.init(frequency=44100)
-                    self.mixer=pygame.mixer; self.mixer.music.load(str(self.preview))
+                    pygame.mixer.music.load(str(source))
+                    self.mixer=pygame.mixer
                     self.slider.configure(to=self.duration,state='normal')
                     for w in (self.play_btn,self.back_btn,self.forward_btn,self.mark_btn,self.pause_btn): w.configure(state='normal')
-                    self.status.set('Áudio pronto. Reproduza para ativar A/D/S, setas e Espaço; F6 alterna.')
+                    self.status.set('Áudio pronto. F6 alterna atalhos; cole a letra ou reproduza.')
                 except Exception as exc:
+                    self.mixer=None
+                    try: pygame.mixer.quit()
+                    except Exception: pass
                     self.status.set('Áudio indisponível: '+str(exc)[:120])
+                    self.parent.log('Editor manual: reprodução — '+str(exc))
+        elif kind=='initial_lyrics':
+            if payload and not self.dirty and not self.aligning and not self.fetching and not self.text.get('1.0','end-1c').strip():
+                self.set_text(payload)
             if self.auto_align:
                 self.auto_align=False
-                if core.alignment_lines(self.text.get('1.0','end-1c')): self.after_idle(self.align_automatic)
-                else: self.status.set('Cole a letra e clique em Sincronizar automaticamente.')
+                if not self.aligning and not self.fetching and core.alignment_lines(self.text.get('1.0','end-1c')):
+                    self.after_idle(self.align_automatic)
         elif kind=='waveform':
             self.waveform=payload; self.timeline_dirty=True
         elif kind=='align_progress':
@@ -1593,7 +1628,10 @@ class ManualLyrics(tk.Toplevel):
                 self.set_text(value); self.dirty=True; self.status.set('Letra carregada. Edite o texto ou os tempos.')
 
     def update_manual_preview(self):
-        if self.aligning:
+        if self.loading:
+            elapsed=int(time.monotonic()-self.load_started)
+            self.status.set(f'{self.load_stage} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
+        elif self.aligning:
             elapsed=int(time.monotonic()-self.align_started)
             self.status.set(f'{self.align_message} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
         if self.playing and self.mixer:
@@ -1630,8 +1668,7 @@ class ManualLyrics(tk.Toplevel):
 
     def manual_busy(self):
         self.drain_manual_jobs()
-        if self.loading: task='Preparação do áudio'
-        elif self.fetching: task='Busca da letra'
+        if self.fetching: task='Busca da letra'
         elif self.aligning: task='Sincronização'
         else: return False
         messagebox.showinfo('Letra',task+' ainda em andamento. O texto foi mantido.',parent=self)
@@ -1650,12 +1687,19 @@ class ManualLyrics(tk.Toplevel):
         if self.manual_busy(): return
         if self.dirty and not messagebox.askyesno('Letra manual','Sair sem salvar as alterações?',parent=self): return
         self.closing=True
+        self.load_cancel.set()
         if self.timer: self.after_cancel(self.timer)
         if self.mixer:
             try: self.mixer.music.stop(); self.mixer.music.unload(); self.mixer.quit()
             except Exception: pass
-        try: self.temp.cleanup()
-        except OSError: pass
+        # Keep the temporary directory alive until the audio worker stops using it.
+        worker=self.manual_workers.get('loading'); temporary=self.temp
+        def cleanup():
+            if worker and worker.is_alive(): worker.join()
+            try: temporary.cleanup()
+            except OSError: pass
+        if worker and worker.is_alive(): threading.Thread(target=cleanup,daemon=True).start()
+        else: cleanup()
         self.unbind_class(self.sync_bindtag,'<KeyPress>')
         self.unbind_class(self.sync_bindtag,'<KeyRelease>')
         self.destroy()
