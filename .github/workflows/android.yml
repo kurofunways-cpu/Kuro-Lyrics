@@ -50,6 +50,8 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.ClipSequenceTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/LyricTiming.java tests/LyricTimingTest.java
           java -cp test-classes io.github.kurofunways.lyrics.LyricTimingTest
+          javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/RenderTimeline.java tests/RenderTimelineTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.RenderTimelineTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

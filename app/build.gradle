@@ -6,8 +6,8 @@ android {
         applicationId 'io.github.kurofunways.lyrics'
         minSdk 24
         targetSdk 36
-        versionCode 17
-        versionName '0.17'
+        versionCode 18
+        versionName '0.18'
     }
     signingConfigs {
         if (System.getenv('KURO_KEYSTORE')) {
@@ -30,3 +30,8 @@ android {
 }
 
 dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0' }
+
+dependencies {
+    implementation 'androidx.media3:media3-transformer:1.8.0'
+    implementation 'androidx.media3:media3-effect:1.8.0'
+}

@@ -37,7 +37,7 @@ public final class LyricsActivity extends Activity {
     private Button continueButton,tools,chooseVideo;
     private int step=1;
     private SeekBar seek;
-    private Button play,mark,pause,back5,forward5,export;
+    private Button play,mark,pause,back5,forward5,export,render;
     private boolean ready,dragging,applying,foreground;
     private int duration,position,generation;
     private String pendingExport;
@@ -129,7 +129,7 @@ public final class LyricsActivity extends Activity {
         progressLabel=label("",12,0xffc7b9bf);progressLabel.setGravity(Gravity.CENTER);markPanel.addView(progressLabel);
         savePanel=new LinearLayout(this);savePanel.setOrientation(1);body.addView(savePanel,new LinearLayout.LayoutParams(-1,-2));
         saveSummary=label("",17,Color.WHITE);saveSummary.setPadding(dp(12),dp(16),dp(12),dp(16));saveSummary.setBackground(Cinema.round(this,0xff191519,12));savePanel.addView(saveSummary);
-        savePanel.addView(label("O arquivo LRC contém os tempos e a letra. A renderização do vídeo será uma etapa futura.",13,0xffc7b9bf));
+        savePanel.addView(label("O MP4 terá a letra incorporada e o áudio original. Se a origem for somente áudio, será usado um fundo preto. O LRC continua disponível separadamente.",13,0xffc7b9bf));
         footer=new LinearLayout(this);footer.setOrientation(1);root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         status=label("Escolha um arquivo para começar.",12,0xffc7b9bf);status.setMaxLines(2);status.setPadding(0,dp(3),0,0);footer.addView(status);
         markControls=new LinearLayout(this);markControls.setOrientation(1);footer.addView(markControls);
@@ -140,7 +140,8 @@ public final class LyricsActivity extends Activity {
         mark=button("Marcar verso",true,()->edit(0));pause=button("Marcar pausa",false,()->edit(1));add(markers,mark);add(markers,pause);
         LinearLayout navigation=row(markControls);add(navigation,button("‹ Anterior",false,()->move(-1)));add(navigation,button("Próximo ›",false,()->move(1)));
         continueButton=button("Continuar ›",true,()->showStep(step+1));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(48));cp.topMargin=dp(7);footer.addView(continueButton,cp);
-        export=button("Salvar LRC",true,this::saveLrc);LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,dp(48));ep.topMargin=dp(7);footer.addView(export,ep);
+        render=button("Gerar vídeo MP4",true,this::renderVideo);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,dp(52));rp.topMargin=dp(7);footer.addView(render,rp);
+        export=button("Salvar apenas LRC",false,this::saveLrc);LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,dp(48));ep.topMargin=dp(7);footer.addView(export,ep);
         lyrics.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int st,int count,int after){}
             public void onTextChanged(CharSequence s,int st,int before,int count){if(!applying)undo.clear();updateSelected();}
@@ -194,8 +195,9 @@ public final class LyricsActivity extends Activity {
         continueButton.setVisibility(step==4?View.GONE:View.VISIBLE);
         continueButton.setText(step==1?"Continuar para letra ›":step==2?"Começar marcação ›":"Revisar e salvar ›");
         export.setVisibility(step==4?View.VISIBLE:View.GONE);
-        String[] titles={"Escolher arquivo","Adicionar letra","Marcar versos","Salvar sincronização"};
-        String[] hints={"Selecione um áudio ou vídeo. Todas as extensões ficam visíveis.","Cole a letra, um verso por linha.","Reproduza a música e marque o início de cada verso.","Confira os versos antes de exportar."};
+        render.setVisibility(step==4?View.VISIBLE:View.GONE);
+        String[] titles={"Escolher arquivo","Adicionar letra","Marcar versos","Gerar vídeo"};
+        String[] hints={"Selecione um áudio ou vídeo. Todas as extensões ficam visíveis.","Cole a letra, um verso por linha.","Reproduza a música e marque o início de cada verso.","Confira os versos e gere seu MP4."};
         stepTitle.setText(titles[step-1]);stepHint.setText(hints[step-1]);
         String[] names={"Vídeo","Letra","Marcação","Salvar"};
         for(int i=0;i<4;i++){
@@ -207,7 +209,7 @@ public final class LyricsActivity extends Activity {
         if((step==1||step==3)&&source!=null&&video==null)openVideo(position);
         if(step==4&&duration<=0){status.setText("Volte à marcação e aguarde o vídeo carregar.");}
         else status.setText(hints[step-1]);
-        updateSelected();export.setEnabled(step==4&&duration>0);
+        updateSelected();export.setEnabled(step==4&&duration>0);render.setEnabled(step==4&&duration>0);
         scroll.post(()->scroll.scrollTo(0,0));
     }
     private void chooseVerse(){
@@ -227,7 +229,7 @@ public final class LyricsActivity extends Activity {
     private void setReady(boolean value){
         ready=value;
         for(View v:new View[]{play,mark,pause,back5,forward5,seek})v.setEnabled(value);
-        export.setEnabled(step==4&&duration>0);
+        export.setEnabled(step==4&&duration>0);render.setEnabled(step==4&&duration>0);
     }
     private void pickVideo(){
         if(selecting)return;
@@ -373,6 +375,17 @@ public final class LyricsActivity extends Activity {
             String uri=data.optString("source");if(!uri.isEmpty())source=Uri.parse(uri);
             lyrics.setText(data.optString("text"));lyrics.setSelection(Math.min(lyrics.length(),Math.max(0,data.optInt("cursor"))));position=data.optInt("position");step=data.optInt("step",1);duration=data.optInt("duration",0);
         }catch(Exception ignored){}
+    }
+    private void renderVideo(){
+        try{
+            String timed=LyricTiming.export(lyrics.getText().toString(),duration);
+            pausePlayback();persist();
+            Intent intent=new Intent(this,RenderActivity.class);
+            intent.setData(source);intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.putExtra("lyrics",timed);intent.putExtra("duration",duration);
+            intent.putExtra("filename",name(source).replaceFirst("\\.[^.]+$","")+"_lyrics.mp4");
+            startActivity(intent);
+        }catch(Exception ex){status.setText(ex.getMessage()==null?"Não foi possível gerar vídeo.":ex.getMessage());}
     }
     private void saveLrc(){
         try{

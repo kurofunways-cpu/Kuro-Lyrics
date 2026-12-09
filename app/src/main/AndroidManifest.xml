@@ -9,6 +9,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".RenderActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".LyricsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".AnalysisActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".ClipActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
