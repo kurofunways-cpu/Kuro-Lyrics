@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.18
+# Kuro Lyrics Android — 0.19
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -57,3 +57,6 @@ O editor usa ACTION_OPEN_DOCUMENT com MIME */*: permite selecionar qualquer arqu
 
 ## 0.18 — geração de MP4
 Na etapa final, Gerar vídeo MP4 valida todos os tempos e abre renderização local com AndroidX Media3 Transformer 1.8.0. Letra branca centralizada em faixa semitransparente inferior, pausas sem texto, vídeo original e áudio (quando presente), H.264/AAC MP4. Vídeo mantém proporção e limita lado maior a cerca de 1280 px; áudio sozinho usa fundo preto 1280×720 a 30 fps com texto central. Geração em cache privado, progresso/cancelamento e seleção de destino após concluir; não altera a origem. LRC continua opcional. Exportação depende de decodificadores/encoders Android, espaço e memória, manter app aberto; sem montagem automática com clipes ZIP nesta etapa. CI testa lógica de tempos e compila; renderização real no dispositivo ainda não validada.
+
+## 0.19
+Intervalo de avanço/retrocesso personalizável de 0,1 a 60 segundos, persistido nas preferências. Toque em Intervalo ou segure um botão de busca. Marcação com cartão do verso atual e lista rolável numerada, tempos marcados e seleção direta, inspirada no mockup 4; mantém as quatro etapas e exportação MP4/LRC. Não inclui forma de onda nesta versão. Teste de aparelho pendente.
