@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.30
+KURO LYRICS — versão 3.31
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -679,3 +679,11 @@ resultados. Salvar e fechar verificam os resultados pendentes antes de
 bloquear e indicam qual tarefa permanece ativa. Cinco cenários simulados
 passaram em teste isolado; interface Windows e causa exata do relato ainda
 não confirmadas. Atalhos da versão 3.29 preservados.
+
+3.31 — Prévia de áudio: MP3 e OGG são abertos diretamente; outros formatos
+usam conversão local limitada a 30 segundos. A duração aparece antes da
+preparação da reprodução. Leitura de letra local e forma de onda não atrasam
+a liberação dos controles. É possível fechar durante a preparação ou salvar
+uma letra válida sem esperar pela prévia. Erros aparecem no status e no log.
+Em MP3, o salto de reprodução pode ser aproximado, conforme o arquivo.
+Testes isolados com áudio sintético passaram; Windows ainda não validado.
