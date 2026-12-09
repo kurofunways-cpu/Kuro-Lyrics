@@ -7,3 +7,10 @@ A assinatura privada permanente deve ficar em Actions secret KURO_ANDROID_SIGNIN
 O usuário informou que configurou o secret permanente; nova compilação solicitada para validar a assinatura e publicação. Não considerar comprovado antes do resultado do CI.
 
 0.2: compilação assinada e publicação estável confirmadas no run 48289159130. Usuário mostrou tela 0.2 com dois ZIPs. 0.3: escolha do estilo Anime Cinematográfico; banner de paisagem desenhado via Canvas, fundo quase preto, botões vermelhos arredondados, linha de pasta compacta, cartões com miniaturas decorativas locais e nomes dos ZIPs. Sem capas reais, extração, rede adicional ou alteração no atualizador/assinatura. Versão incrementada para 3. Validação visual em aparelho pendente; conferir execução CI antes de declarar compilado.
+
+## Preferência do usuário para próximas atualizações
+- Nas próximas versões Android, acompanhar a execução do GitHub Actions referente ao commit da atualização. Só anunciar que a versão está pronta quando a execução terminar verde (`completed` / `success`), os testes e a compilação tiverem sucesso e a etapa de publicação do APK assinado também tiver sido concluída com sucesso (não apenas ignorada).
+- Se houver falha, investigar e corrigir quando possível, sem anunciar uma versão incompleta. Se não for possível confirmar a conclusão na mesma conversa, informar a limitação real; não prometer monitoramento em segundo plano sem uma automação configurada.
+- Após confirmar o sucesso, responder em português, de forma curta: “🟢 Versão X pronta! Abra o Kuro Lyrics e aperte Atualizar aplicativo.” Evitar avisos finais prematuros e pedidos de confirmação desnecessários. Não confundir compilação bem-sucedida com teste em aparelho real.
+
+Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`, run `48296373358` concluído com sucesso, testes do scanner, compilação assinada e publicação estável confirmados. Teste visual no celular ainda pendente.
