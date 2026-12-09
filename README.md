@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.3
+# Kuro Lyrics Android — 0.4
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -12,3 +12,6 @@ APK estável: https://github.com/kurofunways-cpu/Kuro-Lyrics/releases/download/a
 Actions: https://github.com/kurofunways-cpu/Kuro-Lyrics/actions?query=branch%3Aandroid
 
 Compilação: JDK 17, Gradle 8.13, AGP 8.13.2, Android SDK 36. Windows permanece independente.
+
+## Miniaturas 0.4
+Prévia local: usa uma imagem ou quadro de vídeo de uma entrada do ZIP, carregada em segundo plano quando o cartão aparece. Cópia temporária privada de até 32 MiB por entrada, limite total de 96 MiB e 128 entradas por tentativa; arquivo temporário removido após leitura. Não modifica ZIPs nem usa internet para capas. Se não conseguir ler uma mídia compatível dentro dos limites, mantém a miniatura decorativa.

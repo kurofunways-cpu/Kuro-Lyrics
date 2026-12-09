@@ -3,6 +3,13 @@ package io.github.kurofunways.lyrics;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
+import android.graphics.RectF;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -57,6 +64,8 @@ final class Cinema {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private int seed;
+        private Bitmap photo;
+        void setPhoto(Bitmap bitmap) { if (photo != bitmap) { photo = bitmap; invalidate(); } }
         Scene(Context c, int seed) { super(c); this.seed = seed; setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
         void setSeed(int seed) { if (this.seed != seed) { this.seed = seed; invalidate(); } }
         private void polygon(Canvas c, int color, float... xy) {
@@ -69,6 +78,13 @@ final class Cinema {
             super.onDraw(c);
             float w=getWidth(), h=getHeight();
             if(w<=0 || h<=0) return;
+            if (photo != null && !photo.isRecycled()) {
+                float scale = Math.max(w/photo.getWidth(), h/photo.getHeight());
+                float pw = photo.getWidth()*scale, ph = photo.getHeight()*scale;
+                paint.setShader(null); paint.setFilterBitmap(true);
+                c.drawBitmap(photo, null, new RectF((w-pw)/2, (h-ph)/2, (w+pw)/2, (h+ph)/2), paint);
+                return;
+            }
             boolean banner = w > h*1.6f;
             int[] skies={0xff8c2839,0xff46366c,0xff245569,0xff75523e};
             int sky=skies[Math.floorMod(seed,skies.length)];
@@ -100,7 +116,45 @@ final class Cinema {
     }
 
     static final class ArchiveAdapter extends ArrayAdapter<String> {
+        private final Handler ui = new Handler(Looper.getMainLooper());
+        private final LruCache<String, Bitmap> photos = new LruCache<String, Bitmap>(8*1024*1024) {
+            @Override protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
+        };
+        private final java.util.Set<String> pending = new java.util.HashSet<>(), failed = new java.util.HashSet<>();
+        private java.util.Map<String,String> ids = java.util.Collections.emptyMap();
+        private Uri tree;
+        private java.util.concurrent.ExecutorService covers = java.util.concurrent.Executors.newSingleThreadExecutor();
+        private int generation;
         ArchiveAdapter(Context c) { super(c, android.R.layout.simple_list_item_1, new ArrayList<String>()); }
+        void closeCovers() {
+            generation++;
+            covers.shutdownNow();
+            pending.clear(); failed.clear(); photos.evictAll();
+            tree = null; ids = java.util.Collections.emptyMap();
+        }
+        void resetCovers() {
+            closeCovers();
+            covers = java.util.concurrent.Executors.newSingleThreadExecutor();
+        }
+        void setDocuments(Uri tree, java.util.Map<String,String> ids) {
+            this.tree = tree; this.ids = new java.util.HashMap<>(ids);
+        }
+        private void requestCover(String path) {
+            String id = ids.get(path);
+            if (tree == null || id == null || photos.get(path) != null || failed.contains(path) || !pending.add(path)) return;
+            final Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+            final int epoch = generation;
+            final Context context = getContext().getApplicationContext();
+            covers.execute(() -> {
+                Bitmap result = ZipPreview.load(context, document);
+                ui.post(() -> {
+                    if (epoch != generation) return;
+                    pending.remove(path);
+                    if (result == null) failed.add(path); else photos.put(path, result);
+                    notifyDataSetChanged();
+                });
+            });
+        }
         private static final class Holder {
             Scene image; TextView name, subtitle;
         }
@@ -146,6 +200,8 @@ final class Cinema {
             holder.name.setText(full.substring(slash+1));
             holder.subtitle.setText(slash>=0 ? "ZIP  ·  "+full.substring(0,slash) : "Pacote de animações");
             holder.image.setSeed(full.hashCode());
+            holder.image.setPhoto(photos.get(full));
+            requestCover(full);
             recycled.setContentDescription(full);
             return recycled;
         }

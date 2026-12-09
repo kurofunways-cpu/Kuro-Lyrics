@@ -19,6 +19,7 @@ final class ZipScanner {
     interface Children { List<Entry> read(String id) throws Exception; }
     static final class Result {
         final List<String> archives = new ArrayList<>();
+        final java.util.Map<String, String> documentIds = new java.util.HashMap<>();
         int inaccessible;
     }
     private static final class Folder {
@@ -45,7 +46,10 @@ final class ZipScanner {
                 if (entry.id == null || entry.name == null) continue;
                 String path = folder.prefix + entry.name;
                 if (entry.directory) pending.add(new Folder(entry.id, path + "/"));
-                else if (entry.name.toLowerCase(Locale.ROOT).endsWith(".zip")) result.archives.add(path);
+                else if (entry.name.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                    result.archives.add(path);
+                    result.documentIds.put(path, entry.id);
+                }
             }
         }
         result.archives.sort(String.CASE_INSENSITIVE_ORDER);

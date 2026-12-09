@@ -35,7 +35,7 @@ public final class MainActivity extends Activity {
     private Uri folder;
     private Button choose, refresh;
     private TextView location, status;
-    private ArrayAdapter<String> adapter;
+    private Cinema.ArchiveAdapter adapter;
     private boolean scanning;
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
         TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         addLabel(heading, title, 0, 2);
-        addLabel(heading, label("Biblioteca de animações  ·  0.3", 12, 0xffe6d9db), 0, 0);
+        addLabel(heading, label("Biblioteca de animações  ·  0.4", 12, 0xffe6d9db), 0, 0);
 
         choose = Cinema.button(this, "Escolher pasta", true);
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -132,7 +132,7 @@ public final class MainActivity extends Activity {
         updateParams.topMargin = dp(8);
         root.addView(updateButton, updateParams);
         updateButton.setOnClickListener(v -> checkUpdate());
-        TextView footer = label("Somente leitura  ·  Sem extração ou IA", 11, 0xffa89ca3);
+        TextView footer = label("Biblioteca local  ·  Sem IA", 11, 0xffa89ca3);
         footer.setGravity(Gravity.CENTER);
         addLabel(root, footer, 7, 0);
         String saved = getPreferences(MODE_PRIVATE).getString("folder", null);
@@ -192,7 +192,7 @@ public final class MainActivity extends Activity {
         if (folder == null || scanning || isDestroyed()) return;
         final Uri tree = folder;
         scanning = true; choose.setEnabled(false); refresh.setEnabled(false);
-        adapter.clear(); location.setText("Pasta selecionada"); status.setText("Localizando ZIPs...");
+        adapter.resetCovers(); adapter.clear(); location.setText("Pasta selecionada"); status.setText("Localizando ZIPs...");
         worker.execute(() -> {
             try {
                 String id = DocumentsContract.getTreeDocumentId(tree);
@@ -201,6 +201,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed() || isFinishing()) return;
                     location.setText(name);
+                    adapter.setDocuments(tree, result.documentIds);
                     adapter.addAll(result.archives);
                     status.setText(result.archives.size() + (result.archives.size() == 1 ? " pacote ZIP" : " pacotes ZIP") + (result.inaccessible > 0 ? " · " + result.inaccessible + " pasta(s) inacessível(is)." : " · Biblioteca local"));
                     endScan();
@@ -249,5 +250,5 @@ public final class MainActivity extends Activity {
         });
     }
     private void resetUpdateButton() { updateButton.setText("Atualizar aplicativo"); updateButton.setEnabled(true); }
-    @Override protected void onDestroy() { worker.shutdownNow(); updateWorker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { worker.shutdownNow(); updateWorker.shutdownNow(); if (adapter != null) adapter.closeCovers(); super.onDestroy(); }
 }
