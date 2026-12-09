@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.7
+# Kuro Lyrics Android — 0.8
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -22,3 +22,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.5: CI verde run 48298014389; usuário confirmou imagem real de Cyberpunk, Angel's Egg ainda sem prévia. 0.6: mais candidatos, imagens primeiro, alternativa de quadro-chave e cópia comprimida temporária (até 1 GiB e espaço livre verificado) somente se acesso direto e leitura sequencial falharem. Diagnóstico visível no cartão; limites por mídia 128 MiB e por estratégia 384 MiB. Não há acesso ao ZIP real para confirmar a causa; hipótese de formato ZIP/descritor/codec ou arquivo incompleto não é comprovada. Teste em dispositivo pendente.
 
 0.6: CI verde run 48298780715 e captura do usuário confirmou as duas miniaturas reais. 0.7: usuário pediu banner com imagem e preferência por rostos. Banner usa primeira prévia válida e prioriza a primeira com rosto detectado, sem trocar constantemente; degradê para texto. Detector nativo android.media.FaceDetector offline, sem reconhecimento de identidade, com fallback para primeira cena válida quando nenhum rosto é detectado. Pode falhar em anime estilizado; busca limitada por orçamento de leitura e número de candidatos. Teste de aparelho pendente.
+
+0.7: usuário confirmou atualização instalada e pediu adiar melhorias de rostos. 0.8: análise de cenas por ZIP selecionado, com classificação visual experimental CLIP offline, 19 categorias, índice local e filtro com prévias, três quadros por vídeo. Download inicial explícito do modelo validado por SHA-256; embeddings gerados e testados em CI. Não extrai pacote inteiro nem modifica originais. Praia/piscina como categoria não sexual; sem busca de nudez. Limites e incerteza explicitados. Sem teste em dispositivo nem avaliação de precisão em animes reais ainda.

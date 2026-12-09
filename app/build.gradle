@@ -6,8 +6,8 @@ android {
         applicationId 'io.github.kurofunways.lyrics'
         minSdk 23
         targetSdk 36
-        versionCode 7
-        versionName '0.7'
+        versionCode 8
+        versionName '0.8'
     }
     signingConfigs {
         if (System.getenv('KURO_KEYSTORE')) {
@@ -28,3 +28,5 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+
+dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0' }

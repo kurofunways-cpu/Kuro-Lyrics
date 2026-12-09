@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.7
+# Kuro Lyrics Android — 0.8
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -24,3 +24,6 @@ Mais candidatos, limite por mídia 128 MiB e total 384 MiB por estratégia de le
 
 ## Visual 0.7
 Banner mostra a primeira prévia disponível da biblioteca, substituída pela primeira com rosto detectado quando disponível; degradê mantém o título legível. Miniaturas procuram rostos com detector nativo offline Android (não identifica pessoas). Tenta outras posições de vídeo e até cinco prévias válidas adicionais, respeitando os limites anteriores. Se não detectar rosto, preserva a primeira cena válida; detecção pode falhar em desenhos de anime. Sem rede adicional.
+
+## Análise experimental de cenas 0.8
+Botão Analisar ZIPs, seleção de um arquivo, download inicial explícito (~89 MB) de CLIP ViT-B/32 quantizado (MIT; Xenova/clip-vit-base-patch32, revisão fixa e SHA-256 validado). Inferência offline com ONNX Runtime. CI calcula embeddings de 19 categorias e testa os encoders. Até 1000 mídias por execução, três pontos por vídeo, imagens individuais, máximo 128 MiB por mídia, 8 GiB de leitura e fallback temporário de ZIP comprimido até 2 GiB. Categorias são sugestões visuais, não reconhecimento temporal confiável. Índice e JPEGs privados por ZIP, filtráveis; análise novamente substitui o índice. Não altera ZIPs. Praia/piscina em contexto não sexual. Miniaturas do painel principal permanecem inalteradas. Modelo CLIP: https://github.com/openai/CLIP (MIT); ONNX: https://huggingface.co/Xenova/clip-vit-base-patch32.

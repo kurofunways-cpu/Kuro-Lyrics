@@ -33,7 +33,8 @@ public final class MainActivity extends Activity {
     private Button updateButton;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Uri folder;
-    private Button choose, refresh;
+    private Button choose, refresh, analyze;
+    private java.util.Map<String,String> archiveIds=java.util.Collections.emptyMap();
     private TextView location, status;
     private Cinema.ArchiveAdapter adapter;
     private boolean scanning;
@@ -85,7 +86,7 @@ public final class MainActivity extends Activity {
         TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         addLabel(heading, title, 0, 2);
-        addLabel(heading, label("Biblioteca de animações  ·  0.7", 12, 0xffe6d9db), 0, 0);
+        addLabel(heading, label("Biblioteca de animações  ·  0.8", 12, 0xffe6d9db), 0, 0);
 
         choose = Cinema.button(this, "Escolher pasta", true);
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -130,6 +131,11 @@ public final class MainActivity extends Activity {
         list.setAdapter(adapter);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        analyze = Cinema.button(this, "Analisar ZIPs", false);
+        analyze.setEnabled(false);
+        root.addView(analyze, new LinearLayout.LayoutParams(-1, dp(48)));
+        analyze.setOnClickListener(v -> chooseArchiveForAnalysis());
+
         updateButton = Cinema.button(this, "Atualizar aplicativo", true);
         LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(-1, dp(48));
         updateParams.topMargin = dp(8);
@@ -140,6 +146,21 @@ public final class MainActivity extends Activity {
         addLabel(root, footer, 7, 0);
         String saved = getPreferences(MODE_PRIVATE).getString("folder", null);
         if (saved != null) { folder = Uri.parse(saved); scan(); }
+    }
+
+    private void chooseArchiveForAnalysis(){
+        if(folder==null || archiveIds.isEmpty()) return;
+        String[] names=archiveIds.keySet().toArray(new String[0]);
+        java.util.Arrays.sort(names,String.CASE_INSENSITIVE_ORDER);
+        new android.app.AlertDialog.Builder(this).setTitle("Escolha o ZIP para analisar")
+            .setItems(names,(dialog,which)->{
+                Uri document=DocumentsContract.buildDocumentUriUsingTree(folder,archiveIds.get(names[which]));
+                Intent intent=new Intent(this,AnalysisActivity.class);
+                intent.setData(document);
+                intent.putExtra("archiveName",names[which]);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(intent);
+            }).setNegativeButton("Cancelar",null).show();
     }
 
     private void pickFolder() {
@@ -194,7 +215,7 @@ public final class MainActivity extends Activity {
     private void scan() {
         if (folder == null || scanning || isDestroyed()) return;
         final Uri tree = folder;
-        scanning = true; choose.setEnabled(false); refresh.setEnabled(false);
+        scanning = true; choose.setEnabled(false); refresh.setEnabled(false); analyze.setEnabled(false); archiveIds=java.util.Collections.emptyMap();
         adapter.resetCovers(); adapter.clear(); location.setText("Pasta selecionada"); status.setText("Localizando ZIPs...");
         worker.execute(() -> {
             try {
@@ -204,6 +225,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed() || isFinishing()) return;
                     location.setText(name);
+                    archiveIds=new java.util.HashMap<>(result.documentIds);
                     adapter.setDocuments(tree, result.documentIds);
                     adapter.addAll(result.archives);
                     status.setText(result.archives.size() + (result.archives.size() == 1 ? " pacote ZIP" : " pacotes ZIP") + (result.inaccessible > 0 ? " · " + result.inaccessible + " pasta(s) inacessível(is)." : " · Biblioteca local"));
@@ -218,7 +240,7 @@ public final class MainActivity extends Activity {
             }
         });
     }
-    private void endScan() { scanning = false; choose.setEnabled(true); refresh.setEnabled(folder != null); }
+    private void endScan() { scanning = false; choose.setEnabled(true); refresh.setEnabled(folder != null); analyze.setEnabled(!archiveIds.isEmpty()); }
 
     private void updateMessage(String message) {
         android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
