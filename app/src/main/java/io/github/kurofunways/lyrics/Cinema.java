@@ -120,7 +120,8 @@ final class Cinema {
         private final LruCache<String, Bitmap> photos = new LruCache<String, Bitmap>(8*1024*1024) {
             @Override protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
         };
-        private final java.util.Set<String> pending = new java.util.HashSet<>(), failed = new java.util.HashSet<>();
+        private final java.util.Set<String> pending = new java.util.HashSet<>();
+        private final java.util.Map<String,String> failed = new java.util.HashMap<>();
         private java.util.Map<String,String> ids = java.util.Collections.emptyMap();
         private Uri tree;
         private java.util.concurrent.ExecutorService covers = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -141,16 +142,19 @@ final class Cinema {
         }
         private void requestCover(String path) {
             String id = ids.get(path);
-            if (tree == null || id == null || photos.get(path) != null || failed.contains(path) || !pending.add(path)) return;
+            if (tree == null || id == null || photos.get(path) != null || failed.containsKey(path) || !pending.add(path)) return;
             final Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, id);
             final int epoch = generation;
             final Context context = getContext().getApplicationContext();
             covers.execute(() -> {
-                Bitmap result = ZipPreview.load(context, document);
+                ZipPreview.Result result;
+                try { result=ZipPreview.load(context, document); }
+                catch(RuntimeException ex){result=new ZipPreview.Result(null,"Erro ao gerar prévia");}
+                final ZipPreview.Result outcome=result;
                 ui.post(() -> {
                     if (epoch != generation) return;
                     pending.remove(path);
-                    if (result == null) failed.add(path); else photos.put(path, result);
+                    if (outcome.photo == null) failed.put(path,outcome.message); else photos.put(path,outcome.photo);
                     notifyDataSetChanged();
                 });
             });
@@ -189,7 +193,7 @@ final class Cinema {
                 holder.name.setMaxLines(3); holder.name.setEllipsize(TextUtils.TruncateAt.END);
                 text.addView(holder.name);
                 holder.subtitle=new TextView(c); holder.subtitle.setTextColor(0xffad9da6); holder.subtitle.setTextSize(12);
-                holder.subtitle.setMaxLines(1); holder.subtitle.setEllipsize(TextUtils.TruncateAt.END);
+                holder.subtitle.setMaxLines(2); holder.subtitle.setEllipsize(TextUtils.TruncateAt.END);
                 LinearLayout.LayoutParams sub=new LinearLayout.LayoutParams(-1,-2); sub.topMargin=dp(c,5);
                 text.addView(holder.subtitle,sub);
                 outer.setTag(holder); recycled=outer;
@@ -198,7 +202,7 @@ final class Cinema {
             if(full==null) full="";
             int slash=full.lastIndexOf('/');
             holder.name.setText(full.substring(slash+1));
-            holder.subtitle.setText(failed.contains(full) ? "ZIP · Prévia indisponível" : photos.get(full) != null ? (slash>=0 ? "ZIP · "+full.substring(0,slash) : "Pacote de animações") : "Buscando prévia...");
+            holder.subtitle.setText(failed.containsKey(full) ? failed.get(full) : photos.get(full) != null ? (slash>=0 ? "ZIP · "+full.substring(0,slash) : "Pacote de animações") : "Buscando prévia...");
             holder.image.setSeed(full.hashCode());
             holder.image.setPhoto(photos.get(full));
             requestCover(full);

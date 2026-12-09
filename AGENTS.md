@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.5
+# Kuro Lyrics Android — 0.6
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -18,3 +18,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.4: usuário confirmou visual 0.3 e pediu fotos reais. Exceção limitada à regra de não extrair: leitura local de uma entrada de mídia por vez para miniatura, cópia privada temporária limitada e removida; nunca descompactar pacote inteiro ou alterar mídia original. Sem rede, IA ou mudança do atualizador. Miniaturas são imagens ou quadros reais do próprio ZIP, não capas oficiais. Cache em memória limitado, trabalho em background, fallback decorativo se não houver mídia compatível dentro do limite. 0.4 precisa de teste em aparelho.
 
 0.4: CI verde run 48297169903; teste do usuário mostrou Angel's Egg sem miniatura real e Cyberpunk com quadro preto. 0.5: seleção distribuída de clipes via ZipFile sobre descritor SAF quando disponível, fallback sequencial limitado, quatro posições de vídeo, filtro de quadro preto/uniforme, limites 96 MiB por mídia e 256 MiB por tentativa, miniaturas horizontais e status. Teste unitário FrameQuality no CI. Não foi possível confirmar a leitura dos ZIPs reais do usuário sem novo teste em aparelho.
+
+0.5: CI verde run 48298014389; usuário confirmou imagem real de Cyberpunk, Angel's Egg ainda sem prévia. 0.6: mais candidatos, imagens primeiro, alternativa de quadro-chave e cópia comprimida temporária (até 1 GiB e espaço livre verificado) somente se acesso direto e leitura sequencial falharem. Diagnóstico visível no cartão; limites por mídia 128 MiB e por estratégia 384 MiB. Não há acesso ao ZIP real para confirmar a causa; hipótese de formato ZIP/descritor/codec ou arquivo incompleto não é comprovada. Teste em dispositivo pendente.

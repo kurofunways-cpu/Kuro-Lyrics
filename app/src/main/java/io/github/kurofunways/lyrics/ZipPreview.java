@@ -20,54 +20,115 @@ import java.util.zip.ZipInputStream;
 
 /** Read-only, bounded sampling of archive media; no whole-archive extraction. */
 final class ZipPreview {
-    private static final long MAX_ENTRY = 96L * 1024 * 1024;
-    private static final long MAX_TOTAL = 256L * 1024 * 1024;
-    private static final int MAX_ATTEMPTS = 12;
-    static Bitmap load(Context context, Uri document) {
+    private static final long MAX_ENTRY = 128L * 1024 * 1024;
+    private static final long MAX_TOTAL = 384L * 1024 * 1024;
+    private static final long MAX_ZIP_COPY = 1024L * 1024 * 1024;
+    private static final int MAX_ATTEMPTS = 24;
+    static final class Result {
+        final Bitmap photo;
+        final String message;
+        Result(Bitmap photo, String message){this.photo=photo;this.message=message;}
+    }
+    private static final class Probe {
+        boolean indexed, readError, oversized, limited;
+        int media, attempted;
+        String reason(){
+            if(indexed && media==0) return "ZIP sem mídia compatível";
+            if(attempted==0 && oversized) return "Clipes acima do limite";
+            if(limited) return "Limite de leitura atingido";
+            if(!indexed && readError) return "ZIP incompleto ou ilegível";
+            if(attempted>0) return "Sem quadro válido (codec ou imagem escura)";
+            return "Prévia indisponível";
+        }
+    }
+    static Result load(Context context, Uri document) {
+        Probe probe=new Probe();
         try (ParcelFileDescriptor fd = context.getContentResolver().openFileDescriptor(document, "r")) {
             if (fd != null) {
                 try (ZipFile zip = new ZipFile("/proc/self/fd/" + fd.getFd())) {
-                    Bitmap result = randomAccess(context, zip);
-                    if (result != null || Thread.currentThread().isInterrupted()) return result;
-                    // Directory was readable; no need to re-read the same archive sequentially.
-                    return null;
+                    probe.indexed=true;
+                    Bitmap result = randomAccess(context, zip, probe);
+                    return new Result(result,result==null?probe.reason():null);
                 }
             }
-        } catch (Exception ex) { /* Non-seekable provider: use bounded sequential fallback. */ }
-        if (Thread.currentThread().isInterrupted()) return null;
-        return sequential(context, document);
+        } catch (Exception ex) { probe.readError=true; }
+        if(Thread.currentThread().isInterrupted()) return new Result(null,"Leitura cancelada");
+        Bitmap streamed=sequential(context,document,probe);
+        if(streamed!=null) return new Result(streamed,null);
+        if(Thread.currentThread().isInterrupted()) return new Result(null,"Leitura cancelada");
+        // Browser-built ZIPs may use STORED data descriptors unsupported by
+        // ZipInputStream. Stage only the compressed archive in bounded private cache.
+        File staged=null;
+        try{
+            long size=-1;
+            try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(document,"r")){
+                if(fd!=null) size=fd.getStatSize();
+            }
+            if(size<0){
+                try(android.database.Cursor cursor=context.getContentResolver().query(document,new String[]{android.provider.OpenableColumns.SIZE},null,null,null)){
+                    if(cursor!=null && cursor.moveToFirst() && !cursor.isNull(0)) size=cursor.getLong(0);
+                }
+            }
+            if(size<=0 || size>MAX_ZIP_COPY){
+                if(size>MAX_ZIP_COPY) return new Result(null,"ZIP grande demais para leitura alternativa");
+                return new Result(null,probe.reason());
+            }
+            if(context.getCacheDir().getUsableSpace()<size+MAX_ENTRY+64L*1024*1024)
+                return new Result(null,"Espaço insuficiente para prévia");
+            staged=File.createTempFile("zip-index-", ".zip",context.getCacheDir());
+            try(InputStream in=context.getContentResolver().openInputStream(document);FileOutputStream out=new FileOutputStream(staged)){
+                if(in==null) return new Result(null,"ZIP inacessível");
+                byte[] buffer=new byte[128*1024]; long copied=0; int n;
+                while((n=in.read(buffer))!=-1){
+                    if(Thread.currentThread().isInterrupted()) return new Result(null,"Leitura cancelada");
+                    if(n>size-copied || n>MAX_ZIP_COPY-copied) return new Result(null,"Tamanho do ZIP mudou");
+                    out.write(buffer,0,n);copied+=n;
+                }
+                if(copied!=size) return new Result(null,"ZIP incompleto");
+            }
+            Probe stagedProbe=new Probe();
+            try(ZipFile zip=new ZipFile(staged)){
+                stagedProbe.indexed=true;
+                Bitmap result=randomAccess(context,zip,stagedProbe);
+                return new Result(result,result==null?stagedProbe.reason():null);
+            }
+        }catch(java.util.zip.ZipException ex){return new Result(null,"ZIP inválido ou incompleto");}
+        catch(Exception ex){return new Result(null,"Falha na leitura do ZIP");}
+        finally{if(staged!=null) staged.delete();}
     }
     private static int kind(ZipEntry entry) {
         String name=entry.getName().toLowerCase(Locale.ROOT);
         String base=name.substring(name.lastIndexOf('/')+1);
         if(entry.isDirectory() || name.startsWith("__macosx/") || base.startsWith(".")) return 0;
         if(base.endsWith(".jpg") || base.endsWith(".jpeg") || base.endsWith(".png") || base.endsWith(".webp")) return 1;
-        if(base.endsWith(".mp4") || base.endsWith(".m4v") || base.endsWith(".webm") || base.endsWith(".mkv") || base.endsWith(".mov") || base.endsWith(".3gp")) return 2;
+        if(base.endsWith(".mp4") || base.endsWith(".m4v") || base.endsWith(".webm") || base.endsWith(".mkv") || base.endsWith(".mov") || base.endsWith(".3gp") || base.endsWith(".avi") || base.endsWith(".ts") || base.endsWith(".mpeg") || base.endsWith(".mpg")) return 2;
         return 0;
     }
-    private static Bitmap randomAccess(Context context, ZipFile zip) {
+    private static Bitmap randomAccess(Context context, ZipFile zip, Probe probe) {
         List<ZipEntry> videos = new ArrayList<>(), images = new ArrayList<>();
         Enumeration<? extends ZipEntry> entries=zip.entries();
         for(int i=0; i<50000 && entries.hasMoreElements(); i++){
             if(Thread.currentThread().isInterrupted()) return null;
             ZipEntry e=entries.nextElement();
-            if(e.getSize()<0 || e.getSize()>MAX_ENTRY) continue;
             int k=kind(e);
+            if(k!=0) probe.media++;
+            if(e.getSize()<0 || e.getSize()>MAX_ENTRY){if(k!=0)probe.oversized=true;continue;}
             if(k==1) images.add(e); else if(k==2) videos.add(e);
         }
         // Spread across the archive to avoid black intro/outro clips and skip oversized entries.
         List<ZipEntry> candidates = new ArrayList<>();
-        addSamples(candidates, videos, 9);
-        addSamples(candidates, images, 3);
+        addSamples(candidates, images, 6);
+        addSamples(candidates, videos, images.isEmpty()?MAX_ATTEMPTS:18);
         if(videos.isEmpty()) { candidates.clear(); addSamples(candidates,images,MAX_ATTEMPTS); }
         long[] remaining={MAX_TOTAL};
         for(ZipEntry e:candidates){
             if(Thread.currentThread().isInterrupted() || remaining[0]<=0) break;
-            if(e.getSize()>remaining[0]) continue;
+            if(e.getSize()>remaining[0]) {probe.limited=true;continue;}
+            probe.attempted++;
             try(InputStream in=zip.getInputStream(e)){
                 Bitmap photo=readMedia(context,in,kind(e),remaining);
                 if(photo!=null) return photo;
-            }catch(Exception ignored){ /* Try another clip. */ }
+            }catch(Exception ignored){probe.readError=true; /* Try another clip. */ }
         }
         return null;
     }
@@ -80,7 +141,7 @@ final class ZipPreview {
         int added=0;
         for(int index:indices){if(added++>=k) break; out.add(entries.get(index));}
     }
-    private static Bitmap sequential(Context context, Uri document){
+    private static Bitmap sequential(Context context, Uri document, Probe probe){
         try(InputStream raw=context.getContentResolver().openInputStream(document)){
             if(raw==null) return null;
             try(ZipInputStream zip=new ZipInputStream(new java.io.BufferedInputStream(raw))){
@@ -91,9 +152,11 @@ final class ZipPreview {
                     ZipEntry e=zip.getNextEntry();
                     if(e==null) break;
                     int type=kind(e);
-                    if(e.getSize()>remaining[0]) return null;
+                    if(type!=0) probe.media++;
+                    if(type!=0 && e.getSize()>MAX_ENTRY) probe.oversized=true;
+                    if(e.getSize()>remaining[0]) {probe.limited=true;return null;}
                     if(type!=0 && e.getSize()<=MAX_ENTRY){
-                        attempts++;
+                        attempts++; probe.attempted++;
                         try {
                             Bitmap frame=readMedia(context,zip,type,remaining);
                             if(frame!=null) return frame;
@@ -110,7 +173,7 @@ final class ZipPreview {
                     zip.closeEntry();
                 }
             }
-        }catch(Exception ignored){}
+        }catch(Exception ignored){probe.readError=true;}
         return null;
     }
     private static final class LimitException extends java.io.IOException {}
@@ -154,7 +217,7 @@ final class ZipPreview {
             int h=number(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
             // Avoid decoding giant full-resolution frames on Android 6/7.
             if(Build.VERSION.SDK_INT<27 && (w>4096 || h>4096)) return null;
-            for(double fraction:new double[]{.5,.75,.25,.9}){
+            for(double fraction:new double[]{.5,.75,.25,.9,.1}){
                 if(Thread.currentThread().isInterrupted()) return null;
                 long us=millis>0?(long)(millis*1000d*fraction):-1;
                 Bitmap frame=null;
@@ -163,6 +226,12 @@ final class ZipPreview {
                         float ratio=Math.min(1f,384f/Math.max(w,h));
                         frame=retriever.getScaledFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST,Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio)));
                     }else frame=retriever.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST);
+                    if(frame==null){
+                        if(Build.VERSION.SDK_INT>=27 && w>0 && h>0){
+                            float ratio=Math.min(1f,384f/Math.max(w,h));
+                            frame=retriever.getScaledFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio)));
+                        }else frame=retriever.getFrameAtTime(us,MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    }
                     Bitmap photo=usable(frame);
                     if(photo!=null) return photo;
                 }catch(RuntimeException ignored){if(frame!=null && !frame.isRecycled()) frame.recycle();}

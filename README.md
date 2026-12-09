@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.5
+# Kuro Lyrics Android — 0.6
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 6.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -18,3 +18,6 @@ Prévia local: usa uma imagem ou quadro de vídeo de uma entrada do ZIP, carrega
 
 ## Miniaturas 0.5
 Acesso aleatório ao ZIP quando o provedor permite, amostras distribuídas entre os clipes, até quatro quadros por vídeo, filtro de quadros pretos/uniformes. Limites: 96 MiB por entrada, 256 MiB lidos por tentativa, até 12 mídias. Fallback sequencial limitado para provedores sem acesso aleatório. Cartões com miniaturas horizontais e status de carregamento/falha. Sem alteração dos arquivos originais.
+
+## Miniaturas 0.6
+Mais candidatos, limite por mídia 128 MiB e total 384 MiB por estratégia de leitura. Se o provedor impedir acesso direto e a leitura sequencial falhar, tenta indexar uma cópia temporária do ZIP comprimido (até 1 GiB, com verificação de espaço), removida ao terminar. Motivo da falha exibido no cartão. Não modifica originais. A cópia não é descompactação integral.
