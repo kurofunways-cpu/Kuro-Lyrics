@@ -12,15 +12,16 @@ import java.security.MessageDigest;
 import java.util.Collections;
 
 final class SceneClassifier implements AutoCloseable {
-    private static final String SHA="44eece4fe5fe4e0359a88268a327adf758633a1aade3917690b952bef1501f96";
-    private static final String URL="https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/342fdf2f67aded64d138ff074745fb4a5d2bba5f/onnx/vision_model_quantized.onnx";
-    private static final long MAX_MODEL=100L*1024*1024;
+    private static final String SHA="1b8a7abf13d9b8368267df47501d523789c4aeae66b2296ad98483239dfa32eb";
+    private static final String URL="https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3/resolve/7c4015e3bfa5e29dcee87ba0e7897d1e7604922d/model.onnx";
+    private static final long MAX_MODEL=420L*1024*1024;
     interface Progress {void show(String text);}
     private final OrtEnvironment env;
     private final OrtSession session;
-    private final String[] labels;
-    private final float[][] vectors;
-    static File model(Context c){return new File(c.getFilesDir(),"clip-vision-b16.onnx");}
+    private final String inputName;
+    private final int size, outputs;
+    private final java.util.List<AnimeTags.Group> groups=new java.util.ArrayList<>();
+    static File model(Context c){return new File(c.getFilesDir(),"wd-convnext-v3.onnx");}
     static boolean installed(Context c){return model(c).isFile();}
     private static String hash(File file)throws Exception{
         MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -35,7 +36,7 @@ final class SceneClassifier implements AutoCloseable {
         if(target.isFile() && SHA.equals(hash(target))) return;
         if(target.exists())target.delete();
         if(c.getFilesDir().getUsableSpace()<MAX_MODEL+32L*1024*1024)throw new IOException("Espaço insuficiente para o modelo");
-        File temp=File.createTempFile("clip-",".part",c.getFilesDir());
+        File temp=File.createTempFile("anime-model-",".part",c.getFilesDir());
         HttpURLConnection conn=null;
         try{
             conn=(HttpURLConnection)new java.net.URL(URL).openConnection();
@@ -56,16 +57,18 @@ final class SceneClassifier implements AutoCloseable {
         }finally{if(conn!=null)conn.disconnect();temp.delete();}
     }
     SceneClassifier(Context c)throws Exception{
-        JSONArray list;
+        JSONObject config;
         try(InputStream in=c.getAssets().open("scene_labels.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);
-            list=new JSONArray(out.toString("UTF-8"));
+            config=new JSONObject(out.toString("UTF-8"));
         }
-        labels=new String[list.length()];vectors=new float[list.length()][512];
+        inputName=config.getString("input");size=config.getInt("size");outputs=config.getInt("outputs");
+        JSONArray list=config.getJSONArray("groups");
         for(int i=0;i<list.length();i++){
-            JSONObject row=list.getJSONObject(i);labels[i]=row.getString("label");
-            JSONArray v=row.getJSONArray("vector");if(v.length()!=512)throw new IOException("Modelo incompatível");
-            for(int j=0;j<512;j++)vectors[i][j]=(float)v.getDouble(j);
+            JSONObject row=list.getJSONObject(i);
+            JSONArray indices=row.getJSONArray("indexes");int[] positions=new int[indices.length()];
+            for(int j=0;j<positions.length;j++)positions[j]=indices.getInt(j);
+            groups.add(new AnimeTags.Group(row.getString("label"),(float)row.getDouble("threshold"),positions));
         }
         env=OrtEnvironment.getEnvironment();
         try(OrtSession.SessionOptions options=new OrtSession.SessionOptions()){
@@ -78,37 +81,26 @@ final class SceneClassifier implements AutoCloseable {
         Match(String label,float score){this.label=label;this.score=score;}
     }
     java.util.List<Match> classify(Bitmap image)throws Exception{
-        int side=Math.min(image.getWidth(),image.getHeight());
-        Bitmap crop=Bitmap.createBitmap(image,(image.getWidth()-side)/2,(image.getHeight()-side)/2,side,side);
-        Bitmap scaled=Bitmap.createScaledBitmap(crop,224,224,true);
-        int[] pixels=new int[224*224];scaled.getPixels(pixels,0,224,0,0,224,224);
-        if(scaled!=crop && scaled!=image)scaled.recycle();if(crop!=image)crop.recycle();
+        // Match upstream WD input: whole image, white square padding, NHWC BGR 0..255.
+        Bitmap canvasImage=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        int[] pixels=new int[size*size];
+        try{
+            android.graphics.Canvas canvas=new android.graphics.Canvas(canvasImage);
+            canvas.drawColor(Color.WHITE);
+            float scale=(float)size/Math.max(image.getWidth(),image.getHeight());
+            float w=image.getWidth()*scale,h=image.getHeight()*scale;
+            canvas.drawBitmap(image,null,new android.graphics.RectF((size-w)/2,(size-h)/2,(size+w)/2,(size+h)/2),new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
+            canvasImage.getPixels(pixels,0,size,0,0,size,size);
+        }finally{canvasImage.recycle();}
         float[] data=new float[3*pixels.length];
-        float[] mean={.48145466f,.4578275f,.40821073f},std={.26862954f,.26130258f,.27577711f};
-        for(int i=0;i<pixels.length;i++){
-            int p=pixels[i];data[i]=(Color.red(p)/255f-mean[0])/std[0];
-            data[i+pixels.length]=(Color.green(p)/255f-mean[1])/std[1];
-            data[i+2*pixels.length]=(Color.blue(p)/255f-mean[2])/std[2];
-        }
-        try(OnnxTensor tensor=OnnxTensor.createTensor(env,FloatBuffer.wrap(data),new long[]{1,3,224,224});
-            OrtSession.Result result=session.run(Collections.singletonMap("pixel_values",tensor))){
-            float[] x=((float[][])result.get("image_embeds").get().getValue())[0];
-            double norm=0;for(float v:x)norm+=v*v;norm=Math.sqrt(norm);
-            if(x.length!=512 || norm<=0 || !Double.isFinite(norm))return Collections.singletonList(new Match("Indefinido",0));
-            java.util.ArrayList<Match> ranked=new java.util.ArrayList<>();
-            for(int i=0;i<labels.length;i++){
-                float dot=0;for(int j=0;j<x.length;j++)dot+=x[j]*vectors[i][j]/norm;
-                ranked.add(new Match(labels[i],dot));
-            }
-            ranked.sort((a,b)->Float.compare(b.score,a.score));
-            java.util.ArrayList<Match> selected=new java.util.ArrayList<>();
-            float top=ranked.get(0).score;
-            for(Match m:ranked){
-                if(selected.size()>=3)break;
-                if(m.score>=.19f && m.score>=top-.025f)selected.add(m);
-            }
-            if(selected.isEmpty())selected.add(new Match("Indefinido",top));
-            return selected;
+        for(int i=0;i<pixels.length;i++){data[i*3]=Color.blue(pixels[i]);data[i*3+1]=Color.green(pixels[i]);data[i*3+2]=Color.red(pixels[i]);}
+        try(OnnxTensor tensor=OnnxTensor.createTensor(env,FloatBuffer.wrap(data),new long[]{1,size,size,3});
+            OrtSession.Result result=session.run(Collections.singletonMap(inputName,tensor))){
+            float[] scores=((float[][])result.get(0).getValue())[0];
+            if(scores.length!=outputs)throw new IOException("Modelo e tags incompatíveis");
+            java.util.List<Match> matches=new java.util.ArrayList<>();
+            for(AnimeTags.Hit hit:AnimeTags.select(groups,scores))matches.add(new Match(hit.label,hit.score));
+            return matches;
         }
     }
     @Override public void close()throws OrtException{session.close();}

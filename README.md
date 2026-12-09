@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.10
+# Kuro Lyrics Android — 0.11
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -33,3 +33,6 @@ Toque numa cena analisada para abrir o clipe original no player interno, começa
 
 ## 0.10
 CLIP B/16 quantizado (novo download ~88 MB), até oito quadros, categorias adicionais, até três rótulos por quadro, incerteza explícita. Não há validação de precisão em animes reais. Exclusão direta no player: autorizar novamente a pasta com escrita, reconstruir ZIP sem a entrada selecionada, verificar CRC de todas as demais, gravar e verificar substituto antes de renomear original para backup; remove backup após sucesso. Provedores sem criação/renomeação/exclusão não suportam edição. Exige espaço livre e ZIP até 2 GiB para cópia original; ZIP reconstruído pode crescer por usar STORED. Em falha de restauração, backup .bak fica na pasta para recuperação manual. Sem lixeira de uma hora nesta versão. Índice remove todas as linhas do clipe após sucesso.
+
+## 0.11 — IA de anime
+WD ConvNext Tagger v3 (SmilingWolf, Apache-2.0, revisão 7c4015e3bfa5e29dcee87ba0e7897d1e7604922d, SHA-256 1b8a7abf13d9b8368267df47501d523789c4aeae66b2296ad98483239dfa32eb), download inicial de cerca de 395 MB. Análise offline de imagens de anime via tags gerais permitidas, mapeadas por limiar independente; não usa rating nem identificação de personagem. Imagem completa com padding branco e BGR NHWC conforme código upstream. Um cartão por clipe com categorias agrupadas, filtros por categoria e melhor instante correspondente. Índices CLIP anteriores são exibidos com aviso; reanálise substitui. Não inferir morte por olhos fechados, sangue por cor vermelha, fantasia por estilo, luta por arma. Até 8 quadros: não é modelo temporal de vídeo; pode perder ações e confundir cenas. Teste CI de inferência e seleção de tags, não valida precisão nem desempenho no aparelho. Modelo: https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3

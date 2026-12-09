@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.10
+# Kuro Lyrics Android — 0.11
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -28,3 +28,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.8: minSdk ajustado para 24 (Android 7.0) devido ao ONNX Runtime; run 48301531984 verde, usuário mostrou análise Angel's Egg com 9 mídias e 13 cenas, classificação ainda experimental. 0.9: toque na cena abre player interno no instante indexado, controles, retorno à análise e visualização de imagens. ClipCopy extrai somente a entrada exata para cache privado, limite 128 MiB, CRC e tamanho conferidos; fallback comprimido até 2 GiB. Nenhuma alteração ao original. Mantém índice 0.8 e modelo; novo teste unitário ClipCopy no CI. Reprodução depende do codec e precisa de validação no celular.
 
 0.10: usuário pediu IA melhor e exclusão imediata sem confirmação. CLIP B/16 quantizado offline, mais categorias, até oito quadros e até três rótulos por quadro; precisão ainda não medida. Exceção explícita à regra de não modificar ZIP: botão excluir no player, reconstrói e valida arquivo antes de trocar nomes, preserva backup em falha. Requer nova seleção de pasta com escrita. Sem lixeira de 1h nesta versão (opcional), não promete exclusão segura física. Testes de reconstrução no CI; SAF e modelo em aparelho pendentes.
+
+0.10: CI verde run 48304457620. Usuário mostrou clipe com mãos duplicado em Mãos/Fantasia, pediu IA específica. 0.11: WD ConvNext Tagger v3 oficial, revisão e SHA fixos, download ~395 MB, local; tags gerais permitidas e limiares independentes, sem categoria genérica Fantasia. Agrupamento por arquivo e melhor instante por filtro, aviso para índices antigos. Preserva player/exclusão. Até 8 amostras e sem análise temporal verdadeira; ações/emocões podem falhar. Não alegar ganho de precisão sem benchmark real. Testes CI de formato, inferência e seleção; validar memória/velocidade em aparelho.

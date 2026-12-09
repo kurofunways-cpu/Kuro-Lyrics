@@ -20,7 +20,7 @@ final class SceneIndex {
         final JSONArray rows=new JSONArray();
         int total, scanned, skipped;
         boolean limited;
-        JSONObject json()throws JSONException{return new JSONObject().put("rows",rows).put("total",total).put("scanned",scanned).put("skipped",skipped).put("limited",limited);}
+        JSONObject json()throws JSONException{return new JSONObject().put("engine","wd-convnext-v3").put("rows",rows).put("total",total).put("scanned",scanned).put("skipped",skipped).put("limited",limited);}
     }
     static int kind(ZipEntry e){
         if(e.isDirectory())return 0;
@@ -121,7 +121,15 @@ final class SceneIndex {
             if(!FrameQuality.accept(samples))return;
             java.util.List<SceneClassifier.Match> matches=model.classify(frame);
             java.util.List<SceneClassifier.Match> fresh=new java.util.ArrayList<>();
-            for(SceneClassifier.Match match:matches)if(used.add(match.label))fresh.add(match);
+            for(SceneClassifier.Match match:matches){
+                if("Indefinido".equals(match.label) && !used.isEmpty())continue;
+                if(!used.contains(match.label)){fresh.add(match);continue;}
+                for(int i=report.rows.length()-1;i>=0;i--){
+                    JSONObject prior=report.rows.getJSONObject(i);
+                    if(!entry.equals(prior.optString("entry")))break;
+                    if(match.label.equals(prior.optString("category")) && match.score>prior.optDouble("score",0)+.03){fresh.add(match);break;}
+                }
+            }
             if(fresh.isEmpty())return;
             if(output.getUsableSpace()<32L*1024*1024)throw new IOException("Espaço insuficiente");
             String name=String.format(Locale.ROOT,"%05d.jpg",report.rows.length());
@@ -129,7 +137,10 @@ final class SceneIndex {
             Bitmap small=Bitmap.createScaledBitmap(frame,Math.max(1,Math.round(frame.getWidth()*scale)),Math.max(1,Math.round(frame.getHeight()*scale)),true);
             try(FileOutputStream out=new FileOutputStream(new File(output,name))){if(!small.compress(Bitmap.CompressFormat.JPEG,80,out))throw new IOException("Falha ao salvar prévia");}
             finally{if(small!=frame)small.recycle();}
-            for(SceneClassifier.Match match:fresh)report.rows.put(new JSONObject().put("entry",entry).put("ms",ms).put("category",match.label).put("thumb",name).put("score",match.score));
+            for(SceneClassifier.Match match:fresh){
+                used.add(match.label);
+                report.rows.put(new JSONObject().put("entry",entry).put("ms",ms).put("category",match.label).put("thumb",name).put("score",match.score));
+            }
         }finally{if(frame!=null && !frame.isRecycled())frame.recycle();}
     }
 }

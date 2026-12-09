@@ -1,73 +1,70 @@
-import hashlib, json, pathlib, tempfile, urllib.request
+import csv, hashlib, json, pathlib, tempfile, urllib.request
 import numpy as np
 import onnxruntime as ort
-from tokenizers import Tokenizer
 
-BASE="https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/342fdf2f67aded64d138ff074745fb4a5d2bba5f/"
-VISION_SHA="44eece4fe5fe4e0359a88268a327adf758633a1aade3917690b952bef1501f96"
-LABELS = {
-    "Romance": ["a romantic anime scene, a loving couple together", "an affectionate embrace between two anime characters"],
-    "Ação": ["anime action scene, a battle or martial arts fight", "anime characters fighting and attacking"],
-    "Sangue": ["an anime scene with visible blood or a bleeding injury", "blood stains in an animated scene"],
-    "Choro": ["an anime character crying with tears running down the face", "a person sobbing with tears"],
-    "Tristeza": ["a sad distressed anime character with a sorrowful expression", "a melancholy anime scene of grief"],
-    "Fogo": ["an anime scene of visible flames and burning fire", "a fire or fiery explosion"],
-    "Morte": ["an anime scene depicting a character lying lifeless or a funeral", "a tragic death scene in animation"],
-    "Beijo": ["two anime characters kissing on the lips", "a romantic kiss between anime characters"],
-    "Dança": ["anime characters dancing to music", "an animated dance performance"],
-    "Praia / piscina": ["anime characters swimming or wearing ordinary swimwear at the beach", "an animated pool or beach scene"],
-    "Alegria": ["a happy smiling anime character", "anime characters laughing joyfully"],
-    "Raiva": ["an angry anime character shouting", "an animated character with a furious expression"],
-    "Medo": ["a frightened anime character with a fearful expression", "an anime horror scene of fear"],
-    "Chuva": ["rain falling in an anime scene", "an anime character in a rainy street"],
-    "Natureza": ["a landscape in anime, trees mountains or a forest", "an animated natural landscape"],
-    "Cidade": ["anime city streets and buildings", "an animated urban skyline"],
-    "Conversando": ["anime characters talking to one another", "a dialogue scene between anime characters"],
-    "Abraço": ["two anime characters hugging each other", "an animated embrace"],
-    "Céu": ["an anime sky with clouds and atmospheric scenery", "a wide shot of the sky at sunset"],
-    "Noite": ["a nighttime anime scene", "a dark nighttime city or landscape"],
-    "Personagem": ["a close-up of an anime character standing still", "a portrait of an animated character"],
-    "Mãos": ["close-up of hands in anime", "an animated hand gesture"],
-    "Objetos": ["an anime close-up of an object or artifact", "a still life of objects in an animated film"],
-    "Caminhando": ["anime character walking along a road", "an animated character walking"],
-    "Correndo": ["anime character running or sprinting", "a chase scene with a running character"],
-    "Água": ["water, ocean, lake or waves in an anime scene", "an animated water landscape"],
-    "Luz": ["a glowing light, luminous magic or light rays in anime", "an animated scene of light and shadows"],
-    "Veículos": ["a vehicle, car, train or spaceship in anime", "an animated vehicle scene"],
-    "Fantasia": ["surreal fantasy imagery in an animated film", "a mysterious supernatural anime scene"],
-    "Interior": ["an anime scene inside a room or building", "animated indoor scenery"],
-    "Silêncio": ["a quiet still anime landscape or contemplative character", "a peaceful atmospheric animated scene"]
+BASE="https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3/resolve/7c4015e3bfa5e29dcee87ba0e7897d1e7604922d/"
+SHA="1b8a7abf13d9b8368267df47501d523789c4aeae66b2296ad98483239dfa32eb"
+# Explicit visible features only. Do not equate weapons with fighting,
+# closed eyes with death, blushing with romance, or red color with blood.
+GROUPS={
+ "Mãos": (.45, ["hands", "hand_focus", "clasped_hands", "own_hands_together", "hands_together", "hand_up", "hand_holding", "holding_hands", "praying"]),
+ "Sangue": (.55, ["blood", "blood_on_face", "blood_on_clothes", "blood_on_hands", "blood_splatter", "bleeding"]),
+ "Choro": (.45, ["tears", "crying", "tearing_up", "crying_with_eyes_open", "crying_with_eyes_closed"]),
+ "Tristeza": (.45, ["sad", "sadness", "depressed"]),
+ "Fogo": (.45, ["fire", "flame", "flames", "burning", "on_fire"]),
+ "Explosão": (.45, ["explosion"]),
+ "Morte": (.65, ["dead", "corpse", "dead_body", "death"]),
+ "Beijo": (.55, ["kiss", "kissing", "kiss_on_lips", "kissing_on_lips"]),
+ "Romance": (.55, ["holding_hands", "kiss", "kissing", "kiss_on_lips", "kissing_on_lips"]),
+ "Abraço": (.50, ["hug", "hugging", "embrace", "hug_from_behind"]),
+ "Ação": (.55, ["fighting", "battle", "combat", "punching", "kicking"]),
+ "Armas": (.50, ["weapon", "sword", "gun", "holding_weapon"]),
+ "Dança": (.55, ["dancing", "dance"]),
+ "Alegria": (.45, ["smile", "laughing", "happy", "grin"]),
+ "Raiva": (.50, ["angry", "anger", "furious"]),
+ "Medo": (.50, ["scared", "fear", "terrified"]),
+ "Chuva": (.45, ["rain", "raining"]),
+ "Céu": (.45, ["sky", "cloud", "blue_sky", "cloudy_sky", "sunset"]),
+ "Noite": (.45, ["night", "night_sky", "starry_sky"]),
+ "Natureza": (.45, ["tree", "forest", "mountain", "grass", "flower", "landscape", "scenery"]),
+ "Cidade": (.45, ["city", "cityscape", "building", "street", "skyscraper"]),
+ "Água": (.45, ["water", "ocean", "sea", "river", "lake", "waves"]),
+ "Praia / piscina": (.50, ["beach", "pool", "swimming_pool", "swimming"]),
+ "Caminhando": (.50, ["walking"]),
+ "Correndo": (.50, ["running", "sprinting"]),
+ "Veículos": (.45, ["car", "motor_vehicle", "train", "airplane", "spaceship", "motorcycle"]),
+ "Interior": (.50, ["indoors", "room"]),
+ "Personagem": (.65, ["solo", "1girl", "1boy", "multiple_boys", "multiple_girls", "portrait", "face"]),
+ "Olhos": (.50, ["eye_focus", "eyes", "close-up_eyes"]),
+ "Comida": (.50, ["food", "eating"]),
+ "Sono": (.60, ["sleeping"]),
+ "Música": (.50, ["musical_instrument", "guitar", "piano", "microphone"]),
+ "Neve": (.45, ["snow", "snowing"]),
 }
-def download(name, target):
-    urllib.request.urlretrieve(BASE+name,target)
-def normalize(x):
-    return x/np.maximum(np.linalg.norm(x,axis=-1,keepdims=True),1e-12)
-
 with tempfile.TemporaryDirectory() as tmp:
     tmp=pathlib.Path(tmp)
-    download("tokenizer.json",tmp/"tokenizer.json")
-    download("onnx/text_model_quantized.onnx",tmp/"text.onnx")
-    tokenizer=Tokenizer.from_file(str(tmp/"tokenizer.json"))
-    tokenizer.enable_truncation(max_length=77)
-    tokenizer.enable_padding(length=77,pad_id=49407,pad_token="<|endoftext|>")
-    sess=ort.InferenceSession(str(tmp/"text.onnx"),providers=["CPUExecutionProvider"])
-    embeddings=[]
-    for label, prompts in LABELS.items():
-        enc=tokenizer.encode_batch(prompts)
-        ids=np.asarray([e.ids for e in enc],dtype=np.int64)
-        mask=np.asarray([e.attention_mask for e in enc],dtype=np.int64)
-        values={"input_ids":ids,"attention_mask":mask,"position_ids":np.broadcast_to(np.arange(77,dtype=np.int64),ids.shape).copy()}
-        feed={i.name:values[i.name].astype(np.int32 if i.type=="tensor(int32)" else np.int64) for i in sess.get_inputs()}
-        out=sess.run(["text_embeds"],feed)[0]
-        vector=normalize(normalize(out).mean(axis=0))
-        assert vector.shape==(512,) and np.isfinite(vector).all()
-        embeddings.append({"label":label,"vector":vector.tolist()})
-    download("onnx/vision_model_quantized.onnx",tmp/"vision.onnx")
-    assert hashlib.sha256((tmp/"vision.onnx").read_bytes()).hexdigest()==VISION_SHA
-    vision=ort.InferenceSession(str(tmp/"vision.onnx"),providers=["CPUExecutionProvider"])
-    out=vision.run(["image_embeds"],{"pixel_values":np.zeros((1,3,224,224),dtype=np.float32)})[0]
-    assert out.shape==(1,512) and np.isfinite(out).all()
+    urllib.request.urlretrieve(BASE+"selected_tags.csv",tmp/"tags.csv")
+    urllib.request.urlretrieve(BASE+"model.onnx",tmp/"model.onnx")
+    with (tmp/"model.onnx").open("rb") as file:
+        assert hashlib.file_digest(file,"sha256").hexdigest()==SHA
+    with (tmp/"tags.csv").open(encoding="utf-8-sig",newline="") as file:
+        rows=list(csv.DictReader(file))
+    general={r["name"]:i for i,r in enumerate(rows) if r["category"]=="0"}
+    groups=[]
+    for label,(threshold,tags) in GROUPS.items():
+        indexes=[general[t] for t in tags if t in general]
+        if indexes: groups.append({"label":label,"threshold":threshold,"indexes":indexes})
+        else: print("No matching tag; unsupported category:",label)
+    assert len(groups)>=24, "Tag vocabulary mismatch"
+    assert {"Mãos","Sangue","Choro","Beijo","Fogo"} <= {g["label"] for g in groups}
+    sess=ort.InferenceSession(str(tmp/"model.onnx"),providers=["CPUExecutionProvider"])
+    inp=sess.get_inputs()[0]
+    _,h,w,ch=inp.shape
+    assert h==w and ch==3 and isinstance(h,int)
+    out=sess.run(None,{inp.name:np.full((1,h,w,3),255,dtype=np.float32)})[0]
+    assert out.shape==(1,len(rows)) and np.isfinite(out).all()
+    assert out.min()>=0 and out.max()<=1
     asset=pathlib.Path("app/src/main/assets")
     asset.mkdir(parents=True,exist_ok=True)
-    (asset/"scene_labels.json").write_text(json.dumps(embeddings,ensure_ascii=False),encoding="utf-8")
-    print("CLIP text embeddings and vision inference validated:",len(embeddings),"categories")
+    (asset/"scene_labels.json").write_text(json.dumps({"input":inp.name,"size":h,"outputs":len(rows),"groups":groups},ensure_ascii=False),encoding="utf-8")
+    print("WD ConvNext v3 inference and category mapping validated:",h,len(rows),len(groups))

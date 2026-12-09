@@ -40,8 +40,8 @@ public final class AnalysisActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         Button back=Cinema.button(this,"‹  Voltar à biblioteca",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->finish());
         TextView title=new TextView(this);title.setText(name==null?"Análise de cenas":name);title.setTextColor(Color.WHITE);title.setTextSize(21);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setPadding(0,dp(16),0,dp(8));root.addView(title);
-        status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setText("Análise experimental por IA local. Até 8 quadros por vídeo; categorias são estimativas.");root.addView(status);
-        start=Cinema.button(this,SceneClassifier.installed(this)?"Analisar ZIP":"Baixar novo modelo (~88 MB) e analisar",true);root.addView(start,new LinearLayout.LayoutParams(-1,dp(52)));start.setOnClickListener(v->begin());
+        status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setText("IA especializada em imagens de anime, offline. Até 8 quadros por vídeo; categorias são estimativas.");root.addView(status);
+        start=Cinema.button(this,SceneClassifier.installed(this)?"Analisar ZIP":"Baixar IA de anime (~395 MB)",true);root.addView(start,new LinearLayout.LayoutParams(-1,dp(52)));start.setOnClickListener(v->begin());
         filter=new Spinner(this);root.addView(filter,new LinearLayout.LayoutParams(-1,dp(48)));
         list=new ListView(this);list.setDividerHeight(dp(5));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setOnItemClickListener((parent,view,position,id)->{
@@ -93,7 +93,7 @@ public final class AnalysisActivity extends Activity {
             catch(Exception|LinkageError ex){post(Thread.currentThread().isInterrupted()?"Análise cancelada.":("Falha: "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage())));}
             finally{
                 if(staged!=null)delete(staged);
-                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){busy=false;start.setEnabled(true);start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar novo modelo (~88 MB) e analisar");}});
+                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){busy=false;start.setEnabled(true);start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar IA de anime (~395 MB)");}});
             }
         });
     }
@@ -106,20 +106,47 @@ public final class AnalysisActivity extends Activity {
                 byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
                 JSONObject data=new JSONObject(out.toString("UTF-8"));rows=data.getJSONArray("rows");
                 status.setText(data.getInt("scanned")+" / "+data.getInt("total")+" mídias analisadas · "+rows.length()+" cenas · "+data.getInt("skipped")+" sem resultado"+(data.optBoolean("limited")?" · limite atingido":"")+"\nCategorias sugeridas, não verificadas.");
-                start.setText("Analisar novamente");
+                start.setText(SceneClassifier.installed(this)?"Analisar novamente":"Baixar IA de anime (~395 MB)");
+                if(!"wd-convnext-v3".equals(data.optString("engine")))status.append("\nResultado antigo (CLIP). Analise novamente com a IA de anime.");
             }catch(Exception ex){status.setText("Não foi possível abrir o índice anterior.");}
         }
-        TreeMap<String,Integer> counts=new TreeMap<>();
-        for(int i=0;i<rows.length();i++){String c=rows.optJSONObject(i).optString("category");counts.put(c,counts.containsKey(c)?counts.get(c)+1:1);}
+        TreeMap<String,Set<String>> counts=new TreeMap<>();
+        Map<String,Map<String,JSONObject>> grouped=groupedRows();
+        for(Map.Entry<String,Map<String,JSONObject>> entry:grouped.entrySet())
+            for(String c:entry.getValue().keySet())counts.computeIfAbsent(c,k->new HashSet<>()).add(entry.getKey());
         categories.clear();categories.add("Todas");categories.addAll(counts.keySet());
-        ArrayList<String> labels=new ArrayList<>();labels.add("Todas ("+rows.length()+")");
-        for(String c:counts.keySet())labels.add(c+" ("+counts.get(c)+")");
+        ArrayList<String> labels=new ArrayList<>();labels.add("Todas ("+grouped.size()+")");
+        for(String c:counts.keySet())labels.add(c+" ("+counts.get(c).size()+")");
         ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);filter.setAdapter(options);showRows(0);
+    }
+    private Map<String,Map<String,JSONObject>> groupedRows(){
+        Map<String,Map<String,JSONObject>> grouped=new LinkedHashMap<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+            String name=row.optString("entry"),category=row.optString("category");
+            Map<String,JSONObject> byTag=grouped.computeIfAbsent(name,k->new LinkedHashMap<>());
+            JSONObject previous=byTag.get(category);
+            if(previous==null||row.optDouble("score",0)>previous.optDouble("score",0))byTag.put(category,row);
+        }
+        for(Map<String,JSONObject> tags:grouped.values())if(tags.size()>1){tags.remove("Indefinido");tags.remove("Outros");}
+        return grouped;
     }
     private void showRows(int position){
         if(position<0||position>=categories.size())return;
         ArrayList<JSONObject> visible=new ArrayList<>();
-        for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&(position==0||categories.get(position).equals(row.optString("category"))))visible.add(row);}
+        for(Map<String,JSONObject> tags:groupedRows().values()){
+            if(tags.isEmpty())continue;
+            List<JSONObject> ranked=new ArrayList<>(tags.values());
+            ranked.sort((x,y)->Double.compare(y.optDouble("score",0),x.optDouble("score",0)));
+            JSONObject best=position==0?ranked.get(0):tags.get(categories.get(position));
+            if(best==null)continue;
+            try{
+                JSONObject card=new JSONObject(best.toString());
+                ArrayList<String> names=new ArrayList<>();
+                for(JSONObject row:ranked)names.add(row.optString("category"));
+                card.put("displayCategories",android.text.TextUtils.join(" · ",names));visible.add(card);
+            }catch(JSONException ignored){}
+        }
         list.setAdapter(new ArrayAdapter<JSONObject>(this,android.R.layout.simple_list_item_1,visible){
             @Override public View getView(int pos,View recycled,ViewGroup parent){
                 JSONObject row=getItem(pos);
@@ -128,7 +155,7 @@ public final class AnalysisActivity extends Activity {
                 String thumb=row.optString("thumb");if(thumb.matches("[0-9]+\\.jpg"))img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(new File(directory,thumb).getPath()));
                 card.addView(img,new LinearLayout.LayoutParams(dp(96),dp(64)));
                 TextView text=new TextView(AnalysisActivity.this);text.setTextColor(Color.WHITE);text.setTextSize(13);text.setPadding(dp(10),0,0,0);long ms=row.optLong("ms",-1);
-                text.setText(row.optString("category")+"\n"+row.optString("entry")+(ms<0?"":String.format(Locale.ROOT," · %d:%02d",ms/60000,(ms/1000)%60)));
+                text.setText(row.optString("displayCategories",row.optString("category"))+"\n"+row.optString("entry")+(ms<0?"":String.format(Locale.ROOT," · %d:%02d",ms/60000,(ms/1000)%60)));
                 text.setMaxLines(5);card.addView(text,new LinearLayout.LayoutParams(0,-2,1));
                 TextView action=new TextView(AnalysisActivity.this);action.setText(row.optString("entry").toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp)$")?"Ver":"▶");
                 action.setTextColor(0xfff6a0a8);action.setTextSize(20);action.setPadding(dp(8),0,dp(4),0);
