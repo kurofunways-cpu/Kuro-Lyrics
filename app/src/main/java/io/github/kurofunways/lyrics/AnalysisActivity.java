@@ -35,6 +35,7 @@ public final class AnalysisActivity extends Activity {
     private String currentFilter="Todas";
     private final Set<String> knownEntries=new LinkedHashSet<>();
     private ArrayAdapter<JSONObject> cardAdapter;
+    private String playbackId;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -73,6 +74,17 @@ public final class AnalysisActivity extends Activity {
             intent.putExtra("entry",row.optString("entry"));
             intent.putExtra("positionMs",row.optLong("ms",-1));
             intent.putExtra("parentUri",getIntent().getStringExtra("parentUri"));
+            ArrayList<String> sequence=new ArrayList<>();
+            for(int i=0;i<cardAdapter.getCount();i++){
+                JSONObject card=cardAdapter.getItem(i);
+                if(card!=null&&!pending.contains(card.optString("entry")))sequence.add(card.optString("entry"));
+            }
+            PlaybackSession.close(playbackId);
+            playbackId=PlaybackSession.open(sequence,row.optString("entry"),new PlaybackSession.Owner(){
+                public void delete(String entry){enqueueDelete(entry);}
+                public Uri document(){return document;}
+            });
+            intent.putExtra("playbackId",playbackId);
             startActivityForResult(intent,21);
         });
         list.setOnItemLongClickListener((parent,view,position,id)->{
@@ -326,8 +338,12 @@ public final class AnalysisActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
-        if(requestCode!=21||resultCode!=RESULT_OK||data==null)return;
-        String removed=data.getStringExtra("deleteEntry");
+        if(requestCode!=21)return;
+        PlaybackSession.close(playbackId);playbackId=null;
+        if(resultCode!=RESULT_OK||data==null)return;
+        enqueueDelete(data.getStringExtra("deleteEntry"));
+    }
+    private void enqueueDelete(String removed){
         if(removed==null||removed.isEmpty()||!pending.add(removed))return;
         deleteQueue.add(removed);
         refreshRows();updateControls();drainDeletes();
@@ -395,5 +411,5 @@ public final class AnalysisActivity extends Activity {
         if(!pending.isEmpty()){Toast.makeText(this,"As exclusões continuam na fila. Você pode navegar ou cancelar a análise.",Toast.LENGTH_SHORT).show();return;}
         super.onBackPressed();
     }
-    @Override protected void onDestroy(){if(editing)worker.shutdown();else{if(task!=null)task.cancel(true);worker.shutdownNow();}super.onDestroy();}
+    @Override protected void onDestroy(){PlaybackSession.close(playbackId);if(editing)worker.shutdown();else{if(task!=null)task.cancel(true);worker.shutdownNow();}super.onDestroy();}
 }

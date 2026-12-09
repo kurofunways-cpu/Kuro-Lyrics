@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.13
+# Kuro Lyrics Android — 0.14
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -42,3 +42,6 @@ Mantém WD ConvNext. Modo profundo opcional baixa R3D-18 Kinetics-400 (aprox. 12
 
 ## 0.13 — navegação durante análise e edição
 Resultados progressivos: nomes aparecem assim que o ZIP é enumerado, miniaturas/categorias atualizam por clipe, cartão pode ser aberto durante a análise. Exclusão sem confirmação retorna imediatamente ao navegador, oculta entrada pendente e entra na fila serial. Durante análise, a escrita aguarda conclusão ou cancelamento para não alterar arquivo aberto pela IA; análise pula entradas pendentes quando possível. Enquanto a fila grava, pode rolar/abrir outros clipes; leitura é brevemente serializada com a troca de nomes do ZIP e URIs atualizadas. Falhas devolvem cartão e exibem erro; backup excepcional é informado. Fila em memória enquanto tela ativa, sem garantia se processo for encerrado; voltar à biblioteca bloqueado apenas enquanto existem exclusões pendentes. Não inicia nova análise durante escrita. Mantém posição de rolagem e filtro nas atualizações. Correções manuais indisponíveis durante análise/edição para evitar perder alterações.
+
+## 0.14 — Player por gestos
+Deslize para cima ou baixo na área do vídeo para próximo/anterior; botões equivalentes. Sequência é uma fotografia da lista filtrada ao abrir o player, sem mudanças de ordem durante análise. Próximos clipes começam do início. Exclusão direta solicita a fila existente e avança sem fechar player; se último, volta ao anterior; se vazio, retorna à lista. Não altera regras de gravação do ZIP. Cache do clipe anterior liberado e tarefas antigas canceladas; cada clipe ainda precisa ser preparado, não há pré-carregamento. Sessão em memória; após morte do processo, player individual e retorno à lista. Testes unitários da sequência, gestos e reprodução dependem de validação no aparelho.

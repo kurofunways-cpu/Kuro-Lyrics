@@ -46,6 +46,8 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.AnimeTagsTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ActionEvidence.java tests/ActionEvidenceTest.java
           java -cp test-classes io.github.kurofunways.lyrics.ActionEvidenceTest
+          javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ClipSequence.java tests/ClipSequenceTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.ClipSequenceTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

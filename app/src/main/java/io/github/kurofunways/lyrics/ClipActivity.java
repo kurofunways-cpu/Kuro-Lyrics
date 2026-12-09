@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -21,20 +22,25 @@ public final class ClipActivity extends Activity {
     private VideoView video;
     private MediaController controller;
     private FrameLayout stage;
-    private TextView status;
-    private Button play, replay;
-    private boolean ready, resumed;
+    private TextView status,title,counter;
+    private Button play,replay,remove,previous,next;
+    private LinearLayout controls;
+    private boolean ready,resumed;
     private long position;
+    private int generation;
+    private String entry;
+    private Uri document;
+    private PlaybackSession session;
+    private float downX,downY;
+    private boolean tracking,swiping;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        Uri document=getIntent().getData();
-        String entry=getIntent().getStringExtra("entry");
-        if(document==null || entry==null || entry.isEmpty()){finish();return;}
+        document=getIntent().getData();
+        session=PlaybackSession.get(getIntent().getStringExtra("playbackId"));
+        entry=session==null?(state==null?getIntent().getStringExtra("entry"):state.getString("entry")):session.sequence.current();
+        if(document==null||entry==null||entry.isEmpty()){finish();return;}
         position=state==null?Math.max(0,getIntent().getLongExtra("positionMs",0)):state.getLong("position",0);
-        String lower=entry.toLowerCase(Locale.ROOT);
-        boolean image=lower.matches(".*\\.(jpg|jpeg|png|webp)$");
-        if(!image && !lower.matches(".*\\.(mp4|m4v|mkv|mov|webm|avi|3gp|ts|mpeg|mpg)$")){finish();return;}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Cinema.BACKGROUND);
         root.setPadding(dp(16),dp(12),dp(16),dp(12));
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -43,45 +49,111 @@ public final class ClipActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(root);root.requestApplyInsets();
-        Button back=Cinema.button(this,"‹  Voltar à análise",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(48)));back.setOnClickListener(v->finish());
-        TextView title=new TextView(this);title.setText(entry);title.setTextSize(18);title.setTextColor(Color.WHITE);title.setMaxLines(3);title.setPadding(0,dp(12),0,dp(8));root.addView(title);
-        stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
-        status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setText("Preparando "+(image?"imagem":"clipe")+"...");status.setPadding(0,dp(10),0,dp(10));root.addView(status);
-        if(!image){
-            LinearLayout controls=new LinearLayout(this);root.addView(controls,new LinearLayout.LayoutParams(-1,dp(50)));
-            play=Cinema.button(this,"Reproduzir",true);play.setEnabled(false);controls.addView(play,new LinearLayout.LayoutParams(0,-1,1));
-            replay=Cinema.button(this,"Desde o início",false);replay.setEnabled(false);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-1,1);rp.leftMargin=dp(8);controls.addView(replay,rp);
-            play.setOnClickListener(v->{if(!ready)return;if(video.isPlaying()){video.pause();play.setText("Reproduzir");}else{video.start();play.setText("Pausar");}});
-            replay.setOnClickListener(v->{if(ready){video.seekTo(0);video.start();play.setText("Pausar");}});
+        Button back=Cinema.button(this,"‹  Voltar à análise",false);root.addView(back,new LinearLayout.LayoutParams(-1,dp(44)));back.setOnClickListener(v->finish());
+        title=new TextView(this);title.setTextSize(17);title.setTextColor(Color.WHITE);title.setMaxLines(2);title.setPadding(0,dp(8),0,dp(4));root.addView(title);
+        counter=new TextView(this);counter.setTextColor(0xffc7b9bf);counter.setTextSize(12);counter.setPadding(0,0,0,dp(6));root.addView(counter);
+        stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);stage.setClickable(true);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+        status=new TextView(this);status.setTextColor(0xffc7b9bf);status.setTextSize(13);status.setPadding(0,dp(6),0,dp(6));root.addView(status);
+        LinearLayout nav=new LinearLayout(this);root.addView(nav,new LinearLayout.LayoutParams(-1,dp(44)));
+        previous=Cinema.button(this,"↓ Anterior",false);next=Cinema.button(this,"↑ Próximo",false);
+        nav.addView(previous,new LinearLayout.LayoutParams(0,-1,1));
+        LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,-1,1);np.leftMargin=dp(8);nav.addView(next,np);
+        previous.setOnClickListener(v->move(-1));next.setOnClickListener(v->move(1));
+        controls=new LinearLayout(this);root.addView(controls,new LinearLayout.LayoutParams(-1,dp(44)));
+        play=Cinema.button(this,"Reproduzir",true);controls.addView(play,new LinearLayout.LayoutParams(0,-1,1));
+        replay=Cinema.button(this,"Desde o início",false);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-1,1);rp.leftMargin=dp(8);controls.addView(replay,rp);
+        play.setOnClickListener(v->{if(!ready||video==null)return;if(video.isPlaying()){video.pause();play.setText("Reproduzir");}else{video.start();play.setText("Pausar");}});
+        replay.setOnClickListener(v->{if(ready&&video!=null){video.seekTo(0);video.start();play.setText("Pausar");}});
+        remove=Cinema.button(this,"Excluir clipe do ZIP",true);root.addView(remove,new LinearLayout.LayoutParams(-1,dp(48)));
+        remove.setOnClickListener(v->deleteCurrent());
+        load(entry,position);
+    }
+    private Uri currentDocument(){return ArchiveEdit.latest(session==null?document:session.owner.document());}
+    private void move(int direction){
+        if(session==null||!session.sequence.move(direction)){
+            Toast.makeText(this,direction>0?"Último clipe":"Primeiro clipe",Toast.LENGTH_SHORT).show();return;
         }
-        Button remove=Cinema.button(this,"Excluir clipe do ZIP",true);
-        root.addView(remove,new LinearLayout.LayoutParams(-1,dp(50)));
-        remove.setEnabled(false);
-        remove.setOnClickListener(v->{
-            String parent=getIntent().getStringExtra("parentUri");
-            if(parent==null || checkUriPermission(ArchiveEdit.latest(document),android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
-                status.setText("Volte à biblioteca e escolha a pasta novamente para permitir edição.");return;
+        load(session.sequence.current(),0);
+    }
+    private void deleteCurrent(){
+        if(entry==null)return;
+        Uri uri=currentDocument();
+        String parent=getIntent().getStringExtra("parentUri");
+        if(parent==null||checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            status.setText("Volte à biblioteca e escolha a pasta novamente para permitir edição.");return;
+        }
+        String removed=entry;
+        if(session==null){
+            android.content.Intent result=new android.content.Intent();result.putExtra("deleteEntry",removed);
+            setResult(RESULT_OK,result);finish();return;
+        }
+        session.owner.delete(removed);
+        String following=session.sequence.removeCurrent();
+        if(following==null){finish();return;}
+        load(following,0);
+        Toast.makeText(this,"Exclusão na fila",Toast.LENGTH_SHORT).show();
+    }
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev){
+        if(stage==null||session==null)return super.dispatchTouchEvent(ev);
+        int action=ev.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            Rect rect=new Rect();stage.getGlobalVisibleRect(rect);
+            tracking=rect.contains((int)ev.getRawX(),(int)ev.getRawY());swiping=false;
+            downX=ev.getRawX();downY=ev.getRawY();
+        }else if(tracking&&action==MotionEvent.ACTION_MOVE){
+            float dx=ev.getRawX()-downX,dy=ev.getRawY()-downY;
+            if(!swiping&&Math.abs(dy)>dp(28)&&Math.abs(dy)>Math.abs(dx)*1.5f){
+                MotionEvent cancel=MotionEvent.obtain(ev);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();swiping=true;
             }
-            android.content.Intent result=new android.content.Intent();
-            result.putExtra("deleteEntry",entry);
-            setResult(RESULT_OK,result);finish();
-        });
-        Context context=getApplicationContext();
+            if(swiping)return true;
+        }else if(tracking&&action==MotionEvent.ACTION_UP){
+            float dx=ev.getRawX()-downX,dy=ev.getRawY()-downY;
+            boolean gesture=Math.abs(dy)>dp(72)&&Math.abs(dy)>Math.abs(dx)*1.3f;
+            tracking=false;
+            if(gesture||swiping){
+                if(!swiping){MotionEvent cancel=MotionEvent.obtain(ev);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();}
+                swiping=false;
+                if(gesture)move(dy<0?1:-1);
+                return true;
+            }
+        }else if(action==MotionEvent.ACTION_CANCEL){tracking=false;swiping=false;}
+        return super.dispatchTouchEvent(ev);
+    }
+    private void releaseClip(){
+        generation++;
+        if(task!=null){task.cancel(true);task=null;}
+        ready=false;
+        if(controller!=null){controller.hide();controller=null;}
+        if(video!=null){video.stopPlayback();video=null;}
+        if(stage!=null)stage.removeAllViews();
+        if(media!=null){media.delete();media=null;}
+    }
+    private void load(String name,long start){
+        releaseClip();entry=name;position=start;
+        int epoch=generation;
+        String lower=name.toLowerCase(Locale.ROOT);
+        boolean image=lower.matches(".*\\.(jpg|jpeg|png|webp)$");
+        title.setText(name);
+        counter.setText(session==null?"Clipe individual":session.sequence.position()+" / "+session.sequence.size()+"  ·  ↑ Próximo  ↓ Anterior");
+        previous.setEnabled(session!=null&&session.sequence.canMove(-1));next.setEnabled(session!=null&&session.sequence.canMove(1));
+        controls.setVisibility(image?View.GONE:View.VISIBLE);
+        play.setEnabled(false);replay.setEnabled(false);play.setText("Reproduzir");
+        remove.setEnabled(true);
+        status.setText("Preparando "+(image?"imagem":"clipe")+"...");
+        if(!image&&!lower.matches(".*\\.(mp4|m4v|mkv|mov|webm|avi|3gp|ts|mpeg|mpg)$")){status.setText("Formato incompatível");return;}
+        Uri source=currentDocument();Context context=getApplicationContext();
         task=worker.submit(()->{
             File result=null;
             try{
-                synchronized(ArchiveEdit.SWAP_LOCK){result=prepare(context,ArchiveEdit.latest(document),entry);}
-                SceneIndex.check();
-                File local=result;
+                synchronized(ArchiveEdit.SWAP_LOCK){result=prepare(context,ArchiveEdit.latest(source),name);}
+                SceneIndex.check();File local=result;
                 runOnUiThread(()->{
-                    if(isDestroyed()||isFinishing()){local.delete();return;}
+                    if(isDestroyed()||isFinishing()||epoch!=generation){local.delete();return;}
                     media=local;
-                    if(image)showImage();else showVideo();
-                    remove.setEnabled(true);
-                });
-                result=null;
+                    if(image)showImage();else showVideo(epoch);
+                });result=null;
             }catch(InterruptedException ignored){}
-            catch(Exception ex){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())status.setText("Não foi possível abrir: "+(ex.getMessage()==null?"formato incompatível":ex.getMessage()));});}
+            catch(Exception ex){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&epoch==generation)status.setText("Não foi possível abrir: "+(ex.getMessage()==null?"formato incompatível":ex.getMessage()));});}
             finally{if(result!=null)result.delete();}
         });
     }
@@ -118,30 +190,26 @@ public final class ClipActivity extends Activity {
         Bitmap bitmap=BitmapFactory.decodeFile(media.getPath(),opts);
         if(bitmap==null){status.setText("Imagem incompatível");return;}
         ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(bitmap);stage.addView(image,new FrameLayout.LayoutParams(-1,-1));
-        status.setText("Imagem original do ZIP");
+        status.setText("Deslize para trocar de clipe.");
     }
-    private void showVideo(){
-        video=new VideoView(this);stage.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
-        controller=new MediaController(this);
-        video.setMediaController(controller);
-        video.setOnPreparedListener(mp->{
+    private void showVideo(int epoch){
+        VideoView current=new VideoView(this);video=current;
+        stage.addView(current,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        controller=new MediaController(this);current.setMediaController(controller);
+        current.setOnPreparedListener(mp->{
+            if(epoch!=generation||video!=current)return;
             ready=true;play.setEnabled(true);replay.setEnabled(true);
-            int duration=video.getDuration();
-            int seek=(int)Math.min(Math.max(0,position),duration>0?Math.max(0,duration-1):Integer.MAX_VALUE);
-            if(seek>0)video.seekTo(seek);
-            status.setText("Toque no vídeo para ver a barra de reprodução.");
-            if(resumed){video.start();play.setText("Pausar");}else play.setText("Reproduzir");
+            int duration=current.getDuration();int seek=(int)Math.min(Math.max(0,position),duration>0?Math.max(0,duration-1):Integer.MAX_VALUE);
+            if(seek>0)current.seekTo(seek);
+            status.setText("Deslize para trocar de clipe · Toque para ver os controles.");
+            if(resumed){current.start();play.setText("Pausar");}
         });
-        video.setOnCompletionListener(mp->{play.setText("Reproduzir");status.setText("Clipe concluído. Reproduza novamente ou volte à análise.");});
-        video.setOnErrorListener((mp,what,extra)->{ready=false;play.setEnabled(false);replay.setEnabled(false);status.setText("Este formato de vídeo não é compatível com o player Android.");return true;});
-        video.setVideoPath(media.getAbsolutePath());video.requestFocus();
+        current.setOnCompletionListener(mp->{if(epoch==generation&&video==current){play.setText("Reproduzir");status.setText("Clipe concluído · Deslize para o próximo.");}});
+        current.setOnErrorListener((mp,what,extra)->{if(epoch==generation&&video==current){ready=false;play.setEnabled(false);replay.setEnabled(false);status.setText("Formato de vídeo incompatível com o Android.");}return true;});
+        current.setVideoPath(media.getAbsolutePath());current.requestFocus();
     }
     @Override protected void onResume(){super.onResume();resumed=true;}
     @Override protected void onPause(){resumed=false;if(video!=null&&ready){position=video.getCurrentPosition();video.pause();play.setText("Reproduzir");}super.onPause();}
-    @Override protected void onSaveInstanceState(Bundle out){out.putLong("position",video!=null&&ready?video.getCurrentPosition():position);super.onSaveInstanceState(out);}
-    @Override protected void onDestroy(){
-        if(task!=null)task.cancel(true);worker.shutdownNow();
-        if(controller!=null)controller.hide();if(video!=null)video.stopPlayback();
-        if(media!=null)media.delete();super.onDestroy();
-    }
+    @Override protected void onSaveInstanceState(Bundle out){out.putString("entry",entry);out.putLong("position",video!=null&&ready?video.getCurrentPosition():position);super.onSaveInstanceState(out);}
+    @Override protected void onDestroy(){releaseClip();worker.shutdownNow();super.onDestroy();}
 }
