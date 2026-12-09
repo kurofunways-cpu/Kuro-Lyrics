@@ -51,7 +51,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.31 — Prévia de áudio'); self.geometry('960x700'); self.minsize(750,620)
+        super().__init__(); self.title('Kuro Lyrics 3.32 — Análise recuperável'); self.geometry('960x700'); self.minsize(750,620)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -505,7 +505,7 @@ class App(tk.Tk):
                     return None
                 self.log('Sincronização automática antes de gerar; só abrirá o editor se precisar de revisão.')
                 try:
-                    value,count,total=core.align_lyrics_local(audio,text,self.log,'pt',model_size)
+                    value,count,total=core.align_lyrics_bounded(audio,text,self.log,'pt',model_size)
                     if count==total and total>0 and core.alignment_lines(value)==core.alignment_lines(text):
                         _,duration=core.audio_details(audio)
                         if not duration: raise ValueError('Duração indisponível.')
@@ -892,6 +892,7 @@ class ManualLyrics(tk.Toplevel):
         self.jobs=queue.Queue(); self.loading=True; self.fetching=False; self.aligning=False; self.dirty=False; self.auto_align=auto_align; self.align_started=0.; self.align_message=''
         self.manual_workers={}; self.draining_jobs=False; self.closing=False; self.preview_error=None
         self.load_cancel=threading.Event(); self.load_started=time.monotonic(); self.load_stage='Lendo duração do áudio...'
+        self.align_cancel=threading.Event()
         self.timer=None
         self.waveform=(); self.view_start=0.; self.view_span=20.; self.timeline_drag=None; self.timeline_dirty=True
         self.held_verse=None; self.loop_range=None
@@ -915,6 +916,7 @@ class ManualLyrics(tk.Toplevel):
         ttk.Combobox(alignment,textvariable=self.align_language,values=('Português','Automático','Inglês','Espanhol'),state='readonly',width=12).pack(side='left',padx=5)
         ttk.Combobox(alignment,textvariable=self.align_model,values=core.ALIGN_MODELS,state='readonly',width=14).pack(side='left',padx=4)
         self.pending_btn=ttk.Button(alignment,text='Completar pendentes',command=lambda:self.align_automatic(pending_only=True),state='disabled'); self.pending_btn.pack(side='left',padx=4)
+        self.cancel_align_btn=ttk.Button(alignment,text='Cancelar IA',command=self.cancel_alignment,state='disabled'); self.cancel_align_btn.pack(side='left',padx=4)
         area=ttk.Frame(frame)
         self.text=tk.Text(area,width=40,height=5,wrap='word',undo=True,font=('Consolas',12),bg='#0e1422',fg='#f2f4fa',insertbackground='white')
         scroll=ttk.Scrollbar(area,command=self.text.yview); self.text.configure(yscrollcommand=scroll.set)
@@ -1015,6 +1017,7 @@ class ManualLyrics(tk.Toplevel):
             if source is not None:
                 try: self.jobs.put(('waveform',core.preview_waveform(audio)))
                 except Exception: self.jobs.put(('waveform',()))
+        self.parent.log('Editor manual: preparando áudio local.')
         self.start_manual_worker('loading',load)
         self.tick()
 
@@ -1074,7 +1077,9 @@ class ManualLyrics(tk.Toplevel):
         if self.playing: self.toggle_play()
         language={'Português':'pt','Inglês':'en','Espanhol':'es','Automático':None}[self.align_language.get()]
         model_size=self.align_model.get()
+        self.align_cancel.clear()
         self.aligning=True; self.align_started=time.monotonic(); self.align_message='Preparando sincronização local...'
+        self.cancel_align_btn.configure(state='normal')
         self.align_btn.configure(state='disabled'); self.pending_btn.configure(state='disabled'); self.fetch_btn.configure(state='disabled')
         self.text.configure(state='disabled')
         self.status.set('Preparando sincronização local...')
@@ -1082,11 +1087,17 @@ class ManualLyrics(tk.Toplevel):
             self.parent.log(message); self.jobs.put(('align_progress',message))
         def worker():
             try:
-                value,count,total=core.align_lyrics_local(self.audio,original,progress,language,model_size,pending_only=pending_only)
+                value,count,total=core.align_lyrics_bounded(self.audio,original,progress,language,model_size,pending_only=pending_only,cancel_event=self.align_cancel)
                 self.jobs.put(('aligned',(value,count,total,'')))
             except Exception as exc:
                 self.jobs.put(('aligned',('',0,0,str(exc))))
         self.start_manual_worker('aligning',worker)
+
+    def cancel_alignment(self):
+        if self.aligning:
+            self.align_cancel.set()
+            self.cancel_align_btn.configure(state='disabled')
+            self.align_message='Cancelando sincronização; preservando a letra...'
 
     def install_sync_shortcuts(self):
         # A dialog-specific bindtag runs before Text/Button/Scale defaults.
@@ -1525,7 +1536,9 @@ class ManualLyrics(tk.Toplevel):
     def recover_manual_worker(self,flag,reason):
         if not getattr(self,flag,False): return
         setattr(self,flag,False)
-        if flag=='aligning': self.text.configure(state='normal')
+        if flag=='aligning':
+            self.text.configure(state='normal')
+            self.cancel_align_btn.configure(state='disabled')
         if not (self.loading or self.fetching or self.aligning):
             for button in (self.fetch_btn,self.align_btn,self.pending_btn):
                 button.configure(state='normal')
@@ -1557,6 +1570,7 @@ class ManualLyrics(tk.Toplevel):
             self.draining_jobs=False
 
     def handle_manual_job(self,kind,payload):
+        if self.load_cancel.is_set() and kind in ('audio_info','load_stage','ready','initial_lyrics','waveform','load_warning'): return
         if kind=='worker_failed':
             flag,reason=payload
             self.recover_manual_worker(flag,reason)
@@ -1567,6 +1581,7 @@ class ManualLyrics(tk.Toplevel):
             self.timeline_dirty=True
         elif kind=='load_stage':
             self.load_stage=payload
+            self.parent.log('Editor manual: '+payload)
         elif kind=='load_warning':
             self.parent.log('Editor manual: '+payload)
         elif kind=='ready':
@@ -1586,6 +1601,7 @@ class ManualLyrics(tk.Toplevel):
                     self.slider.configure(to=self.duration,state='normal')
                     for w in (self.play_btn,self.back_btn,self.forward_btn,self.mark_btn,self.pause_btn): w.configure(state='normal')
                     self.status.set('Áudio pronto. F6 alterna atalhos; cole a letra ou reproduza.')
+                    self.parent.log(f'Editor manual: áudio pronto ({self.duration:.2f} s).')
                 except Exception as exc:
                     self.mixer=None
                     try: pygame.mixer.quit()
@@ -1602,12 +1618,15 @@ class ManualLyrics(tk.Toplevel):
         elif kind=='waveform':
             self.waveform=payload; self.timeline_dirty=True
         elif kind=='align_progress':
-            self.align_message=payload[:140]
+            if not self.align_cancel.is_set(): self.align_message=payload[:140]
         elif kind=='aligned':
             value,count,total,error=payload
             self.aligning=False; self.text.configure(state='normal')
+            self.cancel_align_btn.configure(state='disabled')
             self.align_btn.configure(state='normal'); self.pending_btn.configure(state='normal'); self.fetch_btn.configure(state='normal')
-            if error:
+            if self.align_cancel.is_set():
+                self.status.set('Sincronização cancelada. Letra preservada.')
+            elif error:
                 self.status.set('Sincronização indisponível; texto preservado.')
                 messagebox.showerror('Sincronização',error[:1000],parent=self)
             elif count==0:
@@ -1630,7 +1649,10 @@ class ManualLyrics(tk.Toplevel):
     def update_manual_preview(self):
         if self.loading:
             elapsed=int(time.monotonic()-self.load_started)
-            self.status.set(f'{self.load_stage} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
+            if elapsed>=50:
+                self.load_cancel.set(); self.auto_align=False
+                self.recover_manual_worker('loading','Preparação de áudio excedeu 50 s. Feche e reabra o editor para tentar novamente')
+            else: self.status.set(f'{self.load_stage} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
         elif self.aligning:
             elapsed=int(time.monotonic()-self.align_started)
             self.status.set(f'{self.align_message} | {elapsed//60:02d}:{elapsed%60:02d} decorridos')
