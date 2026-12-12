@@ -6,8 +6,8 @@ android {
         applicationId 'io.github.kurofunways.lyrics'
         minSdk 24
         targetSdk 36
-        versionCode 21
-        versionName '0.21'
+        versionCode 22
+        versionName '0.22'
     }
     signingConfigs {
         if (System.getenv('KURO_KEYSTORE')) {

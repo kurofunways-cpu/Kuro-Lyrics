@@ -288,15 +288,18 @@ public final class LyricsActivity extends Activity {
         EditText artist=new EditText(this);artist.setHint("Artista (opcional)");artist.setSingleLine(true);form.addView(artist);
         EditText audio=new EditText(this);audio.setHint("Link direto de áudio autorizado (opcional)");audio.setSingleLine(true);audio.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(audio);
         EditText key=new EditText(this);key.setHint("Client ID Jamendo (opcional)");key.setSingleLine(true);key.setText(getPreferences(MODE_PRIVATE).getString("jamendoClient",""));form.addView(key);
-        TextView help=label("Busca letras na LRCLIB. Áudio automático somente quando disponível com licença compatível na Jamendo ou por link direto autorizado. Não extrai áudio do YouTube.",12,0xffc7b9bf);form.addView(help);
+        EditText youtube=new EditText(this);youtube.setHint("Link do YouTube (opcional)");youtube.setSingleLine(true);youtube.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(youtube);
+        TextView help=label("Busca a letra na LRCLIB. O YouTube permite sincronizar online. Para gerar MP4, use áudio autorizado (link direto ou Jamendo).",12,0xffc7b9bf);form.addView(help);
         ScrollView sv=new ScrollView(this);sv.addView(form);
         new android.app.AlertDialog.Builder(this).setTitle("Importar por link").setView(sv)
             .setPositiveButton("Buscar",(dialog,which)->{
                 String id=key.getText().toString().trim();getPreferences(MODE_PRIVATE).edit().putString("jamendoClient",id).apply();
-                startImport(link.getText().toString(),title.getText().toString(),artist.getText().toString(),audio.getText().toString(),id);
+                startImport(link.getText().toString(),title.getText().toString(),artist.getText().toString(),audio.getText().toString(),id,youtube.getText().toString());
             }).setNegativeButton("Cancelar",null).show();
     }
-    private void startImport(String link,String title,String artist,String audio,String key){
+    private void startImport(String link,String title,String artist,String audio,String key,String youtube){
+        final String onlineId;
+        try{onlineId=youtube.trim().isEmpty()?YouTubeLink.known(link):YouTubeLink.parse(youtube);}catch(Exception ex){status.setText("Link do YouTube inválido.");return;}
         persist();importing=true;importButton.setEnabled(false);chooseVideo.setEnabled(false);
         status.setText("Buscando música e letra…");
         File dir=new File(getFilesDir(),"imported-music");
@@ -309,11 +312,12 @@ public final class LyricsActivity extends Activity {
                 importing=false;importButton.setEnabled(true);chooseVideo.setEnabled(true);
                 if(found==null){status.setText(failure);return;}
                 if(found.file==null){
+                    if(onlineId!=null&&found.words!=null){openOnline(found,onlineId);return;}
                     status.setText(found.message);
                     new android.app.AlertDialog.Builder(this).setTitle(found.name).setMessage(found.message)
                         .setPositiveButton("Fechar",null)
-                        .setNeutralButton("Abrir página",(dialog,which)->{
-                            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(found.page)));}catch(Exception ignored){}
+                        .setNeutralButton(found.words!=null?"Usar YouTube":"Abrir página",(dialog,which)->{
+                            if(found.words!=null)chooseOnline(found);else try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(found.page)));}catch(Exception ignored){}
                         })
                         .setNegativeButton(found.words==null?"Cancelar":"Importar letra",(dialog,which)->{
                             if(found.words!=null){
@@ -330,6 +334,22 @@ public final class LyricsActivity extends Activity {
                 Toast.makeText(this,found.message,Toast.LENGTH_LONG).show();
             });
         });
+    }
+    private void openOnline(MusicImport.Result found,String id){
+        persist();pausePlayback();
+        Intent intent=new Intent(this,OnlineLyricsActivity.class);
+        intent.putExtra("videoId",id);intent.putExtra("name",found.name);intent.putExtra("lyrics",found.words);
+        startActivityForResult(intent,43);
+    }
+    private void chooseOnline(MusicImport.Result found){
+        EditText url=new EditText(this);url.setSingleLine(true);url.setHint("https://www.youtube.com/watch?v=…");url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Vídeo correspondente").setMessage("Copie o link do vídeo do Letras ou do YouTube. A música será reproduzida online para marcar a letra.").setView(url)
+            .setPositiveButton("Abrir player",null).setNeutralButton("Buscar vídeo",(d,w)->{
+                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/results?search_query="+Uri.encode(found.name))));}catch(Exception ignored){}
+            }).setNegativeButton("Voltar",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
+            try{String id=YouTubeLink.parse(url.getText().toString());dialog.dismiss();openOnline(found,id);}catch(Exception ex){url.setError("Link de vídeo inválido.");}
+        }));dialog.show();
     }
     private void useImportedLyrics(MusicImport.Result found){
         pausePlayback();generation++;
@@ -517,6 +537,12 @@ public final class LyricsActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==43){
+            if(resultCode==RESULT_OK&&data!=null){String words=data.getStringExtra("timedLyrics");if(words!=null&&words.length()<=MAX_TEXT){
+                pausePlayback();generation++;if(video!=null){video.stopPlayback();preview.removeView(video);video=null;}
+                source=null;candidate=null;duration=0;position=0;setReady(false);lyrics.setText(words);lyrics.setSelection(0);undo.clear();showStep(1);persist();status.setText("Marcações importadas. Escolha a mesma gravação em arquivo autorizado.");
+            }}return;
+        }
         if(resultCode!=RESULT_OK||data==null||data.getData()==null){if(requestCode==SAVE_LRC)pendingExport=null;return;}
         if(requestCode==PICK_VIDEO){
             Uri chosen=data.getData();

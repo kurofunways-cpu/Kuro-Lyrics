@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.21
+# Kuro Lyrics Android — 0.22
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -66,3 +66,6 @@ Aceita link do Letras e usa artista/título do caminho; reconhece explicitamente
 
 ## 0.21
 Corrige bloqueio da LRCLIB quando há mais de uma versão: escolhe a variante mais repetida, com desempate por existência de letra sincronizada e ordem da API, sem assumir exatidão. Permite iniciar projeto só com letra e editar antes de fornecer mídia; troca explícita não vincula ao áudio anterior. YouTube incorporado ao Letras não fornece arquivo para MP4; integração de áudio autorizado da 0.20 permanece. Testes de seleção de variantes no CI.
+
+## 0.22 — sincronização online com YouTube
+Player oficial IFrame em WebView identificado pelo app ID, sem ocultar controles ou extrair áudio. Link de exemplo do Letras 1470907 associado ao clipe oficial HbIC6c3p3Qo confirmado por pesquisa pública (não foi possível verificar o ID embutido no próprio Letras). Outros links permitem colar URL de vídeo correspondente; busca externa opcional. Letra da LRCLIB, marcação por tempo do player, navegação, pausa, desfazer, intervalo configurável, rascunho por vídeo e exportação LRC. MP4 continua exigindo mídia autorizada local: pode transferir as marcações e conferir a mesma gravação. Requer internet, player pode bloquear reprodução por restrição do vídeo/YouTube/WebView; teste real em aparelho pendente. Sem extração ou gravação de áudio YouTube.

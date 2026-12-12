@@ -56,6 +56,8 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.MusicLinkTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/LyricChoice.java tests/LyricChoiceTest.java
           java -cp test-classes io.github.kurofunways.lyrics.LyricChoiceTest
+          javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/YouTubeLink.java tests/YouTubeLinkTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.YouTubeLinkTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
