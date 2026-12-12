@@ -7,8 +7,8 @@ import java.nio.charset.StandardCharsets;
 final class MusicImport {
     private static final long MAX_AUDIO=100L*1024*1024;
     static final class Result{
-        final String page,name,words,message;final File file;
-        Result(String page,String name,String words,String message,File file){this.page=page;this.name=name;this.words=words;this.message=message;this.file=file;}
+        final String page,name,words,message;final File file;final AutoTiming timing;
+        Result(String page,String name,String words,String message,File file,AutoTiming timing){this.page=page;this.name=name;this.words=words;this.message=message;this.file=file;this.timing=timing;}
     }
     private static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
     private static HttpURLConnection connect(String address)throws Exception{
@@ -16,7 +16,7 @@ final class MusicImport {
         for(int i=0;i<5;i++){
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(18000);
-            c.setRequestProperty("User-Agent","KuroLyrics/0.21 (local music import)");
+            c.setRequestProperty("User-Agent","KuroLyrics/0.23 (local music import)");
             int code=c.getResponseCode();
             if(code>=300&&code<400){String next=c.getHeaderField("Location");c.disconnect();if(next==null)throw new IOException("Redirecionamento inválido.");url=MusicLink.https(new URL(url,next).toString()).toURL();continue;}
             if(code!=200){c.disconnect();throw new IOException("Servidor retornou HTTP "+code);}
@@ -29,7 +29,7 @@ final class MusicImport {
             ClipCopy.copy(in,out,4*1024*1024);return out.toString("UTF-8");
         }finally{c.disconnect();}
     }
-    private static LyricChoice words(MusicLink m)throws Exception{
+    private static LyricChoice words(MusicLink m,AutoTiming timing)throws Exception{
         JSONArray list=new JSONArray(json("https://lrclib.net/api/search?track_name="+enc(m.title)+"&artist_name="+enc(m.artist)));
         LyricChoice candidate=new LyricChoice();
         for(int i=0;i<list.length();i++){
@@ -37,7 +37,9 @@ final class MusicImport {
             if(!MusicLink.same(row.optString("trackName"),m.title)||!MusicLink.same(row.optString("artistName"),m.artist)||row.optBoolean("instrumental")||row.isNull("plainLyrics"))continue;
             String value=row.optString("plainLyrics","").trim();
             if(value.isEmpty()||value.length()>90000)continue;
-            candidate.add(value,!row.optString("syncedLyrics","").trim().isEmpty()&&!row.isNull("syncedLyrics"));
+            String synced=row.isNull("syncedLyrics")?"":row.optString("syncedLyrics","");
+            candidate.add(value,!synced.trim().isEmpty());
+            timing.add(value,synced,row.optDouble("duration",0));
         }return candidate;
     }
     private static JSONObject audio(MusicLink m,String key)throws Exception{
@@ -51,6 +53,34 @@ final class MusicImport {
             if(found!=null)throw new IOException("Mais de uma gravação compatível; use um link direto autorizado.");
             found=r;
         }return found;
+    }
+    /** Keyless discovery. Import only an unambiguous original recording with declared CC0. */
+    private static String archive(MusicLink m)throws Exception{
+        String q="mediatype:audio AND title:\""+m.title.replace("\""," ")+"\" AND creator:\""+m.artist.replace("\""," ")+"\"";
+        JSONObject search=new JSONObject(json("https://archive.org/advancedsearch.php?q="+enc(q)+"&fl%5B%5D=identifier&rows=10&page=1&output=json"));
+        JSONObject response=search.getJSONObject("response");JSONArray docs=response.getJSONArray("docs");
+        if(response.optInt("numFound",docs.length())>10)throw new IOException("Resultados demais; gravação não identificada.");
+        String match=null;
+        for(int i=0;i<docs.length();i++){
+            String id=docs.getJSONObject(i).optString("identifier");
+            if(!id.matches("[A-Za-z0-9._-]{1,160}"))continue;
+            JSONObject item=new JSONObject(json("https://archive.org/metadata/"+id));
+            JSONObject meta=item.optJSONObject("metadata");if(meta==null)continue;
+            if(!OpenAudioMatch.item(m.title,m.artist,meta.optString("title"),meta.optString("creator"),meta.optString("licenseurl"),meta.optString("mediatype")))continue;
+            if(meta.has("access-restricted-item")||meta.has("noindex"))continue;
+            JSONArray files=item.optJSONArray("files");if(files==null)continue;
+            String selected=null;
+            for(int j=0;j<files.length();j++){
+                JSONObject file=files.getJSONObject(j);String filename=file.optString("name");
+                if(!OpenAudioMatch.file(m.title,filename,file.optString("title"),file.optString("source"),file.optString("private"),file.optLong("size",-1)))continue;
+                if(selected!=null){selected=null;break;}
+                selected=filename;
+            }
+            if(selected==null)continue;
+            if(match!=null)throw new IOException("Mais de uma gravação CC0 exata encontrada.");
+            match="https://archive.org/download/"+id+"/"+enc(selected).replace("+","%20");
+        }
+        return match;
     }
     private static File download(File dir,String address,String name)throws Exception{
         if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Armazenamento indisponível.");
@@ -72,15 +102,19 @@ final class MusicImport {
     }
     static Result fetch(File dir,String link,String title,String artist,String direct,String key)throws Exception{
         MusicLink m=MusicLink.parse(link,title,artist);String name=m.title+" — "+m.artist;
-        String lyrics=null,lyricStatus;
-        try{LyricChoice choice=words(m);lyrics=choice.best();lyricStatus=lyrics==null?"Letra não encontrada na LRCLIB.":choice.variants()>1?"Letra encontrada: selecionada automaticamente entre "+choice.variants()+" versões. Confira antes de marcar.":"Letra encontrada na LRCLIB.";}catch(Exception e){lyricStatus="Busca da letra indisponível: "+e.getMessage();}
+        String lyrics=null,lyricStatus;AutoTiming timing=new AutoTiming();
+        try{LyricChoice choice=words(m,timing);lyrics=choice.best();lyricStatus=lyrics==null?"Letra não encontrada na LRCLIB.":choice.variants()>1?"Letra encontrada: selecionada automaticamente entre "+choice.variants()+" versões. Confira antes de marcar.":"Letra encontrada na LRCLIB.";}catch(Exception e){lyricStatus="Busca da letra indisponível: "+e.getMessage();}
         String address=direct.trim(),audioStatus="",license="";
         if(address.isEmpty()&&!key.trim().isEmpty()){
             try{JSONObject track=audio(m,key.trim());if(track!=null){address=track.getString("audiodownload");license=" Licença: "+track.optString("license_ccurl")+".";}else audioStatus="Nenhuma gravação exata com download permitido e licença compatível na Jamendo.";}
             catch(Exception e){audioStatus="Busca de áudio indisponível: "+e.getMessage();}
-        }else if(address.isEmpty())audioStatus="Áudio não disponível para importação automática. O player do Letras pode ser do YouTube, que permite assistir, mas não fornece o arquivo para gerar MP4. Use uma fonte de áudio autorizada (link direto ou Jamendo).";
-        if(address.isEmpty())return new Result(m.page,name,lyrics,lyricStatus+"\n"+audioStatus,null);
-        try{File file=download(dir,address,name);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus+license,file);}
-        catch(Exception e){return new Result(m.page,name,lyrics,lyricStatus+"\nÁudio não importado: "+e.getMessage(),null);}
+        }
+        if(address.isEmpty()){
+            try{address=archive(m);if(address==null){address="";audioStatus+=" Nenhuma gravação CC0 exata encontrada no Internet Archive.";}else license=" Fonte: Internet Archive, CC0.";}catch(Exception e){address="";audioStatus+=" Busca no Internet Archive indisponível: "+e.getMessage();}
+        }
+        if(address.isEmpty())audioStatus+=" O YouTube não fornece arquivo de áudio para gerar MP4.";
+        if(address.isEmpty())return new Result(m.page,name,lyrics,lyricStatus+"\n"+audioStatus,null,timing);
+        try{File file=download(dir,address,name);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus+license,file,timing);}
+        catch(Exception e){return new Result(m.page,name,lyrics,lyricStatus+"\nÁudio não importado: "+e.getMessage(),null,timing);}
     }
 }

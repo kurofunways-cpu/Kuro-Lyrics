@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.22
+# Kuro Lyrics Android — 0.23
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -69,3 +69,6 @@ Corrige bloqueio da LRCLIB quando há mais de uma versão: escolhe a variante ma
 
 ## 0.22 — sincronização online com YouTube
 Player oficial IFrame em WebView identificado pelo app ID, sem ocultar controles ou extrair áudio. Link de exemplo do Letras 1470907 associado ao clipe oficial HbIC6c3p3Qo confirmado por pesquisa pública (não foi possível verificar o ID embutido no próprio Letras). Outros links permitem colar URL de vídeo correspondente; busca externa opcional. Letra da LRCLIB, marcação por tempo do player, navegação, pausa, desfazer, intervalo configurável, rascunho por vídeo e exportação LRC. MP4 continua exigindo mídia autorizada local: pode transferir as marcações e conferir a mesma gravação. Requer internet, player pode bloquear reprodução por restrição do vídeo/YouTube/WebView; teste real em aparelho pendente. Sem extração ou gravação de áudio YouTube.
+
+## 0.23 — importação automática sem chave
+Campo principal único para link Letras, opções avançadas recolhidas. Procura gravação exata por título/artista no Internet Archive sem credenciais, aceita somente CC0 declarado, arquivo original de título correspondente e resultado inequívoco; download privado limitado a 100 MiB. Jamendo e link direto continuam opcionais. Não garante autenticidade de metadados de terceiros nem disponibilidade de gravações comerciais. Usa sugestão de LRC da LRCLIB quando palavras correspondem, tempos são válidos e duração difere no máximo 1,5 s; recusa empate conflitante. Confira sincronização. Sem mudança de licença do projeto: youtubedl-android GPLv3 não integrado; YouTube permanece player online. Não promete importação do exemplo. Teste de aparelho pendente.

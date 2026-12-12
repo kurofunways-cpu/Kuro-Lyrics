@@ -27,6 +27,7 @@ public final class LyricsActivity extends Activity {
     private Button importButton;
     private boolean importing;
     private String importedText, importedName;
+    private AutoTiming importedTiming;
     private File importedFile;
     private final java.util.concurrent.ExecutorService importWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int oldPosition, oldDuration;
@@ -284,12 +285,14 @@ public final class LyricsActivity extends Activity {
         pausePlayback();
         LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(20),dp(8),dp(20),dp(8));
         EditText link=new EditText(this);link.setHint("Link do Letras.mus.br");link.setSingleLine(true);link.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(link);
-        EditText title=new EditText(this);title.setHint("Título (se link numérico desconhecido)");title.setSingleLine(true);form.addView(title);
-        EditText artist=new EditText(this);artist.setHint("Artista (opcional)");artist.setSingleLine(true);form.addView(artist);
-        EditText audio=new EditText(this);audio.setHint("Link direto de áudio autorizado (opcional)");audio.setSingleLine(true);audio.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(audio);
-        EditText key=new EditText(this);key.setHint("Client ID Jamendo (opcional)");key.setSingleLine(true);key.setText(getPreferences(MODE_PRIVATE).getString("jamendoClient",""));form.addView(key);
-        EditText youtube=new EditText(this);youtube.setHint("Link do YouTube (opcional)");youtube.setSingleLine(true);youtube.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(youtube);
-        TextView help=label("Busca a letra na LRCLIB. O YouTube permite sincronizar online. Para gerar MP4, use áudio autorizado (link direto ou Jamendo).",12,0xffc7b9bf);form.addView(help);
+        LinearLayout advanced=new LinearLayout(this);advanced.setOrientation(1);advanced.setVisibility(View.GONE);
+        Button more=button("Opções avançadas ▾",false,()->advanced.setVisibility(advanced.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));form.addView(more);form.addView(advanced);
+        EditText title=new EditText(this);title.setHint("Título (se link numérico desconhecido)");title.setSingleLine(true);advanced.addView(title);
+        EditText artist=new EditText(this);artist.setHint("Artista (opcional)");artist.setSingleLine(true);advanced.addView(artist);
+        EditText audio=new EditText(this);audio.setHint("Link direto de áudio autorizado (opcional)");audio.setSingleLine(true);audio.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);advanced.addView(audio);
+        EditText key=new EditText(this);key.setHint("Client ID Jamendo (opcional)");key.setSingleLine(true);key.setText(getPreferences(MODE_PRIVATE).getString("jamendoClient",""));advanced.addView(key);
+        EditText youtube=new EditText(this);youtube.setHint("Link do YouTube (opcional)");youtube.setSingleLine(true);youtube.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);advanced.addView(youtube);
+        TextView help=label("Cole o link. O aplicativo procura a letra e uma gravação CC0 automaticamente. Se houver tempos compatíveis, carrega as marcações. Se não houver áudio disponível para exportação, mantém a alternativa online.",12,0xffc7b9bf);form.addView(help);
         ScrollView sv=new ScrollView(this);sv.addView(form);
         new android.app.AlertDialog.Builder(this).setTitle("Importar por link").setView(sv)
             .setPositiveButton("Buscar",(dialog,which)->{
@@ -328,7 +331,7 @@ public final class LyricsActivity extends Activity {
                         }).show();
                     return;
                 }
-                oldPosition=now();oldDuration=duration;importedFile=found.file;importedText=found.words;importedName=found.name;
+                oldPosition=now();oldDuration=duration;importedFile=found.file;importedText=found.words;importedName=found.name;importedTiming=found.timing;
                 candidate=Uri.fromFile(found.file);selecting=true;chooseVideo.setEnabled(false);importButton.setEnabled(false);
                 openVideo(0);
                 Toast.makeText(this,found.message,Toast.LENGTH_LONG).show();
@@ -398,7 +401,11 @@ public final class LyricsActivity extends Activity {
                     lyrics.setText(plain.toString());undo.clear();
                 }
                 source=opening;candidate=null;selecting=false;chooseVideo.setEnabled(true);importButton.setEnabled(true);
-                if(importedFile!=null){lyrics.setText(importedText==null?"":importedText);lyrics.setSelection(0);undo.clear();fileLabel.setText(importedName);importedFile=null;importedText=null;importedName=null;}
+                if(importedFile!=null){
+                    String automatic=importedTiming==null?null:importedTiming.suggest(importedText,duration);
+                    lyrics.setText(automatic!=null?automatic:importedText==null?"":importedText);lyrics.setSelection(0);undo.clear();fileLabel.setText(importedName);importedFile=null;importedText=null;importedName=null;importedTiming=null;
+                    if(automatic!=null)Toast.makeText(this,"Tempos sugeridos automaticamente. Confira a sincronização.",Toast.LENGTH_LONG).show();
+                }
             }
             audioCard.setVisibility(mp.getVideoWidth()==0||mp.getVideoHeight()==0?View.VISIBLE:View.GONE);
             seek.setMax(duration);setReady(true);seekTo(position);updateSelected();persist();
@@ -413,7 +420,7 @@ public final class LyricsActivity extends Activity {
         setReady(false);audioCard.setVisibility(View.GONE);
         if(selecting){
             selecting=false;candidate=null;chooseVideo.setEnabled(true);importButton.setEnabled(true);duration=oldDuration;position=oldPosition;
-            if(importedFile!=null){importedFile.delete();importedFile=null;importedText=null;importedName=null;}
+            if(importedFile!=null){importedFile.delete();importedFile=null;importedText=null;importedName=null;importedTiming=null;}
             if(source!=null){openVideo(position);android.widget.Toast.makeText(this,message+" Rascunho preservado.",Toast.LENGTH_LONG).show();return;}
         }
         fileLabel.setText(source==null?"Nenhum arquivo selecionado":name(source));

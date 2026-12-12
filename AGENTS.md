@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.22
+# Kuro Lyrics Android — 0.23
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -52,3 +52,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.20: CI verde run 49000852747; diagnóstico real LRCLIB retornou 6 registros exatos, Jamendo public test ID falhou. Usuário confirmou em aparelho erro de múltiplas variantes e player YouTube embutido. 0.21: escolha automática por consenso/desempate, aviso de revisão, projeto só com letra desvinculado da mídia antiga após escolha explícita; permite edição antes da mídia. Sem extração YouTube. Teste de aparelho pendente.
 
 0.21: CI verde run 49001747118. 0.22: usuário pediu usar vídeo do YouTube mostrado no Letras. Exceção à antiga regra de não acessar YouTube: somente reprodução via API IFrame oficial, WebView identificada, controles visíveis; não baixa/extrai áudio. Exemplo associado ao clipe oficial HbIC6c3p3Qo por pesquisa, não confirmado iframe do Letras. Outros links requerem URL YouTube correspondente. Editor online separado com rascunho por ID, marcação pelo tempo real, LRC, transferência explícita de marcações para arquivo autorizado/MP4. Sem alegar teste real de player antes de usuário confirmar. CI testa validação de links.
+
+0.22: CI verde run 49002743767. 0.23: pedido de automação completa. Campo principal único, procura áudio CC0 exato/inequívoco no Archive sem chave, preserva Jamendo/URL direta, sugestões de LRC com duração e texto compatíveis. Não integrar GPLv3 youtubedl-android sem decisão de licença do proprietário (não existe LICENSE no branch). Não prometer áudio comercial disponível nem mudar licença. Diagnóstico real Archive para exemplo no CI, testes Java de correspondência e marcação. Teste no aparelho pendente.
