@@ -29,6 +29,12 @@ public final class OnlineLyricsActivity extends Activity {
     private String id,name,text,pending;
     private int cursor,duration,position,skip=5000,index=-1;
     private boolean ready,playing,foreground,reading,marking,closed;
+    private boolean downloading;
+    private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> downloadTask;
+    private File readyAudio;
+    private String readyLyrics;
+    private int readyDuration;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView label(String t,int size){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(Color.WHITE);return v;}
     private Button button(String t,boolean red,Runnable action){Button b=Cinema.button(this,t,red);b.setTextSize(13);b.setOnClickListener(v->action.run());return b;}
@@ -78,7 +84,8 @@ public final class OnlineLyricsActivity extends Activity {
         back.setOnLongClickListener(v->{chooseSkip();return true;});forward.setOnLongClickListener(v->{chooseSkip();return true;});updateSkip();
         LinearLayout markers=row(root);mark=button("Marcar verso",true,()->mark(false));pause=button("Marcar pausa",false,()->mark(true));add(markers,mark);add(markers,pause);
         LinearLayout nav=row(root);add(nav,button("‹ Anterior",false,()->move(-1)));add(nav,button("Próximo ›",false,()->move(1)));add(nav,button("Desfazer",false,this::undo));
-        LinearLayout output=row(root);save=button("Salvar LRC",false,this::save);transfer=button("Usar arquivo p/ MP4",true,this::transfer);add(output,save);add(output,transfer);
+        LinearLayout output=row(root);save=button("Salvar LRC",false,this::save);transfer=button("Baixar e gerar MP4",true,this::transfer);add(output,save);add(output,transfer);
+        transfer.setOnLongClickListener(v->{if(!downloading)transferLocal();return true;});
         refresh();enable(false);loadPlayer();
     }
     private void loadPlayer(){
@@ -118,8 +125,8 @@ public final class OnlineLyricsActivity extends Activity {
             if(callback!=null)callback.accept(ok);
         });
     }
-    private final Runnable tick=new Runnable(){public void run(){if(!foreground||closed)return;if(!reading){reading=true;read(ok->reading=false);}handler.postDelayed(this,250);}};
-    private void enable(boolean value){ready=value;for(View v:new View[]{mark,pause,play,back,forward,save,transfer})v.setEnabled(value);}
+    private final Runnable tick=new Runnable(){public void run(){if(!foreground||closed)return;if(!reading&&!downloading){reading=true;read(ok->reading=false);}handler.postDelayed(this,250);}};
+    private void enable(boolean value){ready=value;for(View v:new View[]{mark,pause,play,back,forward,save})v.setEnabled(value&&!downloading);transfer.setEnabled(!downloading);}
     private void seekBy(int amount){if(!ready)return;read(ok->{if(ok)js("player.seekTo("+Math.max(0,Math.min(duration,(long)position+amount))/1000.0+",true)");});}
     private void mark(boolean isPause){
         if(!ready||marking)return;marking=true;read(ok->{
@@ -142,6 +149,7 @@ public final class OnlineLyricsActivity extends Activity {
         adapter.notifyDataSetChanged();if(index>=0)list.setSelection(Math.max(0,index-1));
     }
     private void editText(){
+        if(downloading)return;
         js("player.pauseVideo()");EditText input=new EditText(this);input.setText(text);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setMinLines(6);input.setMaxLines(12);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_TEXT)});
         new android.app.AlertDialog.Builder(this).setTitle("Editar letra").setView(input).setPositiveButton("Salvar",(d,w)->{text=input.getText().toString();cursor=0;undo.clear();refresh();persist();}).setNegativeButton("Cancelar",null).show();
     }
@@ -152,10 +160,62 @@ public final class OnlineLyricsActivity extends Activity {
         d.setOnShowListener(v->d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{try{double s=Double.parseDouble(input.getText().toString().replace(',','.'));if(!Double.isFinite(s)||s<.1||s>60)throw new IllegalArgumentException();skip=(int)Math.round(s*1000);getSharedPreferences("LyricsActivity",MODE_PRIVATE).edit().putInt("skipMs",skip).apply();updateSkip();d.dismiss();}catch(Exception e){input.setError("Valor inválido.");}}));d.show();
     }
     private File draft(){return new File(getFilesDir(),"online-"+id+".json");}
-    private void restore(){try{JSONObject data=new JSONObject(new String(new android.util.AtomicFile(draft()).readFully(),StandardCharsets.UTF_8));String t=data.optString("text",text);if(t.length()<=MAX_TEXT)text=t;cursor=Math.max(0,Math.min(text.length(),data.optInt("cursor")));}catch(Exception ignored){}}
-    private void persist(){if(text==null||!YouTubeLink.valid(id))return;android.util.AtomicFile f=new android.util.AtomicFile(draft());FileOutputStream o=null;try{o=f.startWrite();o.write(new JSONObject().put("text",text).put("cursor",cursor).toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(o);}catch(Exception e){if(o!=null)f.failWrite(o);}}
+    private void restore(){try{JSONObject data=new JSONObject(new String(new android.util.AtomicFile(draft()).readFully(),StandardCharsets.UTF_8));String t=data.optString("text",text);if(t.length()<=MAX_TEXT)text=t;cursor=Math.max(0,Math.min(text.length(),data.optInt("cursor")));duration=Math.max(0,data.optInt("duration",0));}catch(Exception ignored){}}
+    private void persist(){if(text==null||!YouTubeLink.valid(id))return;android.util.AtomicFile f=new android.util.AtomicFile(draft());FileOutputStream o=null;try{o=f.startWrite();o.write(new JSONObject().put("text",text).put("cursor",cursor).put("duration",duration).toString().getBytes(StandardCharsets.UTF_8));f.finishWrite(o);}catch(Exception e){if(o!=null)f.failWrite(o);}}
     private void save(){try{pending=LyricTiming.export(text,duration);js("player.pauseVideo()");persist();Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name+".lrc");startActivityForResult(i,SAVE);}catch(Exception e){status.setText(e.getMessage());}}
     private void transfer(){
+        if(downloading)return;
+        final String timed;
+        final int originalDuration=duration;
+        try{timed=LyricTiming.export(text,originalDuration>0?originalDuration:Integer.MAX_VALUE);}
+        catch(Exception ex){status.setText(ex.getMessage());return;}
+        js("player.pauseVideo()");persist();
+        downloading=true;enable(ready);
+        status.setText("Preparando download…");
+        transfer.setText("Baixando…");
+        downloadTask=worker.submit(()->{
+            File file=null;String error=null;int length=0;
+            try{
+                file=AudioDownload.youtube(getApplicationContext(),new File(getFilesDir(),"imported-music"),id,(done,total)->runOnUiThread(()->{
+                    if(!closed&&downloading)status.setText(total>0?"Baixando áudio… "+Math.min(100,done*100/total)+"%":"Baixando áudio…");
+                }));
+                android.media.MediaMetadataRetriever retriever=new android.media.MediaMetadataRetriever();
+                try{
+                    retriever.setDataSource(file.getAbsolutePath());
+                    if(!"yes".equals(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException("Arquivo sem faixa de áudio.");
+                    long value=Long.parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
+                    if(value<=0||value>Integer.MAX_VALUE)throw new IOException("Duração inválida.");
+                    length=(int)value;
+                }finally{try{retriever.release();}catch(Exception ignored){}}
+                if(originalDuration>0&&Math.abs((long)length-originalDuration)>1500)throw new IOException("Duração diferente do vídeo marcado. O rascunho foi preservado.");
+                LyricTiming.export(timed,length);
+            }catch(Exception|LinkageError ex){error=AudioDownload.message(ex);}
+            final File downloaded=file;final String failure=error;final int actual=length;
+            runOnUiThread(()->{
+                if(closed||isFinishing()){if(downloaded!=null)downloaded.delete();return;}
+                downloading=false;enable(ready);transfer.setText("Baixar e gerar MP4");
+                if(failure!=null){
+                    if(downloaded!=null)downloaded.delete();
+                    status.setText("Download falhou: "+failure);
+                    new android.app.AlertDialog.Builder(this).setTitle("Não foi possível baixar a música")
+                        .setMessage(failure+"\nSuas marcações continuam salvas.")
+                        .setPositiveButton("Fechar",null).setNeutralButton("Usar arquivo local",(dialog,which)->transferLocal()).show();
+                    return;
+                }
+                readyAudio=downloaded;readyLyrics=timed;readyDuration=actual;
+                status.setText("Áudio baixado. Preparando MP4…");launchRender();
+            });
+        });
+    }
+    private void launchRender(){
+        if(!foreground||readyAudio==null||closed)return;
+        File file=readyAudio;String words=readyLyrics;int length=readyDuration;readyAudio=null;readyLyrics=null;
+        Intent intent=new Intent(this,RenderActivity.class);
+        intent.setData(Uri.fromFile(file));intent.putExtra("lyrics",words);intent.putExtra("duration",length);
+        intent.putExtra("filename",name.replaceAll("[/\\\\]","_")+"_lyrics.mp4");
+        startActivity(intent);
+    }
+    private void transferLocal(){
         try{
             String timed=LyricTiming.export(text,duration);js("player.pauseVideo()");persist();
             new android.app.AlertDialog.Builder(this).setTitle("Gerar MP4 com arquivo autorizado").setMessage("O YouTube não fornece o áudio para exportação. Use a mesma gravação em arquivo local. Confira os tempos antes de gerar. Isso substituirá o rascunho local; o projeto online ficará salvo.")
@@ -164,7 +224,7 @@ public final class OnlineLyricsActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==SAVE){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pending!=null)try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new IOException();out.write(pending.getBytes(StandardCharsets.UTF_8));status.setText("LRC salvo.");}catch(Exception e){status.setText("Falha ao salvar.");}pending=null;}}
     @Override protected void onSaveInstanceState(Bundle state){persist();state.putString("pending",pending);super.onSaveInstanceState(state);}
-    @Override protected void onResume(){super.onResume();foreground=true;if(web!=null){web.onResume();handler.post(tick);}}
+    @Override protected void onResume(){super.onResume();foreground=true;if(web!=null){web.onResume();handler.post(tick);}launchRender();}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(tick);js("player.pauseVideo()");if(web!=null)web.onPause();persist();super.onPause();}
-    @Override protected void onDestroy(){closed=true;handler.removeCallbacks(tick);if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){closed=true;handler.removeCallbacks(tick);if(downloadTask!=null)downloadTask.cancel(true);worker.shutdownNow();if(readyAudio!=null)readyAudio.delete();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }

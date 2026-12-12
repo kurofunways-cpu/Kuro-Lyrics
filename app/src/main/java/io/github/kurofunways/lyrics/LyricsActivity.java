@@ -28,6 +28,7 @@ public final class LyricsActivity extends Activity {
     private boolean importing;
     private String importedText, importedName;
     private AutoTiming importedTiming;
+    private String importedVideoId;
     private File importedFile;
     private final java.util.concurrent.ExecutorService importWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int oldPosition, oldDuration;
@@ -315,7 +316,7 @@ public final class LyricsActivity extends Activity {
                 importing=false;importButton.setEnabled(true);chooseVideo.setEnabled(true);
                 if(found==null){status.setText(failure);return;}
                 if(found.file==null){
-                    if(onlineId!=null&&found.words!=null){openOnline(found,onlineId);return;}
+                    if(onlineId!=null&&found.words!=null){Toast.makeText(this,found.message,Toast.LENGTH_LONG).show();openOnline(found,onlineId);return;}
                     status.setText(found.message);
                     new android.app.AlertDialog.Builder(this).setTitle(found.name).setMessage(found.message)
                         .setPositiveButton("Fechar",null)
@@ -331,12 +332,23 @@ public final class LyricsActivity extends Activity {
                         }).show();
                     return;
                 }
-                oldPosition=now();oldDuration=duration;importedFile=found.file;importedText=found.words;importedName=found.name;importedTiming=found.timing;
+                oldPosition=now();oldDuration=duration;importedFile=found.file;importedText=found.words;importedName=found.name;importedTiming=found.timing;importedVideoId=found.videoId;
                 candidate=Uri.fromFile(found.file);selecting=true;chooseVideo.setEnabled(false);importButton.setEnabled(false);
                 openVideo(0);
                 Toast.makeText(this,found.message,Toast.LENGTH_LONG).show();
             });
         });
+    }
+    private String restoreOnlineMarks(String videoId,int actualDuration){
+        if(!YouTubeLink.valid(videoId))return null;
+        try{
+            JSONObject saved=new JSONObject(new String(new android.util.AtomicFile(new File(getFilesDir(),"online-"+videoId+".json")).readFully(),StandardCharsets.UTF_8));
+            int previous=saved.optInt("duration",0);
+            if(previous>0&&Math.abs((long)previous-actualDuration)>1500)return null;
+            String value=saved.optString("text","");
+            if(value.length()>MAX_TEXT)return null;
+            return LyricTiming.export(value,actualDuration);
+        }catch(Exception ignored){return null;}
     }
     private void openOnline(MusicImport.Result found,String id){
         persist();pausePlayback();
@@ -402,9 +414,10 @@ public final class LyricsActivity extends Activity {
                 }
                 source=opening;candidate=null;selecting=false;chooseVideo.setEnabled(true);importButton.setEnabled(true);
                 if(importedFile!=null){
-                    String automatic=importedTiming==null?null:importedTiming.suggest(importedText,duration);
-                    lyrics.setText(automatic!=null?automatic:importedText==null?"":importedText);lyrics.setSelection(0);undo.clear();fileLabel.setText(importedName);importedFile=null;importedText=null;importedName=null;importedTiming=null;
-                    if(automatic!=null)Toast.makeText(this,"Tempos sugeridos automaticamente. Confira a sincronização.",Toast.LENGTH_LONG).show();
+                    String saved=restoreOnlineMarks(importedVideoId,duration);
+                    String automatic=saved!=null?saved:importedTiming==null?null:importedTiming.suggest(importedText,duration);
+                    lyrics.setText(automatic!=null?automatic:importedText==null?"":importedText);lyrics.setSelection(0);undo.clear();fileLabel.setText(importedName);importedFile=null;importedText=null;importedName=null;importedTiming=null;importedVideoId=null;
+                    if(automatic!=null)Toast.makeText(this,saved!=null?"Marcações do projeto online recuperadas.":"Tempos sugeridos automaticamente. Confira a sincronização.",Toast.LENGTH_LONG).show();
                 }
             }
             audioCard.setVisibility(mp.getVideoWidth()==0||mp.getVideoHeight()==0?View.VISIBLE:View.GONE);
@@ -420,7 +433,7 @@ public final class LyricsActivity extends Activity {
         setReady(false);audioCard.setVisibility(View.GONE);
         if(selecting){
             selecting=false;candidate=null;chooseVideo.setEnabled(true);importButton.setEnabled(true);duration=oldDuration;position=oldPosition;
-            if(importedFile!=null){importedFile.delete();importedFile=null;importedText=null;importedName=null;importedTiming=null;}
+            if(importedFile!=null){importedFile.delete();importedFile=null;importedText=null;importedName=null;importedTiming=null;importedVideoId=null;}
             if(source!=null){openVideo(position);android.widget.Toast.makeText(this,message+" Rascunho preservado.",Toast.LENGTH_LONG).show();return;}
         }
         fileLabel.setText(source==null?"Nenhum arquivo selecionado":name(source));

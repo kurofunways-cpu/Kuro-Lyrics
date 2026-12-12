@@ -7,8 +7,9 @@ import java.nio.charset.StandardCharsets;
 final class MusicImport {
     private static final long MAX_AUDIO=100L*1024*1024;
     static final class Result{
-        final String page,name,words,message;final File file;final AutoTiming timing;
-        Result(String page,String name,String words,String message,File file,AutoTiming timing){this.page=page;this.name=name;this.words=words;this.message=message;this.file=file;this.timing=timing;}
+        final String page,name,words,message;final File file;final AutoTiming timing;final String videoId;
+        Result(String page,String name,String words,String message,File file,AutoTiming timing){this(page,name,words,message,file,timing,null);}
+        Result(String page,String name,String words,String message,File file,AutoTiming timing,String videoId){this.page=page;this.name=name;this.words=words;this.message=message;this.file=file;this.timing=timing;this.videoId=videoId;}
     }
     private static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
     private static HttpURLConnection connect(String address)throws Exception{
@@ -110,7 +111,7 @@ final class MusicImport {
             catch(Exception e){audioStatus="Busca de áudio indisponível: "+e.getMessage();}
         }
         if(address.isEmpty()&&YouTubeLink.valid(videoId)){
-            try{File local=AudioDownload.youtube(context,dir,videoId,progress);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus,local,timing);}catch(Exception|LinkageError e){audioStatus+=" Download indisponível: "+AudioDownload.message(e);}
+            try{File local=AudioDownload.youtube(context,dir,videoId,progress);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus,local,timing,videoId);}catch(Exception|LinkageError e){audioStatus+=" Download indisponível: "+AudioDownload.message(e);}
         }
         if(address.isEmpty()){
             try{address=archive(m);if(address==null){address="";audioStatus+=" Nenhuma gravação CC0 exata encontrada no Internet Archive.";}else license=" Fonte: Internet Archive, CC0.";}catch(Exception e){address="";audioStatus+=" Busca no Internet Archive indisponível: "+e.getMessage();}
