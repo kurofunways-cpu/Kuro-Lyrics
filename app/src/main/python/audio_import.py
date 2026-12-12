@@ -33,7 +33,7 @@ def _options(root, runtime, expected_id, observer):
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "max_downloads": 1,
+        "playlist_items": "1",
         "cachedir": False,
         "socket_timeout": 15,
         "retries": 1,
