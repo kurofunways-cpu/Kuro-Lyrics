@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.20
+# Kuro Lyrics Android — 0.21
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -48,3 +48,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.18: CI verde run 48325376052. 0.19: intervalo de busca personalizável 0,1–60 s, preferências persistidas, lista de versos com número, tempo e destaque selecionado baseada na apresentação do mockup 4, sem forma de onda. Preservar marcações, rascunho e exportação MP4/LRC. Teste de aparelho pendente. Verificar acesso GitHub antes de declarar indisponibilidade.
 
 0.19: CI verde run 48355131332. 0.20: usuário solicitou importar música/letra por link Letras. Implementada busca LRCLIB e Jamendo (Client ID próprio, download permitido e licença CC BY/CC0, correspondência exata), ou URL direta autorizada. Exemplo numérico conhecido 1470907 mapeado explicitamente; outros IDs exigem título. Sem scraping Letras, sem extração YouTube. Disponibilidade real não garantida; diagnóstico de APIs no CI sem publicar letras. Não prometer importação completa se fontes indisponíveis. Teste dispositivo pendente.
+
+0.20: CI verde run 49000852747; diagnóstico real LRCLIB retornou 6 registros exatos, Jamendo public test ID falhou. Usuário confirmou em aparelho erro de múltiplas variantes e player YouTube embutido. 0.21: escolha automática por consenso/desempate, aviso de revisão, projeto só com letra desvinculado da mídia antiga após escolha explícita; permite edição antes da mídia. Sem extração YouTube. Teste de aparelho pendente.

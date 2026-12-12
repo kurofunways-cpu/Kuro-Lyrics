@@ -16,7 +16,7 @@ final class MusicImport {
         for(int i=0;i<5;i++){
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(18000);
-            c.setRequestProperty("User-Agent","KuroLyrics/0.20 (local music import)");
+            c.setRequestProperty("User-Agent","KuroLyrics/0.21 (local music import)");
             int code=c.getResponseCode();
             if(code>=300&&code<400){String next=c.getHeaderField("Location");c.disconnect();if(next==null)throw new IOException("Redirecionamento inválido.");url=MusicLink.https(new URL(url,next).toString()).toURL();continue;}
             if(code!=200){c.disconnect();throw new IOException("Servidor retornou HTTP "+code);}
@@ -29,16 +29,15 @@ final class MusicImport {
             ClipCopy.copy(in,out,4*1024*1024);return out.toString("UTF-8");
         }finally{c.disconnect();}
     }
-    private static String words(MusicLink m)throws Exception{
+    private static LyricChoice words(MusicLink m)throws Exception{
         JSONArray list=new JSONArray(json("https://lrclib.net/api/search?track_name="+enc(m.title)+"&artist_name="+enc(m.artist)));
-        String candidate=null;
+        LyricChoice candidate=new LyricChoice();
         for(int i=0;i<list.length();i++){
             JSONObject row=list.getJSONObject(i);
             if(!MusicLink.same(row.optString("trackName"),m.title)||!MusicLink.same(row.optString("artistName"),m.artist)||row.optBoolean("instrumental")||row.isNull("plainLyrics"))continue;
             String value=row.optString("plainLyrics","").trim();
             if(value.isEmpty()||value.length()>90000)continue;
-            if(candidate!=null&&!candidate.equals(value))throw new IOException("Há versões diferentes da letra; nenhuma foi escolhida automaticamente.");
-            candidate=value;
+            candidate.add(value,!row.optString("syncedLyrics","").trim().isEmpty()&&!row.isNull("syncedLyrics"));
         }return candidate;
     }
     private static JSONObject audio(MusicLink m,String key)throws Exception{
@@ -74,12 +73,12 @@ final class MusicImport {
     static Result fetch(File dir,String link,String title,String artist,String direct,String key)throws Exception{
         MusicLink m=MusicLink.parse(link,title,artist);String name=m.title+" — "+m.artist;
         String lyrics=null,lyricStatus;
-        try{lyrics=words(m);lyricStatus=lyrics==null?"Letra não encontrada na LRCLIB.":"Letra encontrada na LRCLIB.";}catch(Exception e){lyricStatus="Busca da letra indisponível: "+e.getMessage();}
+        try{LyricChoice choice=words(m);lyrics=choice.best();lyricStatus=lyrics==null?"Letra não encontrada na LRCLIB.":choice.variants()>1?"Letra encontrada: selecionada automaticamente entre "+choice.variants()+" versões. Confira antes de marcar.":"Letra encontrada na LRCLIB.";}catch(Exception e){lyricStatus="Busca da letra indisponível: "+e.getMessage();}
         String address=direct.trim(),audioStatus="",license="";
         if(address.isEmpty()&&!key.trim().isEmpty()){
             try{JSONObject track=audio(m,key.trim());if(track!=null){address=track.getString("audiodownload");license=" Licença: "+track.optString("license_ccurl")+".";}else audioStatus="Nenhuma gravação exata com download permitido e licença compatível na Jamendo.";}
             catch(Exception e){audioStatus="Busca de áudio indisponível: "+e.getMessage();}
-        }else if(address.isEmpty())audioStatus="Configure um Client ID Jamendo ou informe um link direto autorizado. O Letras não fornece o arquivo de áudio por esta integração.";
+        }else if(address.isEmpty())audioStatus="Áudio não disponível para importação automática. O player do Letras pode ser do YouTube, que permite assistir, mas não fornece o arquivo para gerar MP4. Use uma fonte de áudio autorizada (link direto ou Jamendo).";
         if(address.isEmpty())return new Result(m.page,name,lyrics,lyricStatus+"\n"+audioStatus,null);
         try{File file=download(dir,address,name);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus+license,file);}
         catch(Exception e){return new Result(m.page,name,lyrics,lyricStatus+"\nÁudio não importado: "+e.getMessage(),null);}

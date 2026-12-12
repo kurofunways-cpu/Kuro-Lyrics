@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.20
+# Kuro Lyrics Android — 0.21
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -63,3 +63,6 @@ Intervalo de avanço/retrocesso personalizável de 0,1 a 60 segundos, persistido
 
 ## 0.20 — Importar por link (experimental)
 Aceita link do Letras e usa artista/título do caminho; reconhece explicitamente o link numérico de exemplo 1470907, demais IDs precisam de título. Busca letra na API LRCLIB; não extrai HTML do Letras. Busca áudio na Jamendo com Client ID próprio, somente correspondência exata, download permitido e CC BY/CC0. Alternativa: URL HTTPS direta de áudio autorizado, download privado limitado a 100 MiB, sem seleção de arquivo local. Não extrai áudio do YouTube ou streaming protegido. Se áudio indisponível, oferece importação explícita somente da letra, nunca substitui por outra música. Direitos de uso da letra e gravação devem ser verificados antes da publicação do MP4. Não há garantia de disponibilidade do exemplo. Teste CI de parser/licença e consulta pública diagnóstica, reprodução no aparelho pendente.
+
+## 0.21
+Corrige bloqueio da LRCLIB quando há mais de uma versão: escolhe a variante mais repetida, com desempate por existência de letra sincronizada e ordem da API, sem assumir exatidão. Permite iniciar projeto só com letra e editar antes de fornecer mídia; troca explícita não vincula ao áudio anterior. YouTube incorporado ao Letras não fornece arquivo para MP4; integração de áudio autorizado da 0.20 permanece. Testes de seleção de variantes no CI.

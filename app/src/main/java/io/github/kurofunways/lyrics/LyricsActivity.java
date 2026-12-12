@@ -174,7 +174,7 @@ public final class LyricsActivity extends Activity {
         LinearLayout markers=row(markControls);
         mark=button("Marcar verso",true,()->edit(0));pause=button("Marcar pausa",false,()->edit(1));add(markers,mark);add(markers,pause);
         LinearLayout navigation=row(markControls);add(navigation,button("‹ Anterior",false,()->move(-1)));add(navigation,button("Próximo ›",false,()->move(1)));
-        continueButton=button("Continuar ›",true,()->showStep(step+1));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(48));cp.topMargin=dp(7);footer.addView(continueButton,cp);
+        continueButton=button("Continuar ›",true,()->{if(step==2&&source==null)showStep(1);else showStep(step+1);});LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(48));cp.topMargin=dp(7);footer.addView(continueButton,cp);
         render=button("Gerar vídeo MP4",true,this::renderVideo);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,dp(52));rp.topMargin=dp(7);footer.addView(render,rp);
         export=button("Salvar apenas LRC",false,this::saveLrc);LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,dp(48));ep.topMargin=dp(7);footer.addView(export,ep);
         lyrics.addTextChangedListener(new TextWatcher(){
@@ -189,7 +189,7 @@ public final class LyricsActivity extends Activity {
             position=state.getInt("position",position);step=state.getInt("step",step);
             pendingExport=state.getString("pendingExport");
         }
-        if(source==null)step=1;else if(step>=3&&LyricTiming.focus(lyrics.getText().toString(),cursor()).total==0)step=2;
+        if(source==null)step=lyrics.length()>0&&step==2?2:1;else if(step>=3&&LyricTiming.focus(lyrics.getText().toString(),cursor()).total==0)step=2;
         showStep(step);
         updateSelected();
         root.requestFocus();
@@ -208,7 +208,7 @@ public final class LyricsActivity extends Activity {
     private void showStep(int target){
         if(target<1||target>4)return;
         if(selecting||importing){status.setText("Importação ou verificação em andamento…");return;}
-        if(target>=2&&source==null){status.setText("Escolha um arquivo primeiro.");return;}
+        if(target>=3&&source==null){status.setText("Escolha o áudio correspondente na etapa Vídeo.");return;}
         if(target>=3&&LyricTiming.focus(lyrics.getText().toString(),cursor()).total==0){status.setText("Cole a letra antes de marcar.");return;}
         if(target==2||target==4){pausePlayback();if(video!=null){generation++;video.stopPlayback();preview.removeView(video);video=null;}setReady(false);}
         if(step==2&&target!=2){hideKeyboard();lyrics.clearFocus();}
@@ -228,7 +228,7 @@ public final class LyricsActivity extends Activity {
         markControls.getChildAt(3).setVisibility(step==3?View.VISIBLE:View.GONE);
         tools.setVisibility(step==3?View.VISIBLE:View.INVISIBLE);
         continueButton.setVisibility(step==4?View.GONE:View.VISIBLE);
-        continueButton.setText(step==1?"Continuar para letra ›":step==2?"Começar marcação ›":"Revisar e salvar ›");
+        continueButton.setText(step==1?"Continuar para letra ›":step==2?(source==null?"Escolher áudio ›":"Começar marcação ›"):"Revisar e salvar ›");
         export.setVisibility(step==4?View.VISIBLE:View.GONE);
         render.setVisibility(step==4?View.VISIBLE:View.GONE);
         String[] titles={"Escolher arquivo","Adicionar letra","Marcar versos","Gerar vídeo"};
@@ -315,10 +315,11 @@ public final class LyricsActivity extends Activity {
                         .setNeutralButton("Abrir página",(dialog,which)->{
                             try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(found.page)));}catch(Exception ignored){}
                         })
-                        .setNegativeButton(found.words==null?"Cancelar":"Usar só a letra",(dialog,which)->{
+                        .setNegativeButton(found.words==null?"Cancelar":"Importar letra",(dialog,which)->{
                             if(found.words!=null){
-                                // Explicit partial import. Existing timings are not carried over.
-                                lyrics.setText(found.words);lyrics.setSelection(0);persist();status.setText("Letra importada; falta áudio autorizado.");
+                                new android.app.AlertDialog.Builder(this).setTitle("Importar letra de "+found.name)
+                                    .setMessage("A letra encontrada será usada em um novo projeto. O arquivo anterior não será alterado, mas o rascunho atual será substituído. Depois escolha o áudio correspondente.")
+                                    .setPositiveButton("Importar",(d2,w)->useImportedLyrics(found)).setNegativeButton("Cancelar",null).show();
                             }
                         }).show();
                     return;
@@ -329,6 +330,16 @@ public final class LyricsActivity extends Activity {
                 Toast.makeText(this,found.message,Toast.LENGTH_LONG).show();
             });
         });
+    }
+    private void useImportedLyrics(MusicImport.Result found){
+        pausePlayback();generation++;
+        if(video!=null){video.stopPlayback();preview.removeView(video);video=null;}
+        source=null;candidate=null;duration=0;position=0;setReady(false);
+        fileLabel.setText("Nenhum arquivo selecionado");audioCard.setVisibility(View.GONE);
+        seek.setMax(1);seek.setProgress(0);showTime(0);
+        lyrics.setText(found.words);lyrics.setSelection(0);undo.clear();
+        showStep(2);persist();
+        status.setText("Letra importada. Escolha o áudio na etapa Vídeo.");
     }
     private void pickVideo(){
         if(selecting||importing)return;
