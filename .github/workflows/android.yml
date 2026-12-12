@@ -30,7 +30,7 @@ jobs:
       - name: Configure Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358'
       - name: Test ZIP scanner
         run: |
           mkdir -p test-classes
@@ -63,6 +63,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Build JavaScript runtime and test audio import
+        run: |
+          bash scripts/build_quickjs.sh
+          python -m pip install yt-dlp==2026.12.06 yt-dlp-ejs==0.9.0 certifi==2026.11.20
+          python tests/test_audio_import.py
+          python - <<'PY'
+          import yt_dlp
+          from pathlib import Path
+          opts={'quiet':True,'no_warnings':True,'skip_download':True,'noplaylist':True,'socket_timeout':12,'retries':0,'js_runtimes':{'quickjs':{'path':str(Path('build-tools/qjs').resolve())}}}
+          try:
+              with yt_dlp.YoutubeDL(opts) as ydl:
+                  info=ydl.extract_info('https://www.youtube.com/watch?v=HbIC6c3p3Qo',download=False)
+              formats=[f for f in info.get('formats',[]) if f.get('acodec') not in ('none',None) and f.get('vcodec')=='none' and not f.get('has_drm')]
+              print('Example YouTube metadata: ID',info.get('id'),'audio formats:',len(formats))
+          except Exception as e:
+              print('Example YouTube metadata unavailable:',type(e).__name__)
+          PY
       - name: Probe example music sources
         run: |
           python - <<'PY'
@@ -130,6 +147,13 @@ jobs:
             gradle --no-daemon :app:assembleRelease
             cp app/build/outputs/apk/release/app-release.apk dist/Kuro-Lyrics-Android.apk
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/Kuro-Lyrics-Android.apk
+            python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('dist/Kuro-Lyrics-Android.apk') as apk:
+              for abi in ('arm64-v8a','armeabi-v7a','x86_64','x86'):
+                  assert 'lib/'+abi+'/libkuroqjs.so' in apk.namelist(), abi
+          print('QuickJS binaries present in signed APK')
+          PY
           else
             gradle --no-daemon :app:assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk dist/Kuro-Lyrics-Android.apk

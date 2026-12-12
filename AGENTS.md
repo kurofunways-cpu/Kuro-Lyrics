@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.23
+# Kuro Lyrics Android — 0.24
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -54,3 +54,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.21: CI verde run 49001747118. 0.22: usuário pediu usar vídeo do YouTube mostrado no Letras. Exceção à antiga regra de não acessar YouTube: somente reprodução via API IFrame oficial, WebView identificada, controles visíveis; não baixa/extrai áudio. Exemplo associado ao clipe oficial HbIC6c3p3Qo por pesquisa, não confirmado iframe do Letras. Outros links requerem URL YouTube correspondente. Editor online separado com rascunho por ID, marcação pelo tempo real, LRC, transferência explícita de marcações para arquivo autorizado/MP4. Sem alegar teste real de player antes de usuário confirmar. CI testa validação de links.
 
 0.22: CI verde run 49002743767. 0.23: pedido de automação completa. Campo principal único, procura áudio CC0 exato/inequívoco no Archive sem chave, preserva Jamendo/URL direta, sugestões de LRC com duração e texto compatíveis. Não integrar GPLv3 youtubedl-android sem decisão de licença do proprietário (não existe LICENSE no branch). Não prometer áudio comercial disponível nem mudar licença. Diagnóstico real Archive para exemplo no CI, testes Java de correspondência e marcação. Teste no aparelho pendente.
+
+0.23: CI verde run 49005114543, 13 testes; Archive zero candidatos para O Sol e a Lua. 0.24: pedido de download automático de música. Integra yt-dlp Python, Chaquopy e QuickJS-NG MIT, sem wrapper GPLv3 e sem mudar licença do projeto. Somente uso autorizado, sem DRM/contas/proxies/contorno de restrições; fallback online e fontes existentes. ID conhecido exemplo, outros podem exigir URL. CI download fixture próprio e consulta metadados do exemplo sem baixá-lo, pacote com binários por ABI. Teste real em celular pendente, não prometer sucesso de download comercial.

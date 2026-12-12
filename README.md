@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.23
+# Kuro Lyrics Android — 0.24
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -72,3 +72,6 @@ Player oficial IFrame em WebView identificado pelo app ID, sem ocultar controles
 
 ## 0.23 — importação automática sem chave
 Campo principal único para link Letras, opções avançadas recolhidas. Procura gravação exata por título/artista no Internet Archive sem credenciais, aceita somente CC0 declarado, arquivo original de título correspondente e resultado inequívoco; download privado limitado a 100 MiB. Jamendo e link direto continuam opcionais. Não garante autenticidade de metadados de terceiros nem disponibilidade de gravações comerciais. Usa sugestão de LRC da LRCLIB quando palavras correspondem, tempos são válidos e duração difere no máximo 1,5 s; recusa empate conflitante. Confira sincronização. Sem mudança de licença do projeto: youtubedl-android GPLv3 não integrado; YouTube permanece player online. Não promete importação do exemplo. Teste de aparelho pendente.
+
+## 0.24 — importação de áudio por link (experimental)
+Integra yt-dlp Python 2026.12.06 com Chaquopy 17.2.0, EJS e QuickJS-NG 0.16.2 compilado para Android. Tenta baixar faixa pública de áudio correspondente ao ID YouTube conhecido ou informado, somente para mídias cujo download e reutilização sejam permitidos. Não usa contas, cookies, proxies, DRM ou técnicas para contornar restrições de acesso. Se falhar, busca outras fontes e mantém editor online. Limite de 100 MiB, arquivo privado, validação pelo player, sugestão de tempos, sem mudar licença do projeto. Links Letras desconhecidos ainda podem exigir URL de vídeo. CI testa download de áudio próprio local e consulta apenas metadados do exemplo; não confirma download do exemplo ou execução Android. Pode falhar por bloqueios do serviço ou compatibilidade.

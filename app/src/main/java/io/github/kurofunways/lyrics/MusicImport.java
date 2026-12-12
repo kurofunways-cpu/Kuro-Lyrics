@@ -16,7 +16,7 @@ final class MusicImport {
         for(int i=0;i<5;i++){
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(18000);
-            c.setRequestProperty("User-Agent","KuroLyrics/0.23 (local music import)");
+            c.setRequestProperty("User-Agent","KuroLyrics/0.24 (local music import)");
             int code=c.getResponseCode();
             if(code>=300&&code<400){String next=c.getHeaderField("Location");c.disconnect();if(next==null)throw new IOException("Redirecionamento inválido.");url=MusicLink.https(new URL(url,next).toString()).toURL();continue;}
             if(code!=200){c.disconnect();throw new IOException("Servidor retornou HTTP "+code);}
@@ -100,7 +100,7 @@ final class MusicImport {
             File done=tmp;tmp=null;return done;
         }finally{c.disconnect();if(tmp!=null)tmp.delete();}
     }
-    static Result fetch(File dir,String link,String title,String artist,String direct,String key)throws Exception{
+    static Result fetch(android.content.Context context,File dir,String link,String title,String artist,String direct,String key,String videoId,AudioDownload.Progress progress)throws Exception{
         MusicLink m=MusicLink.parse(link,title,artist);String name=m.title+" — "+m.artist;
         String lyrics=null,lyricStatus;AutoTiming timing=new AutoTiming();
         try{LyricChoice choice=words(m,timing);lyrics=choice.best();lyricStatus=lyrics==null?"Letra não encontrada na LRCLIB.":choice.variants()>1?"Letra encontrada: selecionada automaticamente entre "+choice.variants()+" versões. Confira antes de marcar.":"Letra encontrada na LRCLIB.";}catch(Exception e){lyricStatus="Busca da letra indisponível: "+e.getMessage();}
@@ -109,10 +109,13 @@ final class MusicImport {
             try{JSONObject track=audio(m,key.trim());if(track!=null){address=track.getString("audiodownload");license=" Licença: "+track.optString("license_ccurl")+".";}else audioStatus="Nenhuma gravação exata com download permitido e licença compatível na Jamendo.";}
             catch(Exception e){audioStatus="Busca de áudio indisponível: "+e.getMessage();}
         }
+        if(address.isEmpty()&&YouTubeLink.valid(videoId)){
+            try{File local=AudioDownload.youtube(context,dir,videoId,progress);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus,local,timing);}catch(Exception|LinkageError e){audioStatus+=" Download indisponível: "+AudioDownload.message(e);}
+        }
         if(address.isEmpty()){
             try{address=archive(m);if(address==null){address="";audioStatus+=" Nenhuma gravação CC0 exata encontrada no Internet Archive.";}else license=" Fonte: Internet Archive, CC0.";}catch(Exception e){address="";audioStatus+=" Busca no Internet Archive indisponível: "+e.getMessage();}
         }
-        if(address.isEmpty())audioStatus+=" O YouTube não fornece arquivo de áudio para gerar MP4.";
+        if(address.isEmpty())audioStatus+=" Não foi possível obter um arquivo de áudio. A sincronização online continua disponível.";
         if(address.isEmpty())return new Result(m.page,name,lyrics,lyricStatus+"\n"+audioStatus,null,timing);
         try{File file=download(dir,address,name);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus+license,file,timing);}
         catch(Exception e){return new Result(m.page,name,lyrics,lyricStatus+"\nÁudio não importado: "+e.getMessage(),null,timing);}

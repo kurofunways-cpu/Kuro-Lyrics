@@ -292,7 +292,7 @@ public final class LyricsActivity extends Activity {
         EditText audio=new EditText(this);audio.setHint("Link direto de áudio autorizado (opcional)");audio.setSingleLine(true);audio.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);advanced.addView(audio);
         EditText key=new EditText(this);key.setHint("Client ID Jamendo (opcional)");key.setSingleLine(true);key.setText(getPreferences(MODE_PRIVATE).getString("jamendoClient",""));advanced.addView(key);
         EditText youtube=new EditText(this);youtube.setHint("Link do YouTube (opcional)");youtube.setSingleLine(true);youtube.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);advanced.addView(youtube);
-        TextView help=label("Cole o link. O aplicativo procura a letra e uma gravação CC0 automaticamente. Se houver tempos compatíveis, carrega as marcações. Se não houver áudio disponível para exportação, mantém a alternativa online.",12,0xffc7b9bf);form.addView(help);
+        TextView help=label("Cole o link. O aplicativo tenta importar a letra e o áudio automaticamente. Importe apenas mídia que você tenha permissão para baixar e reutilizar. Se não for possível, a sincronização online permanece disponível.",12,0xffc7b9bf);form.addView(help);
         ScrollView sv=new ScrollView(this);sv.addView(form);
         new android.app.AlertDialog.Builder(this).setTitle("Importar por link").setView(sv)
             .setPositiveButton("Buscar",(dialog,which)->{
@@ -308,7 +308,7 @@ public final class LyricsActivity extends Activity {
         File dir=new File(getFilesDir(),"imported-music");
         importWorker.submit(()->{
             MusicImport.Result result=null;String error=null;
-            try{result=MusicImport.fetch(dir,link,title,artist,audio,key);}catch(Exception ex){error=ex.getMessage()==null?"Falha na importação.":ex.getMessage();}
+            try{result=MusicImport.fetch(getApplicationContext(),dir,link,title,artist,audio,key,onlineId,(done,total)->runOnUiThread(()->{if(!isDestroyed()&&importing)status.setText(total>0?"Baixando áudio… "+Math.min(100,done*100/total)+"%":"Baixando áudio…");}));}catch(Exception ex){error=ex.getMessage()==null?"Falha na importação.":ex.getMessage();}
             final MusicImport.Result found=result;final String failure=error;
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing()){if(found!=null&&found.file!=null)found.file.delete();return;}

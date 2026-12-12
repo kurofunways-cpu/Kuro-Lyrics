@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
 android {
     namespace 'io.github.kurofunways.lyrics'
     compileSdk 36
@@ -6,9 +9,11 @@ android {
         applicationId 'io.github.kurofunways.lyrics'
         minSdk 24
         targetSdk 36
-        versionCode 23
-        versionName '0.23'
+        versionCode 24
+        versionName '0.24'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86' }
     }
+    packaging { jniLibs { useLegacyPackaging = true } }
     signingConfigs {
         if (System.getenv('KURO_KEYSTORE')) {
             release {
@@ -34,4 +39,15 @@ dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.2
 dependencies {
     implementation 'androidx.media3:media3-transformer:1.8.0'
     implementation 'androidx.media3:media3-effect:1.8.0'
+}
+
+chaquopy {
+    defaultConfig {
+        version = '3.11'
+        pip {
+            install 'yt-dlp==2026.12.06'
+            install 'yt-dlp-ejs==0.9.0'
+            install 'certifi==2026.11.20'
+        }
+    }
 }

@@ -1,0 +1,5 @@
+Chaquopy 17.2.0: https://github.com/chaquo/chaquopy (license notices included by upstream packaging)
+yt-dlp 2026.12.06: Unlicense, https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/LICENSE
+yt-dlp-ejs 0.9.0: upstream source and license https://github.com/yt-dlp/ejs
+certifi 2026.11.20: MPL-2.0, https://github.com/certifi/python-certifi
+QuickJS-NG v0.16.2: MIT; bundled notice QuickJS-NG.txt. Source https://github.com/quickjs-ng/quickjs/tree/1ab8676f4b6d6d669baeb5f21790fb9734636a20
