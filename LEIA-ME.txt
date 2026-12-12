@@ -1,4 +1,4 @@
-KURO LYRICS — versão 3.33
+KURO LYRICS — versão 3.34 experimental
 ========================
 Escolha um arquivo de música local, e o programa gera um vídeo 1080p
 com fundo estático e letras sincronizadas. Pode enviar ao seu canal.
@@ -707,3 +707,22 @@ Se registrar atalhos falhar, a preparação de áudio continua. Reproduzido
 o erro antigo em Tk 8.6 real no Linux; três ciclos de abertura, registro,
 evento de teclado, remoção e fechamento passaram com os métodos corrigidos.
 Teste integral de áudio e Windows pendente.
+
+
+EXPERIMENTO: IMPORTAÇÃO POR URL (3.34)
+Esta branch não substitui main. Teste numa pasta separada, sem copiar tokens,
+preferências ou vídeos. Não execute ABRIR_WINDOWS.bat, pois ele atualiza para main.
+No PowerShell da pasta extraída, execute:
+  py -3.12 -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe app.py
+Desmarque Enviar ao YouTube para testar apenas localmente.
+Clique Importar pelo Letras.mus.br e cole a URL da música autorizada.
+O programa tenta importar título, artista e texto sem timestamps verificados.
+Depois escolha um áudio local ou use Áudio por URL com um link HTTPS direto
+para um arquivo autorizado (MP3, WAV, etc.). Não baixa de players de streaming.
+Confira se a gravação corresponde à letra e clique Gerar com áudio importado.
+O fluxo de sincronização existente é utilizado. Não há fonte automática de áudio
+confirmada para o Letras.mus.br; o link da letra sozinho não gera vídeo.
+Importações de áudio ficam em videos/.kuro_audio_imports, sem publicação automática.
+A página real e a interface Windows ainda precisam ser testadas.
