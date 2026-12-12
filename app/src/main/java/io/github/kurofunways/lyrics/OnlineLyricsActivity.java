@@ -211,6 +211,7 @@ public final class OnlineLyricsActivity extends Activity {
         if(!foreground||readyAudio==null||closed)return;
         File file=readyAudio;String words=readyLyrics;int length=readyDuration;readyAudio=null;readyLyrics=null;
         Intent intent=new Intent(this,RenderActivity.class);
+        intent.putExtra("libraryTree",getIntent().getStringExtra("libraryTree"));
         intent.setData(Uri.fromFile(file));intent.putExtra("lyrics",words);intent.putExtra("duration",length);
         intent.putExtra("filename",name.replaceAll("[/\\\\]","_")+"_lyrics.mp4");
         startActivity(intent);

@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
         TextView title = label("KURO LYRICS", compact ? 23 : 29, Color.WHITE);
         title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         addLabel(heading, title, 0, 2);
-        addLabel(heading, label("Biblioteca de animações  ·  0.24", 12, 0xffe6d9db), 0, 0);
+        addLabel(heading, label("Biblioteca de animações  ·  0.25", 12, 0xffe6d9db), 0, 0);
 
         choose = Cinema.button(this, "Escolher pasta", true);
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -134,7 +134,11 @@ public final class MainActivity extends Activity {
 
         Button generate = Cinema.button(this,"Gerar vídeo · Letra manual",true);
         root.addView(generate,new LinearLayout.LayoutParams(-1,dp(48)));
-        generate.setOnClickListener(v->startActivity(new Intent(this,LyricsActivity.class)));
+        generate.setOnClickListener(v->{
+            Intent intent=new Intent(this,LyricsActivity.class);
+            if(folder!=null)intent.putExtra("libraryTree",folder.toString());
+            startActivity(intent);
+        });
 
         analyze = Cinema.button(this, "Analisar ZIPs", false);
         analyze.setEnabled(false);
@@ -199,11 +203,11 @@ public final class MainActivity extends Activity {
         else getPreferences(MODE_PRIVATE).edit().remove("folder").apply();
         scan();
     }
-    private List<ZipScanner.Entry> children(Uri tree, String id) throws Exception {
+    static List<ZipScanner.Entry> children(android.content.ContentResolver resolver, Uri tree, String id) throws Exception {
         Uri query = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id);
         String[] columns = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
         List<ZipScanner.Entry> rows = new ArrayList<>();
-        try (Cursor cursor = getContentResolver().query(query, columns, null, null, null)) {
+        try (Cursor cursor = resolver.query(query, columns, null, null, null)) {
             if (cursor == null) throw new IllegalStateException("Pasta inacessível.");
             while (cursor.moveToNext()) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
@@ -228,7 +232,7 @@ public final class MainActivity extends Activity {
             try {
                 String id = DocumentsContract.getTreeDocumentId(tree);
                 String name = displayName(tree, id);
-                ZipScanner.Result result = ZipScanner.scan(id, child -> children(tree, child));
+                ZipScanner.Result result = ZipScanner.scan(id, child -> children(getContentResolver(),tree, child));
                 runOnUiThread(() -> {
                     if (isDestroyed() || isFinishing()) return;
                     location.setText(name);

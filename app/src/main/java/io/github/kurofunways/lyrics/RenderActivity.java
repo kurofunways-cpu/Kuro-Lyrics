@@ -6,6 +6,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.provider.DocumentsContract;
+import java.util.zip.ZipFile;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
@@ -29,13 +31,16 @@ public final class RenderActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private Transformer transformer;
     private File temp,background;
+    private List<File> clips=Collections.emptyList();
+    private String backdrop="Paisagem ilustrada";
     private Uri source;
     private String filename,lyrics;
     private int duration;
     private TextView status,details;
     private ProgressBar progress;
     private Button save,back;
-    private boolean running,complete,copying,closed;
+    private boolean running,complete,copying;
+    private volatile boolean closed;
     private Future<?> task;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private static final class Info {
@@ -90,15 +95,105 @@ public final class RenderActivity extends Activity {
                 Info info=inspect(source);
                 if(Math.abs(info.duration-duration)>1500)throw new IOException("A duração do arquivo mudou. Volte e confira as marcações.");
                 RenderTimeline timeline=new RenderTimeline(lyrics,Math.min(info.duration,(long)duration));
-                if(!info.video){
-                    Bitmap black=Bitmap.createBitmap(1280,720,Bitmap.Config.ARGB_8888);
-                    try(FileOutputStream out=new FileOutputStream(background)){
-                        black.eraseColor(Color.BLACK);if(!black.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("Falha ao criar fundo.");
-                    }finally{black.recycle();}
-                }
-                runOnUiThread(()->{if(!closed)startExport(info,timeline);});
+                if(info.video)runOnUiThread(()->{if(!closed)startExport(info,timeline);});
+                else findBackground(info,timeline);
             }catch(Exception ex){runOnUiThread(()->{if(!closed)fail(message(ex));});}
             finally{if(closed&&background!=null)background.delete();}
+        });
+    }
+    private void findBackground(Info info,RenderTimeline timeline)throws InterruptedException{
+        String saved=getIntent().getStringExtra("libraryTree");
+        Uri tree=saved==null?null:Uri.parse(saved);
+        ZipScanner.Result library=new ZipScanner.Result();
+        if(tree!=null){
+            try{
+                library=ZipScanner.scan(DocumentsContract.getTreeDocumentId(tree),
+                    id->MainActivity.children(getContentResolver(),tree,id));
+            }catch(InterruptedException ex){throw ex;}
+            catch(Exception ignored){/* Offer local artwork when folder access expired. */}
+        }
+        ZipScanner.Result found=library;
+        runOnUiThread(()->{
+            if(closed)return;
+            if(found.archives.isEmpty()){
+                details.setText("Sem ZIP acessível. Para usar clipes, escolha a pasta na tela inicial.");
+                prepareBackground(info,timeline,null);
+                return;
+            }
+            status.setText("Escolha o fundo da música.");
+            new android.app.AlertDialog.Builder(this).setTitle("Fundo do MP4")
+                .setItems(found.archives.toArray(new String[0]),(dialog,index)->{
+                    String id=found.documentIds.get(found.archives.get(index));
+                    prepareBackground(info,timeline,DocumentsContract.buildDocumentUriUsingTree(tree,id));
+                }).setNeutralButton("Paisagem ilustrada",(dialog,index)->prepareBackground(info,timeline,null))
+                .setOnCancelListener(dialog->finish()).show();
+        });
+    }
+    private boolean playable(File file)throws Exception{
+        Info meta=inspect(Uri.fromFile(file));
+        if(!meta.video||meta.duration<600||meta.width<=0||meta.height<=0)return false;
+        MediaMetadataRetriever probe=new MediaMetadataRetriever();
+        try{
+            probe.setDataSource(file.getAbsolutePath());
+            for(int part:new int[]{2,1,3}){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                long time=meta.duration*250*part;
+                Bitmap frame=Build.VERSION.SDK_INT>=27?
+                    probe.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST,96,54):
+                    probe.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST);
+                if(frame==null)continue;
+                Bitmap small=Bitmap.createScaledBitmap(frame,48,27,true);
+                int[] pixels=new int[48*27];
+                small.getPixels(pixels,0,48,0,0,48,27);
+                if(small!=frame)small.recycle();
+                frame.recycle();
+                if(FrameQuality.accept(pixels))return true;
+            }
+            return false;
+        }finally{probe.release();}
+    }
+    private void prepareBackground(Info info,RenderTimeline timeline,Uri archive){
+        status.setText(archive==null?"Preparando paisagem…":"Conferindo os clipes do ZIP…");
+        task=worker.submit(()->{
+            List<File> selected=Collections.emptyList();
+            try{
+                if(archive!=null){
+                    try(ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(archive,"r");
+                        ZipFile zip=new ZipFile("/proc/self/fd/"+fd.getFd())){
+                        selected=BackgroundClips.read(zip,background.getParentFile(),this::playable);
+                    }catch(InterruptedException ex){throw ex;}
+                    catch(Exception ignored){/* Fall back to the streaming preview reader. */}
+                }
+                if(closed){for(File f:selected)f.delete();return;}
+                if(!selected.isEmpty()){
+                    List<File> ready=selected;
+                    runOnUiThread(()->{
+                        if(closed){for(File f:ready)f.delete();return;}
+                        clips=ready;
+                        backdrop=clips.size()+" clipe(s) do ZIP · música e letra";
+                        startExport(info,timeline);
+                    });
+                    return;
+                }
+                Bitmap photo=archive==null?null:ZipPreview.load(this,archive).photo;
+                runOnUiThread(()->{
+                    if(closed){if(photo!=null)photo.recycle();return;}
+                    if(archive!=null&&photo==null){fail("ZIP sem mídia compatível. Tente outro ZIP ou a paisagem ilustrada.");return;}
+                    if(photo!=null)backdrop="Sem clipes compatíveis · imagem fixa do ZIP";
+                    Cinema.Scene scene=new Cinema.Scene(this,lyrics.hashCode());
+                    scene.setPhoto(photo);scene.layout(0,0,1280,720);
+                    Bitmap still=Bitmap.createBitmap(1280,720,Bitmap.Config.ARGB_8888);
+                    scene.draw(new android.graphics.Canvas(still));
+                    if(photo!=null)photo.recycle();
+                    task=worker.submit(()->{
+                        try(FileOutputStream out=new FileOutputStream(background)){
+                            if(!still.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("Falha ao criar fundo.");
+                        }catch(Exception ex){runOnUiThread(()->{if(!closed)fail(message(ex));});return;}
+                        finally{still.recycle();if(closed)background.delete();}
+                        runOnUiThread(()->{if(!closed)startExport(info,timeline);});
+                    });
+                });
+            }catch(Exception ex){runOnUiThread(()->{if(!closed)fail(message(ex));});}
         });
     }
     private void startExport(Info info,RenderTimeline timeline){
@@ -108,13 +203,26 @@ public final class RenderActivity extends Activity {
                 int h=Math.max(2,((int)Math.round(info.height*1280.0/Math.max(info.width,info.height)))&~1);
                 visual.add(Presentation.createForHeight(h));
             }
-            visual.add(new OverlayEffect(Collections.<TextureOverlay>singletonList(new LyricOverlay(timeline,!info.video))));
+            visual.add(new OverlayEffect(Collections.<TextureOverlay>singletonList(new LyricOverlay(timeline,!info.video&&clips.isEmpty()))));
             Effects effects=new Effects(Collections.emptyList(),visual);
             MediaItem original=MediaItem.fromUri(source);
             Composition.Builder composition;
             if(info.video){
                 EditedMediaItem item=new EditedMediaItem.Builder(original).setEffects(effects).build();
                 composition=new Composition.Builder(new EditedMediaItemSequence.Builder(item).build());
+            }else if(!clips.isEmpty()){
+                List<EditedMediaItem> items=new ArrayList<>();
+                Effects crop=new Effects(Collections.emptyList(),Collections.<Effect>singletonList(
+                    Presentation.createForWidthAndHeight(1280,720,Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)));
+                for(File file:clips){
+                    MediaItem video=MediaItem.fromUri(Uri.fromFile(file));
+                    items.add(new EditedMediaItem.Builder(video).setRemoveAudio(true).setEffects(crop).build());
+                }
+                EditedMediaItem audio=new EditedMediaItem.Builder(original).setRemoveVideo(true).build();
+                // Apply lyrics once on the continuous song clock, including across loop boundaries.
+                composition=new Composition.Builder(
+                    new EditedMediaItemSequence.Builder(items.toArray(new EditedMediaItem[0])).setIsLooping(true).build(),
+                    new EditedMediaItemSequence.Builder(audio).build()).setEffects(effects);
             }else{
                 MediaItem still=new MediaItem.Builder().setUri(Uri.fromFile(background)).setMimeType(MimeTypes.IMAGE_PNG).setImageDurationMs(info.duration).build();
                 EditedMediaItem image=new EditedMediaItem.Builder(still).setFrameRate(30).setEffects(effects).build();
@@ -136,7 +244,7 @@ public final class RenderActivity extends Activity {
                     }
                     @Override public void onError(Composition c,ExportResult r,ExportException ex){if(!closed)fail("Falha ao gerar: "+message(ex));}
                 }).build();
-            details.setText(info.video?"Vídeo original + letra sincronizada":"Áudio original + fundo preto");
+            details.setText(info.video?"Vídeo original + letra sincronizada":backdrop);
             status.setText("Renderizando… mantenha o aplicativo aberto.");
             transformer.start(composition.build(),temp.getAbsolutePath());handler.post(poll);
         }catch(Exception|LinkageError ex){fail(message(ex));}
@@ -191,6 +299,7 @@ public final class RenderActivity extends Activity {
         if(transformer!=null){try{transformer.cancel();}catch(Exception ignored){}transformer=null;}
         if(task!=null)task.cancel(true);worker.shutdownNow();
         if(!copying&&temp!=null)temp.delete();if(background!=null)background.delete();
+        for(File file:clips)file.delete();
         super.onDestroy();
     }
 }

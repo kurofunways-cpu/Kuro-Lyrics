@@ -163,7 +163,7 @@ public final class LyricsActivity extends Activity {
         progressLabel=label("",12,0xffc7b9bf);progressLabel.setGravity(Gravity.CENTER);markPanel.addView(progressLabel);
         savePanel=new LinearLayout(this);savePanel.setOrientation(1);body.addView(savePanel,new LinearLayout.LayoutParams(-1,-2));
         saveSummary=label("",17,Color.WHITE);saveSummary.setPadding(dp(12),dp(16),dp(12),dp(16));saveSummary.setBackground(Cinema.round(this,0xff191519,12));savePanel.addView(saveSummary);
-        savePanel.addView(label("O MP4 terá a letra incorporada e o áudio original. Se a origem for somente áudio, será usado um fundo preto. O LRC continua disponível separadamente.",13,0xffc7b9bf));
+        savePanel.addView(label("O MP4 terá a letra incorporada e o áudio original. Se a origem for somente áudio, você poderá escolher um ZIP da biblioteca ou uma paisagem ilustrada. O LRC continua disponível separadamente.",13,0xffc7b9bf));
         footer=new LinearLayout(this);footer.setOrientation(1);root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         status=label("Escolha um arquivo para começar.",12,0xffc7b9bf);status.setMaxLines(2);status.setPadding(0,dp(3),0,0);footer.addView(status);
         markControls=new LinearLayout(this);markControls.setOrientation(1);footer.addView(markControls);
@@ -353,6 +353,7 @@ public final class LyricsActivity extends Activity {
     private void openOnline(MusicImport.Result found,String id){
         persist();pausePlayback();
         Intent intent=new Intent(this,OnlineLyricsActivity.class);
+        intent.putExtra("libraryTree",getIntent().getStringExtra("libraryTree"));
         intent.putExtra("videoId",id);intent.putExtra("name",found.name);intent.putExtra("lyrics",found.words);
         startActivityForResult(intent,43);
     }
@@ -540,6 +541,7 @@ public final class LyricsActivity extends Activity {
             String timed=LyricTiming.export(lyrics.getText().toString(),duration);
             pausePlayback();persist();
             Intent intent=new Intent(this,RenderActivity.class);
+        intent.putExtra("libraryTree",getIntent().getStringExtra("libraryTree"));
             intent.setData(source);intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.putExtra("lyrics",timed);intent.putExtra("duration",duration);
             intent.putExtra("filename",name(source).replaceFirst("\\.[^.]+$","")+"_lyrics.mp4");

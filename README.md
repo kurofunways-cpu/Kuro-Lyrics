@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.24
+# Kuro Lyrics Android — 0.25
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -77,3 +77,6 @@ Campo principal único para link Letras, opções avançadas recolhidas. Procura
 Integra yt-dlp Python 2026.12.06 com Chaquopy 17.2.0, EJS e QuickJS-NG 0.16.2 compilado para Android. Tenta baixar faixa pública de áudio correspondente ao ID YouTube conhecido ou informado, somente para mídias cujo download e reutilização sejam permitidos. Não usa contas, cookies, proxies, DRM ou técnicas para contornar restrições de acesso. Se falhar, busca outras fontes e mantém editor online. Limite de 100 MiB, arquivo privado, validação pelo player, sugestão de tempos, sem mudar licença do projeto. Links Letras desconhecidos ainda podem exigir URL de vídeo. CI testa download de áudio próprio local e consulta apenas metadados do exemplo; não confirma download do exemplo ou execução Android. Pode falhar por bloqueios do serviço ou compatibilidade.
 
 0.24 também permite Baixar e gerar MP4 no editor online, usa as marcações já concluídas sem seleção de arquivo, valida duração e faixa de áudio, preserva rascunho se falhar. Na importação bem-sucedida do mesmo ID recupera marcações completas salvas. Pressionar longamente o botão mantém alternativa de arquivo local.
+
+## 0.25 — fundo do MP4
+Selecione a pasta de ZIPs na tela inicial. Ao gerar um MP4 com uma música, escolha um ZIP. O app embaralha até 24 clipes compatíveis, corta as bordas para preencher 1280 × 720, silencia os clipes e repete a sequência pela duração da música. A letra acompanha o áudio. Sem clipes utilizáveis, tenta a prévia fixa do ZIP. Sem pasta ou ZIP acessível, usa uma paisagem ilustrada. Uma origem com vídeo mantém a imagem original.
