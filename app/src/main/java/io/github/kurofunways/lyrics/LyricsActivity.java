@@ -24,6 +24,11 @@ public final class LyricsActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final ArrayDeque<LyricTiming.Edit> undo=new ArrayDeque<>();
     private Uri source, candidate;
+    private Button importButton;
+    private boolean importing;
+    private String importedText, importedName;
+    private File importedFile;
+    private final java.util.concurrent.ExecutorService importWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int oldPosition, oldDuration;
     private TextView audioCard;
     private boolean selecting;
@@ -101,6 +106,7 @@ public final class LyricsActivity extends Activity {
         fileLabel=label("Nenhum arquivo selecionado",12,0xffc7b9bf);fileLabel.setMaxLines(2);videoPanel.addView(fileLabel);
         chooseVideo=button("Escolher arquivo de áudio ou vídeo",false,this::pickVideo);
         videoPanel.addView(chooseVideo,new LinearLayout.LayoutParams(-1,dp(42)));
+        importButton=button("Importar música por link",true,this::importLink);videoPanel.addView(importButton,new LinearLayout.LayoutParams(-1,dp(46)));
         preview=new FrameLayout(this);preview.setBackground(Cinema.round(this,Color.BLACK,14));preview.setClipToOutline(true);
         int height=getResources().getConfiguration().screenHeightDp;
         videoPanel.addView(preview,new LinearLayout.LayoutParams(-1,dp(height<650?110:156)));
@@ -201,14 +207,14 @@ public final class LyricsActivity extends Activity {
     @Override public void onBackPressed(){backStep();}
     private void showStep(int target){
         if(target<1||target>4)return;
-        if(selecting){status.setText("Verificando o arquivo selecionado…");return;}
+        if(selecting||importing){status.setText("Importação ou verificação em andamento…");return;}
         if(target>=2&&source==null){status.setText("Escolha um arquivo primeiro.");return;}
         if(target>=3&&LyricTiming.focus(lyrics.getText().toString(),cursor()).total==0){status.setText("Cole a letra antes de marcar.");return;}
         if(target==2||target==4){pausePlayback();if(video!=null){generation++;video.stopPlayback();preview.removeView(video);video=null;}setReady(false);}
         if(step==2&&target!=2){hideKeyboard();lyrics.clearFocus();}
         step=target;
         videoPanel.setVisibility(step==1||step==3?View.VISIBLE:View.GONE);
-        chooseVideo.setVisibility(step==1?View.VISIBLE:View.GONE);
+        chooseVideo.setVisibility(step==1?View.VISIBLE:View.GONE);importButton.setVisibility(step==1?View.VISIBLE:View.GONE);
         fileLabel.setVisibility(step==1?View.VISIBLE:View.GONE);
         int screen=getResources().getConfiguration().screenHeightDp;
         preview.getLayoutParams().height=dp(step==1?Math.max(156,Math.min(260,screen/3)):Math.max(80,Math.min(156,screen-550)));
@@ -273,8 +279,59 @@ public final class LyricsActivity extends Activity {
         for(View v:new View[]{play,mark,pause,back5,forward5,seek})v.setEnabled(value);
         export.setEnabled(step==4&&duration>0);render.setEnabled(step==4&&duration>0);
     }
+    private void importLink(){
+        if(importing||selecting)return;
+        pausePlayback();
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(20),dp(8),dp(20),dp(8));
+        EditText link=new EditText(this);link.setHint("Link do Letras.mus.br");link.setSingleLine(true);link.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(link);
+        EditText title=new EditText(this);title.setHint("Título (se link numérico desconhecido)");title.setSingleLine(true);form.addView(title);
+        EditText artist=new EditText(this);artist.setHint("Artista (opcional)");artist.setSingleLine(true);form.addView(artist);
+        EditText audio=new EditText(this);audio.setHint("Link direto de áudio autorizado (opcional)");audio.setSingleLine(true);audio.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);form.addView(audio);
+        EditText key=new EditText(this);key.setHint("Client ID Jamendo (opcional)");key.setSingleLine(true);key.setText(getPreferences(MODE_PRIVATE).getString("jamendoClient",""));form.addView(key);
+        TextView help=label("Busca letras na LRCLIB. Áudio automático somente quando disponível com licença compatível na Jamendo ou por link direto autorizado. Não extrai áudio do YouTube.",12,0xffc7b9bf);form.addView(help);
+        ScrollView sv=new ScrollView(this);sv.addView(form);
+        new android.app.AlertDialog.Builder(this).setTitle("Importar por link").setView(sv)
+            .setPositiveButton("Buscar",(dialog,which)->{
+                String id=key.getText().toString().trim();getPreferences(MODE_PRIVATE).edit().putString("jamendoClient",id).apply();
+                startImport(link.getText().toString(),title.getText().toString(),artist.getText().toString(),audio.getText().toString(),id);
+            }).setNegativeButton("Cancelar",null).show();
+    }
+    private void startImport(String link,String title,String artist,String audio,String key){
+        persist();importing=true;importButton.setEnabled(false);chooseVideo.setEnabled(false);
+        status.setText("Buscando música e letra…");
+        File dir=new File(getFilesDir(),"imported-music");
+        importWorker.submit(()->{
+            MusicImport.Result result=null;String error=null;
+            try{result=MusicImport.fetch(dir,link,title,artist,audio,key);}catch(Exception ex){error=ex.getMessage()==null?"Falha na importação.":ex.getMessage();}
+            final MusicImport.Result found=result;final String failure=error;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing()){if(found!=null&&found.file!=null)found.file.delete();return;}
+                importing=false;importButton.setEnabled(true);chooseVideo.setEnabled(true);
+                if(found==null){status.setText(failure);return;}
+                if(found.file==null){
+                    status.setText(found.message);
+                    new android.app.AlertDialog.Builder(this).setTitle(found.name).setMessage(found.message)
+                        .setPositiveButton("Fechar",null)
+                        .setNeutralButton("Abrir página",(dialog,which)->{
+                            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(found.page)));}catch(Exception ignored){}
+                        })
+                        .setNegativeButton(found.words==null?"Cancelar":"Usar só a letra",(dialog,which)->{
+                            if(found.words!=null){
+                                // Explicit partial import. Existing timings are not carried over.
+                                lyrics.setText(found.words);lyrics.setSelection(0);persist();status.setText("Letra importada; falta áudio autorizado.");
+                            }
+                        }).show();
+                    return;
+                }
+                oldPosition=now();oldDuration=duration;importedFile=found.file;importedText=found.words;importedName=found.name;
+                candidate=Uri.fromFile(found.file);selecting=true;chooseVideo.setEnabled(false);importButton.setEnabled(false);
+                openVideo(0);
+                Toast.makeText(this,found.message,Toast.LENGTH_LONG).show();
+            });
+        });
+    }
     private void pickVideo(){
-        if(selecting)return;
+        if(selecting||importing)return;
         pausePlayback();
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -282,6 +339,7 @@ public final class LyricsActivity extends Activity {
         try{startActivityForResult(intent,PICK_VIDEO);}catch(RuntimeException ex){status.setText("Seletor de vídeo indisponível.");}
     }
     private String name(Uri uri){
+        if(uri!=null&&"file".equals(uri.getScheme()))return new File(uri.getPath()).getName();
         try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(c!=null&&c.moveToFirst()&&!c.isNull(0))return c.getString(0);
         }catch(Exception ignored){}
@@ -308,7 +366,8 @@ public final class LyricsActivity extends Activity {
                     }
                     lyrics.setText(plain.toString());undo.clear();
                 }
-                source=opening;candidate=null;selecting=false;chooseVideo.setEnabled(true);
+                source=opening;candidate=null;selecting=false;chooseVideo.setEnabled(true);importButton.setEnabled(true);
+                if(importedFile!=null){lyrics.setText(importedText==null?"":importedText);lyrics.setSelection(0);undo.clear();fileLabel.setText(importedName);importedFile=null;importedText=null;importedName=null;}
             }
             audioCard.setVisibility(mp.getVideoWidth()==0||mp.getVideoHeight()==0?View.VISIBLE:View.GONE);
             seek.setMax(duration);setReady(true);seekTo(position);updateSelected();persist();
@@ -322,7 +381,8 @@ public final class LyricsActivity extends Activity {
         generation++;if(video!=null){video.stopPlayback();preview.removeView(video);video=null;}
         setReady(false);audioCard.setVisibility(View.GONE);
         if(selecting){
-            selecting=false;candidate=null;chooseVideo.setEnabled(true);duration=oldDuration;position=oldPosition;
+            selecting=false;candidate=null;chooseVideo.setEnabled(true);importButton.setEnabled(true);duration=oldDuration;position=oldPosition;
+            if(importedFile!=null){importedFile.delete();importedFile=null;importedText=null;importedName=null;}
             if(source!=null){openVideo(position);android.widget.Toast.makeText(this,message+" Rascunho preservado.",Toast.LENGTH_LONG).show();return;}
         }
         fileLabel.setText(source==null?"Nenhum arquivo selecionado":name(source));
@@ -467,5 +527,5 @@ public final class LyricsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){
         persist();if(source!=null)out.putString("source",source.toString());out.putInt("position",selecting?oldPosition:now());out.putInt("step",step);out.putString("pendingExport",pendingExport);super.onSaveInstanceState(out);
     }
-    @Override protected void onDestroy(){generation++;handler.removeCallbacks(tick);if(video!=null)video.stopPlayback();super.onDestroy();}
+    @Override protected void onDestroy(){generation++;handler.removeCallbacks(tick);importWorker.shutdownNow();if(video!=null)video.stopPlayback();if(importedFile!=null)importedFile.delete();super.onDestroy();}
 }

@@ -52,9 +52,30 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.LyricTimingTest
           javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/RenderTimeline.java tests/RenderTimelineTest.java
           java -cp test-classes io.github.kurofunways.lyrics.RenderTimelineTest
+          javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/MusicLink.java tests/MusicLinkTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.MusicLinkTest
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Probe example music sources
+        run: |
+          python - <<'PY'
+          import json, urllib.request, urllib.parse
+          title, artist = 'O Sol e a Lua', 'Pequeno Cidadão'
+          for label, base, query in [
+              ('LRCLIB', 'https://lrclib.net/api/search', {'track_name':title,'artist_name':artist}),
+              ('Jamendo public test ID', 'https://api.jamendo.com/v3.0/tracks/', {'client_id':'709fa152','format':'json','limit':50,'namesearch':title})]:
+              try:
+                  request=urllib.request.Request(base+'?'+urllib.parse.urlencode(query),headers={'User-Agent':'KuroLyrics/0.20 integration probe'})
+                  with urllib.request.urlopen(request,timeout=15) as response:
+                      data=json.load(response)
+                  if label=='LRCLIB':
+                      print(label, 'HTTP 200; matching title/artist:', sum(r.get('trackName','').casefold()==title.casefold() and r.get('artistName','').casefold()==artist.casefold() and bool(r.get('plainLyrics')) for r in data))
+                  else:
+                      print(label,'API status:',data.get('headers',{}).get('status'),'exact matches:',sum(r.get('name','').casefold()==title.casefold() and r.get('artist_name','').casefold()==artist.casefold() for r in data.get('results',[])))
+              except Exception as e:
+                  print(label,'unavailable:',type(e).__name__,str(e))
+          PY
       - name: Prepare and test scene classifier
         run: |
           python -m pip install numpy==1.26.4 onnxruntime==1.22.0 tokenizers==0.21.4

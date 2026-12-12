@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.19
+# Kuro Lyrics Android — 0.20
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -46,3 +46,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.17: CI verde run 48321310201 após correção de literal Java. 0.18: usuário pediu gerar vídeo após marcação. Media3 Transformer 1.8.0, overlay de letras por timestamp, pausas, áudio original quando presente; MP4 H.264/AAC, vídeo original com proporção e resolução limitada, fundo preto para áudio. Botão Gerar vídeo MP4 na etapa 4, progresso e cancelamento, cache privado e SAF para salvar após sucesso, LRC opcional. Sem montagem automática dos ZIPs, sem efeitos avançados, teste real em aparelho pendente. Não confundir CI verde com renderização verificada em dispositivo.
 
 0.18: CI verde run 48325376052. 0.19: intervalo de busca personalizável 0,1–60 s, preferências persistidas, lista de versos com número, tempo e destaque selecionado baseada na apresentação do mockup 4, sem forma de onda. Preservar marcações, rascunho e exportação MP4/LRC. Teste de aparelho pendente. Verificar acesso GitHub antes de declarar indisponibilidade.
+
+0.19: CI verde run 48355131332. 0.20: usuário solicitou importar música/letra por link Letras. Implementada busca LRCLIB e Jamendo (Client ID próprio, download permitido e licença CC BY/CC0, correspondência exata), ou URL direta autorizada. Exemplo numérico conhecido 1470907 mapeado explicitamente; outros IDs exigem título. Sem scraping Letras, sem extração YouTube. Disponibilidade real não garantida; diagnóstico de APIs no CI sem publicar letras. Não prometer importação completa se fontes indisponíveis. Teste dispositivo pendente.

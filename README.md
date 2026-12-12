@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.19
+# Kuro Lyrics Android — 0.20
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -60,3 +60,6 @@ Na etapa final, Gerar vídeo MP4 valida todos os tempos e abre renderização lo
 
 ## 0.19
 Intervalo de avanço/retrocesso personalizável de 0,1 a 60 segundos, persistido nas preferências. Toque em Intervalo ou segure um botão de busca. Marcação com cartão do verso atual e lista rolável numerada, tempos marcados e seleção direta, inspirada no mockup 4; mantém as quatro etapas e exportação MP4/LRC. Não inclui forma de onda nesta versão. Teste de aparelho pendente.
+
+## 0.20 — Importar por link (experimental)
+Aceita link do Letras e usa artista/título do caminho; reconhece explicitamente o link numérico de exemplo 1470907, demais IDs precisam de título. Busca letra na API LRCLIB; não extrai HTML do Letras. Busca áudio na Jamendo com Client ID próprio, somente correspondência exata, download permitido e CC BY/CC0. Alternativa: URL HTTPS direta de áudio autorizado, download privado limitado a 100 MiB, sem seleção de arquivo local. Não extrai áudio do YouTube ou streaming protegido. Se áudio indisponível, oferece importação explícita somente da letra, nunca substitui por outra música. Direitos de uso da letra e gravação devem ser verificados antes da publicação do MP4. Não há garantia de disponibilidade do exemplo. Teste CI de parser/licença e consulta pública diagnóstica, reprodução no aparelho pendente.
