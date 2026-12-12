@@ -517,6 +517,7 @@ class App(tk.Tk):
         try: url=checked_url(url)
         except ValueError as exc: messagebox.showerror('Link inválido',str(exc),parent=self); return
         artist=self.lyric_artist.get().strip(); title=self.lyric_title.get().strip()
+        self.imported_audio=None
         self.status.set('Importando arquivo de áudio autorizado...')
         def job():
             try: path=download_authorized_audio(url,core.ROOT/'videos'/'.kuro_audio_imports',artist,title,core.audio_details)
@@ -532,7 +533,7 @@ class App(tk.Tk):
         path=getattr(self,'imported_audio',None)
         if not path or not path.is_file():
             messagebox.showinfo('Áudio por URL','Importe um arquivo de áudio por URL primeiro.',parent=self); return
-        if not messagebox.askyesno('Gerar com áudio importado','Gerar usando o áudio importado e as opções atuais, inclusive envio ao YouTube se estiver marcado?',parent=self): return
+        if not messagebox.askyesno('Gerar com áudio importado',f'Gerar com {path.name}?\nConfira se a letra corresponde à gravação. As opções atuais de envio ao YouTube serão respeitadas.',parent=self): return
         self.start(selected_audio=str(path))
 
     def search_lyric_web(self):
