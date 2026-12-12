@@ -101,7 +101,7 @@ public final class AnalysisActivity extends Activity {
         });
         load();
     }
-    private static String key(String uri){
+    static String key(String uri){
         try{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(uri.getBytes("UTF-8"));StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
         catch(Exception ex){throw new IllegalStateException(ex);}
     }

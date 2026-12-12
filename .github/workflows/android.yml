@@ -40,8 +40,6 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.FrameQualityTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ClipCopy.java tests/ClipCopyTest.java
           java -cp test-classes io.github.kurofunways.lyrics.ClipCopyTest
-          javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/BackgroundClips.java tests/BackgroundClipsTest.java
-          java -cp test-classes io.github.kurofunways.lyrics.BackgroundClipsTest
           javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/ArchiveRewrite.java tests/ArchiveRewriteTest.java
           java -cp test-classes io.github.kurofunways.lyrics.ArchiveRewriteTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/AnimeTags.java tests/AnimeTagsTest.java
@@ -54,6 +52,8 @@ jobs:
           java -cp test-classes io.github.kurofunways.lyrics.LyricTimingTest
           javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/RenderTimeline.java tests/RenderTimelineTest.java
           java -cp test-classes io.github.kurofunways.lyrics.RenderTimelineTest
+          javac -cp test-classes -d test-classes app/src/main/java/io/github/kurofunways/lyrics/BackgroundClips.java tests/BackgroundClipsTest.java
+          java -cp test-classes io.github.kurofunways.lyrics.BackgroundClipsTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/MusicLink.java tests/MusicLinkTest.java
           java -cp test-classes io.github.kurofunways.lyrics.MusicLinkTest
           javac -d test-classes app/src/main/java/io/github/kurofunways/lyrics/LyricChoice.java tests/LyricChoiceTest.java

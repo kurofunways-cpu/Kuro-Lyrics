@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.25
+# Kuro Lyrics Android — 0.26
 
 Branch android exclusivamente para Android; preservar main e recomeco. 0.1 compilada com sucesso (run 48286438010) e instalada pelo usuário. 0.2 adiciona somente botão Atualizar aplicativo, rede sob demanda, metadados version.json e APK em release android-latest, validação de pacote, versão, assinatura, tamanho e SHA-256; instalador Android via provider privado com grant temporário. Android exige autorização do usuário. Não extrair nem modificar ZIPs. Não acessar YouTube.
 
@@ -62,3 +62,5 @@ Validação da 0.3: commit funcional `a73fe5e97832929d09a5b9bb36756c9641979a40`,
 0.24: run 49008738083 confirmou download fixture byte por byte e compilação QuickJS, mas consulta real YouTube exigiu login anti-bot e packageRelease falhou sem causa detalhada. Tentativa de corrigir empacotamento com heap Gradle 4 GiB, NDK explícito para strip e stacktrace. Não contornar exigência de login nem afirmar download exemplo verificado.
 
 0.24: run 49009489542 verde, publicado. Usuário confirmou MP4 com letra e fundo preto. 0.25: escolha de ZIP na exportação de áudio local e online, até 24 clipes em cache (128 MiB por entrada, 384 MiB por seleção), validação de quadros, sequência muda repetida, letra na composição. Alternativas de imagem fixa e paisagem. Teste em aparelho pendente.
+
+0.25: CI verde run 49014357454. 0.26: pedido de usar fotos e vídeos de todos os ZIPs. Montagem automática por verso na exportação de áudio, sem teto de 24 clipes. Consulta índices e ajustes manuais existentes, usa palavras-chave e tempos da análise. Sem garantia semântica. Ver README para capacidade, cache e duração. Teste físico pendente.

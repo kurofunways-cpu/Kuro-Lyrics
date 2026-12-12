@@ -1,4 +1,4 @@
-# Kuro Lyrics Android — 0.25
+# Kuro Lyrics Android — 0.26
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 
@@ -80,3 +80,8 @@ Integra yt-dlp Python 2026.12.06 com Chaquopy 17.2.0, EJS e QuickJS-NG 0.16.2 co
 
 ## 0.25 — fundo do MP4
 Selecione a pasta de ZIPs na tela inicial. Ao gerar um MP4 com uma música, escolha um ZIP. O app embaralha até 24 clipes compatíveis, corta as bordas para preencher 1280 × 720, silencia os clipes e repete a sequência pela duração da música. A letra acompanha o áudio. Sem clipes utilizáveis, tenta a prévia fixa do ZIP. Sem pasta ou ZIP acessível, usa uma paisagem ilustrada. Uma origem com vídeo mantém a imagem original.
+
+## 0.26 — montagem com a biblioteca inteira
+Na exportação de uma música, a pasta selecionada e as subpastas entram automaticamente. O app considera fotos JPG, PNG e WebP e vídeos compatíveis de todos os ZIPs acessíveis. Cada mídia utilizável aparece antes de repetir quando cabe na duração escolhida. Se houver mais arquivos que segundos, escolha cortes rápidos (mínimo 34 ms por cena, pode causar flashes) ou seleção suave (mínimo 1 s por cena). Se a capacidade for menor que a coleção, entra uma seleção. Arquivos corrompidos, sem suporte, acima de 128 MiB ou sem espaço para cache podem ficar de fora. O resumo mostra o uso efetivo.
+
+Use **Analisar ZIPs** antes de gerar para aproveitar os temas reconhecidos pela IA. A montagem cruza palavras dos versos com categorias e tempos já salvos, respeitando correções manuais. Sem análise, alterna os pacotes. A associação por palavras é aproximada. A trilha da música e o relógio da letra continuam independentes dos cortes. Se a origem já é vídeo, a imagem original é preservada.

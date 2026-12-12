@@ -1,31 +1,39 @@
 package io.github.kurofunways.lyrics;
-import java.io.*;
+
 import java.util.*;
-import java.util.zip.*;
-import java.nio.file.Files;
+import static io.github.kurofunways.lyrics.BackgroundClips.*;
 
 public class BackgroundClipsTest {
-    public static void main(String[] args)throws Exception{
-        File dir=Files.createTempDirectory("background-test").toFile();
-        File archive=new File(dir,"sample.zip");
-        try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(archive))){
-            for(String name:new String[]{"folder/one.MP4","two.webm","bad.mov","cover.png","__MACOSX/extra.mp4",".hidden.mp4"}){
-                out.putNextEntry(new ZipEntry(name));
-                out.write(name.startsWith("bad")?0:1);
-                out.closeEntry();
-            }
+    private static void check(boolean ok){if(!ok)throw new AssertionError();}
+    private static void coverage(List<Shot> shots,long duration,int expected){
+        Set<Scene> used=new HashSet<>();
+        long cursor=0;
+        for(Shot shot:shots){
+            check(shot.start==cursor && shot.duration>0 && shot.scene!=null);
+            cursor+=shot.duration;
+            if(used.size()<expected)check(used.add(shot.scene));
         }
-        try(ZipFile zip=new ZipFile(archive)){
-            List<File> files=BackgroundClips.read(zip,dir,file->Files.readAllBytes(file.toPath())[0]==1);
-            if(files.size()!=2||dir.list().length!=3)throw new AssertionError();
-            for(File f:files)if(!f.delete())throw new AssertionError();
-            if(!BackgroundClips.read(zip,dir,f->false).isEmpty())throw new AssertionError();
-            try{
-                BackgroundClips.read(zip,dir,f->{throw new InterruptedException();});
-                throw new AssertionError();
-            }catch(InterruptedException expected){}
-            if(dir.list().length!=1)throw new AssertionError();
-        }
-        if(!archive.delete()||!dir.delete())throw new AssertionError();
+        check(cursor==duration && used.size()==expected);
+    }
+    public static void main(String[] args){
+        RenderTimeline lyrics=new RenderTimeline("[00:02.00]A CHUVA caiu\n[00:04.00]Olhos no céu",6000);
+        Scene rain=new Scene("A","same.mp4",false);rain.tags.put("Chuva",1450L);
+        Scene sky=new Scene("B","same.mp4",false);sky.tags.put("Céu",3800L);
+        Scene photo=new Scene("C","photo.jpg",true);
+        List<Scene> all=new ArrayList<>(Arrays.asList(rain,sky,photo));
+        List<Shot> shots=plan(all,6000,lyrics,false);
+        coverage(shots,6000,3);
+        check(shots.get(0).scene==photo && shots.get(1).scene==rain && shots.get(1).focus==1450);
+        check(shots.get(2).scene==sky && shots.get(2).focus==3800);
+        for(int i=0;i<60;i++)all.add(new Scene("ZIP"+(i%4),"img"+i+".png",true));
+        coverage(plan(all,90123,lyrics,false),90123,63);
+        coverage(plan(all,6000,lyrics,true),6000,63);
+        coverage(plan(all,6000,lyrics,false),6000,6);
+        coverage(plan(all,1000,lyrics,true),1000,29);
+        coverage(plan(Collections.singletonList(photo),12001,lyrics,false),12001,1);
+        check(plan(Collections.emptyList(),6000,lyrics,false).isEmpty());
+        check(themes("LÁGRIMAS e coração").containsAll(Arrays.asList("Choro","Romance")));
+        check(themes("amar").size()==1);
+        System.out.println("Mixed ZIP coverage, timing, repeat and scene matches passed");
     }
 }
