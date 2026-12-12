@@ -4,6 +4,102 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 import core
 
+from html.parser import HTMLParser
+from urllib.parse import urlsplit, urlunsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+LETRAS_HOSTS={'letras.mus.br','www.letras.mus.br','letras.com','www.letras.com'}
+AUDIO_TYPES={'.mp3','.wav','.m4a','.flac','.ogg','.opus','.aac','.wma','.mp4','.webm'}
+
+def checked_url(value, letras=False):
+    p=urlsplit(value.strip())
+    host=(p.hostname or '').lower()
+    if p.scheme!='https' or not host or p.username or p.password or p.port not in (None,443):
+        raise ValueError('Use uma URL HTTPS sem credenciais.')
+    if letras:
+        if host not in LETRAS_HOSTS or len(p.path.strip('/').split('/'))!=2:
+            raise ValueError('Use o link de uma música do Letras.mus.br.')
+        return urlunsplit(('https',host,p.path,'',''))
+    if any(host==d or host.endswith('.'+d) for d in ('youtube.com','youtu.be','googlevideo.com','spotify.com','scdn.co','deezer.com')):
+        raise ValueError('Use um arquivo autorizado, não um player de streaming.')
+    if Path(p.path).suffix.lower() not in AUDIO_TYPES:
+        raise ValueError('A URL precisa apontar diretamente para um arquivo de áudio ou vídeo.')
+    return urlunsplit(('https',host,p.path,p.query,''))
+
+class LetrasParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.meta=''; self.depth=0; self.paragraph=False; self.parts=[]; self.ignore=0; self.found=False
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=='meta' and a.get('property')=='og:title': self.meta=a.get('content') or ''
+        if tag=='div':
+            if self.depth: self.depth+=1
+            elif not self.found and set((a.get('class') or '').split()) & {'lyric-original','cnt-letra'}:
+                self.depth=1; self.found=True
+        if not self.depth: return
+        if tag in ('script','style'): self.ignore+=1
+        if self.ignore: return
+        if tag=='p': self.paragraph=True
+        if tag=='br' and self.paragraph: self.parts.append('\n')
+    def handle_endtag(self,tag):
+        if not self.depth: return
+        if tag in ('script','style') and self.ignore: self.ignore-=1; return
+        if self.ignore: return
+        if tag=='p' and self.paragraph: self.paragraph=False; self.parts.append('\n\n')
+        if tag=='div': self.depth-=1
+    def handle_data(self,data):
+        if self.depth and self.paragraph and not self.ignore: self.parts.append(data)
+    def result(self):
+        meta=re.sub(r'\s*[-|–]\s*LETRAS(?:\.MUS\.BR|\.COM)?\s*$','',self.meta,flags=re.I)
+        title,sep,artist=meta.rpartition(' - ')
+        text='\n'.join(line.strip() for line in ''.join(self.parts).splitlines()).strip()
+        if not sep or not title.strip() or not artist.strip() or not text or self.depth or len(text)>100000:
+            raise ValueError('Não foi possível reconhecer a letra e os metadados. Cole a letra manualmente.')
+        return title.strip(),artist.strip(),text
+
+def open_checked_url(url,letras=False):
+    class Redirect(HTTPRedirectHandler):
+        def redirect_request(self,req,fp,code,msg,headers,newurl):
+            checked_url(newurl,letras)
+            return super().redirect_request(req,fp,code,msg,headers,newurl)
+    return build_opener(Redirect()).open(Request(checked_url(url,letras),headers={'User-Agent':'Kuro-Lyrics/3.34'}),timeout=15)
+
+def read_bounded(response,limit,seconds):
+    size=0; start=time.monotonic()
+    while True:
+        if time.monotonic()-start>seconds: raise ValueError('Tempo limite da importação excedido.')
+        block=response.read(65536)
+        if not block: break
+        size+=len(block)
+        if size>limit: raise ValueError('Arquivo excede o limite de importação.')
+        yield block
+
+def import_letras_page(url):
+    with open_checked_url(url,True) as response:
+        if response.headers.get_content_type()!='text/html': raise ValueError('Página de letra indisponível.')
+        data=b''.join(read_bounded(response,4*1024*1024,30))
+        parser=LetrasParser(); parser.feed(data.decode(response.headers.get_content_charset() or 'utf-8',errors='replace')); parser.close()
+        return parser.result()
+
+def download_authorized_audio(url,root,artist,title,probe):
+    url=checked_url(url); suffix=Path(urlsplit(url).path).suffix.lower()
+    name=re.sub(r'[^\w .-]','_',(' - '.join(v for v in (artist,title) if v) or 'audio importado'))[:100].strip(' .') or 'audio importado'
+    root.mkdir(parents=True,exist_ok=True)
+    folder=Path(tempfile.mkdtemp(prefix='audio-',dir=root)); path=folder/(name+suffix)
+    try:
+        with open_checked_url(url) as response, path.open('xb') as f:
+            mime=response.headers.get_content_type()
+            if not (mime.startswith(('audio/','video/')) or mime=='application/octet-stream'):
+                raise ValueError('A URL não retornou um arquivo de mídia.')
+            for block in read_bounded(response,256*1024*1024,180): f.write(block)
+        _,duration=probe(path)
+        if not duration or duration<=0: raise ValueError('Não foi possível validar a duração da mídia.')
+        return path
+    except BaseException:
+        path.unlink(missing_ok=True); folder.rmdir(); raise
+
+
 PREFERENCES = core.ROOT / 'videos' / '.kuro_preferences.json'
 DEFAULTS = {'model':'small','language':'Automático','privacy':'Privado',
             'auto':True,'replace_local':True,'background':'','music_folder':'','background_mode':'Inteligente (misto)','background_library':'','playlist_mode':'Desativado','playlist_manual':'','reading_mode':'Automático','auto_align':True,'review_before_render':False,'align_model':core.DEFAULT_ALIGN_MODEL}
@@ -51,7 +147,7 @@ def store_preferences(values):
 
 class App(tk.Tk):
     def __init__(self):
-        super().__init__(); self.title('Kuro Lyrics 3.33 — Correção do editor'); self.geometry('960x700'); self.minsize(750,620)
+        super().__init__(); self.title('Kuro Lyrics 3.34 — Experimental: importação por URL'); self.geometry('960x700'); self.minsize(750,620)
         self.configure(bg='#141b2d'); self.events=queue.Queue(); self.busy=False; self.last_video=None; self.last_url=None; self.last_lyric_query=''; self.last_timing=None; self.extra_credits=''
         prefs=load_preferences()
         self.performance_mode=tk.StringVar(value=prefs['performance_mode']); self.fast_encode=tk.BooleanVar(value=prefs['fast_encode'])
@@ -72,6 +168,10 @@ class App(tk.Tk):
         ttk.Label(header,text='KURO LYRICS',style='Title.TLabel').pack(side='left')
         ttk.Button(header,text='Abrir pasta de vídeos',command=self.open_folder).pack(side='right')
         self.choose=ttk.Button(frame,text='Escolher música e gerar',style='Primary.TButton',command=self.start); self.choose.pack(fill='x',pady=(0,10))
+        url_row=ttk.Frame(frame); url_row.pack(fill='x',pady=(0,6))
+        self.letras_url_btn=ttk.Button(url_row,text='Importar pelo Letras.mus.br',command=self.import_letras_link); self.letras_url_btn.pack(side='left')
+        self.audio_url_btn=ttk.Button(url_row,text='Áudio por URL...',command=self.import_audio_link); self.audio_url_btn.pack(side='left',padx=5)
+        self.generate_url_btn=ttk.Button(url_row,text='Gerar com áudio importado',command=self.generate_imported_audio); self.generate_url_btn.pack(side='left')
         quick=ttk.Frame(frame); quick.pack(fill='x',pady=(0,4))
         ttk.Label(quick,text='Estilo de fundo: ').pack(side='left')
         self.mode_box=ttk.Combobox(quick,textvariable=self.background_mode,values=core.BACKGROUND_MODES,state='readonly',width=24); self.mode_box.pack(side='left')
@@ -179,7 +279,7 @@ class App(tk.Tk):
         ttk.Button(status_row,text='Ver atividade',command=lambda:self.main_tabs.select(0)).pack(side='right',padx=(8,0))
         ttk.Label(status_row,textvariable=self.status,wraplength=570).pack(side='left',fill='x',expand=True)
         self.progress=ttk.Progressbar(frame,mode='indeterminate'); self.progress.pack(fill='x')
-        self.controls=[self.performance_box,self.fast_encode_check,self.prepare_gpu_btn,self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.review_check,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.visual_btn,self.video_ai_btn,self.complete_ai_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
+        self.controls=[self.letras_url_btn,self.audio_url_btn,self.generate_url_btn,self.performance_box,self.fast_encode_check,self.prepare_gpu_btn,self.choose,self.publish_btn,self.credits_btn,self.metadata_btn,self.auto_timing_btn,self.align_check,self.align_model_box,self.review_check,self.pasted_lyrics,self.check,self.playlist_box,self.playlist_name,self.playlist_load,self.playlist_add,self.local_check,self.remote_check,self.public_check,self.cleanup_btn,self.privacy_box,self.lyric_title_entry,self.lyric_artist_entry,self.lyric_btn,self.lyric_clear,self.lyric_web,self.manual_btn,self.review_btn,self.reading_box,self.delay_box,self.bg_btn,self.reset_bg,self.mode_box,self.library_btn,self.open_library_btn,self.import_zip_btn,self.import_dir_btn,self.visual_btn,self.video_ai_btn,self.complete_ai_btn,self.connect_btn,self.disconnect_btn]; self.account_status(); self.after(120,self.poll); self.protocol('WM_DELETE_WINDOW',self.on_close)
         self.pref_warning=False
         for variable in (self.background,self.privacy,self.auto,self.replace_local,self.background_mode,self.background_library,self.playlist_mode,self.playlist_manual,self.reading_mode):
             variable.trace_add('write',self.save_preferences)
@@ -392,6 +492,49 @@ class App(tk.Tk):
             self.log('Letra manual salva para '+audio.name)
             if editor.generate: self.start(selected_audio=str(audio))
 
+    def import_letras_link(self):
+        if self.busy: return
+        url=simpledialog.askstring('Importar pelo Letras.mus.br','Cole o link da letra que você tem autorização para utilizar.',parent=self)
+        if not url: return
+        if self.pasted_lyrics.get('1.0','end-1c').strip() or self.lyric_file.get():
+            if not messagebox.askyesno('Importar letra','Substituir a letra atual pela letra importada?',parent=self): return
+        try: url=checked_url(url,True)
+        except ValueError as exc: messagebox.showerror('Link inválido',str(exc),parent=self); return
+        self.status.set('Importando letra do Letras.mus.br...')
+        def job():
+            try: result=import_letras_page(url)
+            except Exception:
+                self.events.put(('url_import_failed','Não foi possível importar a letra. Abra o link no navegador e cole a letra manualmente.'))
+                return False
+            self.events.put(('letras_imported',result))
+            return False
+        self.launch(job)
+
+    def import_audio_link(self):
+        if self.busy: return
+        url=simpledialog.askstring('Áudio por URL','Cole a URL HTTPS direta de um arquivo de áudio ou vídeo que você tem autorização para baixar e usar. Links de players não funcionam.',parent=self)
+        if not url: return
+        try: url=checked_url(url)
+        except ValueError as exc: messagebox.showerror('Link inválido',str(exc),parent=self); return
+        artist=self.lyric_artist.get().strip(); title=self.lyric_title.get().strip()
+        self.status.set('Importando arquivo de áudio autorizado...')
+        def job():
+            try: path=download_authorized_audio(url,core.ROOT/'videos'/'.kuro_audio_imports',artist,title,core.audio_details)
+            except Exception:
+                self.events.put(('url_import_failed','Não foi possível baixar ou validar a mídia. Use uma URL direta autorizada ou escolha um arquivo local.'))
+                return False
+            self.events.put(('audio_imported',path))
+            return False
+        self.launch(job)
+
+    def generate_imported_audio(self):
+        if self.busy: return
+        path=getattr(self,'imported_audio',None)
+        if not path or not path.is_file():
+            messagebox.showinfo('Áudio por URL','Importe um arquivo de áudio por URL primeiro.',parent=self); return
+        if not messagebox.askyesno('Gerar com áudio importado','Gerar usando o áudio importado e as opções atuais, inclusive envio ao YouTube se estiver marcado?',parent=self): return
+        self.start(selected_audio=str(path))
+
     def search_lyric_web(self):
         from urllib.parse import urlencode
         query=' '.join(v for v in (self.lyric_artist.get().strip(),self.lyric_title.get().strip()) if v) or self.last_lyric_query
@@ -489,6 +632,7 @@ class App(tk.Tk):
         review_before_render=self.review_before_render.get() and not skip_alignment
         model_size=self.align_model.get()
         pasted=self.pasted_lyrics.get('1.0','end-1c').strip()
+        if not lyric_origin and pasted and pasted==getattr(self,'imported_lyrics',None): lyric_origin='Letras.mus.br (texto importado; tempos não verificados).'
         lyric_file=self.lyric_file.get() or None; search_title=self.lyric_title.get().strip(); search_artist=self.lyric_artist.get().strip()
         self.last_lyric_query=' '.join(v for v in (search_artist,search_title) if v) or core.lyric_search_name(audio.stem)
         extra_credits=self.extra_credits
@@ -731,6 +875,26 @@ class App(tk.Tk):
                 kind,value=self.events.get_nowait()
                 if kind=='log':
                     self.log_box.configure(state='normal'); self.log_box.insert('end',value+'\n'); self.log_box.see('end'); self.log_box.configure(state='disabled')
+                elif kind=='letras_imported':
+                    self.set_busy(False)
+                    title,artist,lyrics=value
+                    self.clear_lyric()
+                    self.lyric_title.set(title); self.lyric_artist.set(artist)
+                    self.pasted_lyrics.delete('1.0','end'); self.pasted_lyrics.insert('1.0',lyrics)
+                    self.imported_lyrics=lyrics
+                    self.imported_audio=None
+                    self.lyric_label.set('Letra importada do Letras.mus.br (sem tempos verificados)')
+                    self.main_tabs.select(0)
+                    self.status.set('Letra importada. Escolha um áudio local ou importe um arquivo por URL.')
+                    self.log('Letra importada; confirme a gravação e sincronize os tempos antes de gerar.')
+                elif kind=='audio_imported':
+                    self.set_busy(False)
+                    self.imported_audio=value
+                    self.status.set('Áudio importado. Clique em Gerar com áudio importado.')
+                    self.log('Arquivo de mídia importado e duração validada; nenhuma geração ou publicação iniciada.')
+                elif kind=='url_import_failed':
+                    self.set_busy(False); self.status.set(value)
+                    messagebox.showerror('Importação por URL',value,parent=self)
                 elif kind=='playlists':
                     self.playlist_choices={f'{title} [{pid}]':pid for pid,title in value}
                     self.playlist_name.configure(values=list(self.playlist_choices))
