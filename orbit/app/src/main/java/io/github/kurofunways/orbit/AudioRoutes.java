@@ -88,7 +88,8 @@ final class AudioRoutes {
             // Keep the callback strongly reachable, even if registration throws.
             policy = next;
             int result = (Integer) register.invoke(null, next);
-            if (result != AudioManager.SUCCESS) {
+            // AOSP AudioSystem.SUCCESS is 0; its AudioManager alias is not public SDK.
+            if (result != 0) {
                 policy = null;
                 return "Android recusou a política de áudio (" + result + ").";
             }
