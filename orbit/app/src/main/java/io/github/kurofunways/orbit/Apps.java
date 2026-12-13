@@ -2,8 +2,6 @@ package io.github.kurofunways.orbit;
 
 import android.app.AppOpsManager;
 import android.app.admin.DevicePolicyManager;
-import android.app.usage.UsageEvents;
-import android.app.usage.UsageStatsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -27,66 +25,71 @@ final class Apps {
     }
 
     static final class Row {
-        final String pkg, name, subtitle;
+        final String pkg, name, subtitle, reason;
         final Drawable icon;
         final int uid;
         final boolean direct;
-        final long last;
+        final long last, activeSince;
 
-        Row(ApplicationInfo info, PackageManager pm, boolean live, boolean direct, long last, long now) {
+        Row(ApplicationInfo info, PackageManager pm, boolean live, String block, Sessions.Entry session, long now) {
             pkg = info.packageName;
             name = info.loadLabel(pm).toString().replace('\n', ' ').trim();
             icon = info.loadIcon(pm);
             uid = info.uid;
-            this.direct = direct;
-            this.last = last;
-            subtitle = !live ? Policy.relative(last, now)
-                    : !direct ? "Protegido" : last > 0 ? Policy.relative(last, now) : "Na memória";
+            direct = live && block == null;
+            reason = live ? block : null;
+            last = session == null ? 0 : session.last;
+            activeSince = session != null && session.active() ? session.start : 0;
+            subtitle = session == null ? "Na memória"
+                    : activeSince != 0 ? "Em uso" : "Última sessão · " + Sessions.durationText(session.duration(now));
         }
     }
 
     final List<Row> rows = new ArrayList<>();
     boolean live, error, usage;
 
-    static Set<String> protectedApps(Context c) {
-        Set<String> result = new HashSet<>();
-        result.add(c.getPackageName());
-        result.add(Policy.MANAGER);
+    static Map<String, String> protectedApps(Context c) {
+        Map<String, String> result = new HashMap<>();
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         for (ResolveInfo r : c.getPackageManager().queryIntentActivities(home, 0))
-            result.add(r.activityInfo.packageName);
+            result.put(r.activityInfo.packageName, "Tela inicial");
         String input = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-        if (input != null) result.add(input.split("/")[0]);
+        if (input != null) result.put(input.split("/")[0], "Teclado ativo");
         String accessibility = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (accessibility != null)
-            for (String id : accessibility.split(":")) result.add(id.split("/")[0]);
+            for (String id : accessibility.split(":")) result.put(id.split("/")[0], "Acessibilidade ativa");
         TelecomManager phone = c.getSystemService(TelecomManager.class);
-        if (phone != null) result.add(phone.getDefaultDialerPackage());
+        if (phone != null) result.put(phone.getDefaultDialerPackage(), "Telefone padrão");
         DevicePolicyManager policy = c.getSystemService(DevicePolicyManager.class);
         List<ComponentName> admins = policy == null ? null : policy.getActiveAdmins();
-        if (admins != null) for (ComponentName admin : admins) result.add(admin.getPackageName());
+        if (admins != null) for (ComponentName admin : admins) result.put(admin.getPackageName(), "Administrador ativo");
         return result;
     }
 
-    static boolean allowed(ApplicationInfo info, Context c, Set<String> protectedApps) {
-        return info.enabled && (info.flags & (ApplicationInfo.FLAG_SYSTEM
-                | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP | ApplicationInfo.FLAG_PERSISTENT)) == 0
-                && Policy.target(info.packageName, info.uid, Process.myUid(), c.getPackageName())
-                && !protectedApps.contains(info.packageName);
+    // A preinstalled app with a launcher and its own ordinary UID can be
+    // stopped like any other app. Check active roles again at tap time.
+    static String restriction(ApplicationInfo info, Context c, Map<String, String> protectedApps) {
+        String name = info.packageName;
+        if (protectedApps.containsKey(name)) return protectedApps.get(name);
+        if (!info.enabled || (info.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
+                || !Policy.target(name, info.uid, Process.myUid(), c.getPackageName()))
+            return "Componente do sistema";
+        String[] owners = c.getPackageManager().getPackagesForUid(info.uid);
+        if (owners != null && owners.length > 1) return "Processo compartilhado";
+        return null;
     }
 
     static boolean stop(Context c, IOrbit remote, Row row) {
         if (remote == null || !row.direct || !Bridge.granted()) return false;
         try {
             ApplicationInfo info = c.getPackageManager().getApplicationInfo(row.pkg, 0);
-            return info.uid == row.uid && allowed(info, c, protectedApps(c))
+            return info.uid == row.uid && restriction(info, c, protectedApps(c)) == null
                     && remote.stopApp(row.pkg, row.uid);
         } catch (Exception e) { return false; }
     }
 
-    static Apps load(Context c, IOrbit remote) {
+    static Apps load(Context c, IOrbit remote, UsageReader reader) {
         Apps result = new Apps();
-        long now = System.currentTimeMillis();
         int[] uids = null;
         if (remote != null && Bridge.granted()) {
             try {
@@ -94,36 +97,28 @@ final class Apps {
                 result.live = uids != null;
             } catch (Exception e) { result.error = true; }
         }
-        Map<String, Long> last = new HashMap<>();
-        result.usage = hasUsage(c);
-        if (result.usage) {
-            try {
-                UsageEvents events = c.getSystemService(UsageStatsManager.class)
-                        .queryEvents(now - 86400000L, now + 1);
-                UsageEvents.Event e = new UsageEvents.Event();
-                while (events != null && events.getNextEvent(e)) {
-                    if (e.getEventType() == UsageEvents.Event.MOVE_TO_FOREGROUND)
-                        last.merge(e.getPackageName(), e.getTimeStamp(), Math::max);
-                }
-            } catch (RuntimeException ignored) { result.usage = false; }
-        }
+        long now = System.currentTimeMillis();
+        Sessions history = reader.read(now);
+        result.usage = history != null;
         if (!result.live && !result.usage) return result;
         PackageManager pm = c.getPackageManager();
         Set<String> seen = new HashSet<>();
-        Set<String> protect = protectedApps(c);
+        Map<String, String> protect = result.live ? protectedApps(c) : Collections.emptyMap();
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
             ApplicationInfo app = ri.activityInfo.applicationInfo;
             String name = app.packageName;
             if (!seen.add(name) || name.equals(c.getPackageName()) || name.equals(Policy.MANAGER)) continue;
-            long time = last.getOrDefault(name, 0L);
-            if (result.live ? Arrays.binarySearch(uids, app.uid) < 0 : time == 0) continue;
+            Sessions.Entry session = history == null ? null : history.get(name);
+            if (result.live ? Arrays.binarySearch(uids, app.uid) < 0 : session == null) continue;
             try {
-                result.rows.add(new Row(app, pm, result.live, result.live && allowed(app, c, protect), time, now));
+                String block = result.live ? restriction(app, c, protect) : null;
+                result.rows.add(new Row(app, pm, result.live, block, session, now));
             } catch (RuntimeException ignored) { /* app removed during scan */ }
         }
         Collator order = Collator.getInstance(new Locale("pt", "BR"));
-        result.rows.sort(Comparator.comparing((Row r) -> !r.direct)
+        result.rows.sort(Comparator.comparing((Row r) -> r.activeSince == 0)
+                .thenComparing(r -> !r.direct)
                 .thenComparing(Comparator.comparingLong((Row r) -> r.last).reversed())
                 .thenComparing(r -> r.name, order));
         return result;

@@ -16,6 +16,7 @@ import static io.github.kurofunways.orbit.Ui.*;
 final class Panel extends FrameLayout {
     private final Ui u;
     private final Bridge bridge;
+    private final UsageReader usageReader;
     private final Runnable dismiss;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker;
@@ -25,14 +26,15 @@ final class Panel extends FrameLayout {
     private final Runnable tick = this::refresh;
     private Apps data = new Apps();
     private boolean closed, loading, touching, moving;
-    private String pending;
+    private String pending, unconfirmed;
     private int revision;
     private long feedbackUntil;
 
-    Panel(Context c, Ui uiKit, Point size, Bridge link, ExecutorService executor, Runnable collapse) {
+    Panel(Context c, Ui uiKit, Point size, Bridge link, UsageReader reader, ExecutorService executor, Runnable collapse) {
         super(c);
         u = uiKit;
         bridge = link;
+        usageReader = reader;
         worker = executor;
         dismiss = collapse;
         setBackgroundColor(0x9a03050d);
@@ -130,7 +132,7 @@ final class Panel extends FrameLayout {
         int version = revision;
         worker.execute(() -> {
             Apps loaded;
-            try { loaded = Apps.load(getContext(), remote); }
+            try { loaded = Apps.load(getContext(), remote, usageReader); }
             catch (RuntimeException e) { loaded = new Apps(); loaded.error = true; }
             Apps result = loaded;
             ui.post(() -> {
@@ -142,7 +144,8 @@ final class Panel extends FrameLayout {
                 }
                 data = result;
                 title.setText(data.live ? "Na memória" : "Recentes");
-                description.setText(data.live ? "Inclui processos em cache. Parar pode descartar dados não salvos."
+                description.setText(data.live ? (data.usage ? "Inclui apps em cache. Parar pode descartar dados não salvos."
+                        : "Ative Acesso ao uso em Configurar para ver o tempo na tela.")
                         : data.error ? "Falha na leitura direta. Confira o Shizuku."
                         : "Uso nas últimas 24 h. Alguns apps já podem estar fechados.");
                 empty.setText(data.error ? "Confira as permissões em Configurar."
@@ -163,7 +166,7 @@ final class Panel extends FrameLayout {
     }
 
     private void action(Apps.Row row) {
-        if (!row.direct) {
+        if (!row.direct || row.pkg.equals(unconfirmed)) {
             launch(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", row.pkg, null)));
             return;
         }
@@ -180,6 +183,7 @@ final class Panel extends FrameLayout {
                 pending = null;
                 feedbackUntil = SystemClock.elapsedRealtime() + 3200;
                 if (ok) data.rows.remove(row);
+                else unconfirmed = row.pkg;
                 feedback.setText(ok ? getResources().getString(R.string.stopped, row.name)
                         : getResources().getString(R.string.stop_failed));
                 ui.postDelayed(() -> { if (!closed && pending == null && SystemClock.elapsedRealtime() >= feedbackUntil) showCount(); }, 3200);
@@ -209,18 +213,34 @@ final class Panel extends FrameLayout {
             label.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(label);
             u.gap(labels, 3);
-            labels.addView(u.text(app.subtitle, 12, MUTED, false));
+            if (app.activeSince != 0) {
+                Chronometer timer = new Chronometer(getContext());
+                timer.setTextSize(13);
+                timer.setTextColor(MINT);
+                timer.setIncludeFontPadding(false);
+                timer.setFormat("Em uso · %s");
+                timer.setBase(SystemClock.elapsedRealtime() - Math.max(0, System.currentTimeMillis() - app.activeSince));
+                timer.start();
+                labels.addView(timer);
+            } else {
+                labels.addView(u.text(app.subtitle, 12, MUTED, false));
+            }
+            if (app.reason != null) {
+                u.gap(labels, 2);
+                labels.addView(u.text(app.reason, 11, LILAC, false));
+            }
             u.grow(launch, labels);
             launch.setMinimumHeight(u.dp(48));
             launch.setContentDescription("Abrir " + app.name + ", " + app.subtitle);
             launch.setOnClickListener(v -> launch(getContext().getPackageManager().getLaunchIntentForPackage(app.pkg)));
             u.grow(row, launch);
             u.gap(row, 6);
-            String caption = app.pkg.equals(pending) ? "…" : app.direct ? "Parar" : "Ajustes";
-            TextView button = u.button(caption, app.direct ? RED : LILAC,
-                    app.direct ? 0xff402531 : 0xff2a2840, v -> action(app));
+            boolean direct = app.direct && !app.pkg.equals(unconfirmed);
+            String caption = app.pkg.equals(pending) ? "…" : direct ? "Parar" : "Ajustes";
+            TextView button = u.button(caption, direct ? RED : LILAC,
+                    direct ? 0xff402531 : 0xff2a2840, v -> action(app));
             button.setMinWidth(u.dp(78));
-            button.setContentDescription((app.direct ? "Forçar parada de " : "Abrir ajustes de ") + app.name);
+            button.setContentDescription((direct ? "Forçar parada de " : "Abrir ajustes de ") + app.name);
             button.setEnabled(pending == null);
             row.addView(button);
             return row;

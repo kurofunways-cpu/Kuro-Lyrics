@@ -24,7 +24,16 @@ public final class OrbitService extends Service {
     private SharedPreferences prefs;
     private Ui u;
     private Bridge bridge;
-    private ImageView bubble;
+    private FrameLayout bubble;
+    private Chronometer clock;
+    private UsageReader reader;
+    private long clockStart;
+    private int generation;
+    private boolean reading;
+    private final Runnable tick = this::pollTime;
+    private final SharedPreferences.OnSharedPreferenceChangeListener options = (p, key) -> {
+        if ("clock".equals(key) || "reminders".equals(key)) restartClock();
+    };
     private WindowManager.LayoutParams position;
     private Panel panel;
     private boolean right;
@@ -33,8 +42,17 @@ public final class OrbitService extends Service {
     private boolean watching;
     private final AppOpsManager.OnOpChangedListener overlay = (op, pkg) ->
             ui.post(() -> { if (!Settings.canDrawOverlays(this)) disable(); });
-    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { collapse(); }
+    private final BroadcastReceiver screenEvents = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent intent) {
+            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                collapse();
+                generation++;
+                ui.removeCallbacks(tick);
+                clearClock();
+                long now = System.currentTimeMillis();
+                worker.execute(() -> reader.screenOff(now));
+            } else restartClock();
+        }
     };
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -45,9 +63,13 @@ public final class OrbitService extends Service {
         u = new Ui(this);
         prefs = Startup.prefs(this);
         bridge = new Bridge(this, () -> { if (panel != null) panel.refresh(); });
+        reader = new UsageReader(this);
+        prefs.registerOnSharedPreferenceChangeListener(options);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED);
-        else registerReceiver(screenOff, filter);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenEvents, filter, RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenEvents, filter);
     }
 
     private Notification notification() {
@@ -81,6 +103,7 @@ public final class OrbitService extends Service {
                 watching = true;
             }
             running = true;
+            restartClock();
             prefs.edit().putBoolean("enabled", true).putBoolean("running", true).apply();
             return START_STICKY;
         } catch (RuntimeException e) {
@@ -101,9 +124,21 @@ public final class OrbitService extends Service {
         size = u.dp(54);
         right = prefs.getBoolean("right", true);
         fraction = prefs.getFloat("height", .4f);
-        bubble = new ImageView(this);
+        bubble = new FrameLayout(this);
         bubble.setContentDescription("Abrir painel do Kuro Orbit");
-        bubble.setImageResource(R.drawable.orbit);
+        ImageView symbol = new ImageView(this);
+        symbol.setImageResource(R.drawable.orbit);
+        bubble.addView(symbol, FILL, FILL);
+        clock = new Chronometer(this);
+        clock.setTextColor(MINT);
+        clock.setIncludeFontPadding(false);
+        clock.setGravity(Gravity.CENTER);
+        clock.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        clock.setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
+        clock.setBackground(u.shape(0xfa121523, 12));
+        u.pad(clock, 2, 0);
+        clock.setVisibility(View.GONE);
+        bubble.addView(clock, new FrameLayout.LayoutParams(FILL, u.dp(18), Gravity.BOTTOM));
         bubble.setBackground(u.shape(0xff191c32, 40));
         bubble.setElevation(u.dp(7));
         bubble.setAlpha(.94f);
@@ -115,6 +150,56 @@ public final class OrbitService extends Service {
         position.setTitle("Kuro Orbit");
         place();
         wm.addView(bubble, position);
+    }
+
+    private void clearClock() {
+        clockStart = 0;
+        if (clock == null) return;
+        clock.stop();
+        clock.setVisibility(View.GONE);
+    }
+
+    private boolean unlocked() {
+        return getSystemService(PowerManager.class).isInteractive()
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked();
+    }
+
+    private void restartClock() {
+        generation++;
+        ui.removeCallbacks(tick);
+        clearClock();
+        if (running) ui.post(tick);
+    }
+
+    private void pollTime() {
+        if (!running || !unlocked()) return;
+        boolean visible = prefs.getBoolean("clock", true);
+        boolean alerts = prefs.getBoolean("reminders", true);
+        if (!visible && !alerts) return;
+        if (reading) {
+            ui.postDelayed(tick, 500);
+            return;
+        }
+        reading = true;
+        int version = generation;
+        worker.execute(() -> {
+            UsageReader.Display display = reader.display(System.currentTimeMillis(), alerts);
+            ui.post(() -> {
+                reading = false;
+                if (!running || version != generation || !unlocked()) return;
+                if (display == null || !visible) clearClock();
+                else if (clockStart != display.start) {
+                    clockStart = display.start;
+                    clock.setBase(SystemClock.elapsedRealtime() -
+                            Math.max(0, System.currentTimeMillis() - clockStart));
+                    clock.setVisibility(View.VISIBLE);
+                    clock.start();
+                }
+                if (display != null && display.message != null)
+                    Toast.makeText(this, display.message, Toast.LENGTH_LONG).show();
+                ui.postDelayed(tick, 2500);
+            });
+        });
     }
 
     private int travel() { return Math.max(1, screen.y - size - u.dp(36)); }
@@ -175,7 +260,7 @@ public final class OrbitService extends Service {
         if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
         try {
             bridge.connect();
-            panel = new Panel(this, u, screen, bridge, worker, this::collapse);
+            panel = new Panel(this, u, screen, bridge, reader, worker, this::collapse);
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(FILL, FILL,
                     TYPE_APPLICATION_OVERLAY, (BuildConfig.DEBUG ? 0 : FLAG_SECURE) | FLAG_ALT_FOCUSABLE_IM, PixelFormat.TRANSLUCENT);
             p.gravity = Gravity.CENTER;
@@ -207,13 +292,16 @@ public final class OrbitService extends Service {
     }
     @Override public void onDestroy() {
         running = false;
+        generation++;
+        prefs.unregisterOnSharedPreferenceChangeListener(options);
+        clearClock();
         prefs.edit().putBoolean("running", false).apply();
         collapse();
         remove(bubble);
         bridge.close();
         worker.shutdownNow();
         if (watching) getSystemService(AppOpsManager.class).stopWatchingMode(overlay);
-        unregisterReceiver(screenOff);
+        unregisterReceiver(screenEvents);
         ui.removeCallbacksAndMessages(null);
         stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();

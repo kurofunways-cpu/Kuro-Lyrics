@@ -14,7 +14,7 @@ final class Policy {
 
     static boolean target(String pkg, int uid, int caller, String self) {
         return pkg != null && pkg.length() <= 255 && PACKAGE.matcher(pkg).matches()
-                && !self.equals(pkg) && !MANAGER.equals(pkg) && uid != caller
+                && !core(pkg) && !self.equals(pkg) && !MANAGER.equals(pkg) && uid != caller
                 && uid / RANGE == caller / RANGE && uid % RANGE >= 10000 && uid % RANGE <= 19999;
     }
 
@@ -52,11 +52,19 @@ final class Policy {
         return Math.max(lo, Math.min(hi, value));
     }
 
-    static String relative(long last, long now) {
-        long minutes = Math.max(0, now - last) / 60000;
-        if (minutes == 0) return "Agora há pouco";
-        if (minutes < 60) return "Há " + minutes + " min";
-        return "Há " + minutes / 60 + " h";
+    static boolean core(String pkg) {
+        switch (pkg) {
+            case "com.android.settings":
+            case "com.android.systemui":
+            case "com.android.phone":
+            case "com.android.packageinstaller":
+            case "com.google.android.packageinstaller":
+            case "com.android.permissioncontroller":
+            case "com.google.android.permissioncontroller":
+            case "com.google.android.gms":
+                return true;
+            default: return false;
+        }
     }
 
     private Policy() {}

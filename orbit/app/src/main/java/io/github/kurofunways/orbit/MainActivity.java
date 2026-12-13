@@ -77,7 +77,8 @@ public final class MainActivity extends Activity {
     private void next() {
         if (!Settings.canDrawOverlays(this)) {
             permission(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
-        } else if (!askedUsage && !Bridge.granted() && !Apps.hasUsage(this)) {
+        } else if (!askedUsage && !Apps.hasUsage(this) && (!Bridge.granted()
+                || prefs.getBoolean("clock", true) || prefs.getBoolean("reminders", true))) {
             askedUsage = true;
             permission(Settings.ACTION_USAGE_ACCESS_SETTINGS);
         } else {
@@ -138,6 +139,20 @@ public final class MainActivity extends Activity {
         parent.addView(row, FILL, WRAP);
     }
 
+    private void timingOption(LinearLayout list, String key, String title, String detail) {
+        boolean enabled = prefs.getBoolean(key, true);
+        boolean access = Apps.hasUsage(this);
+        item(list, title, detail, !access ? "Permitir  ›" : enabled ? "Ativado" : "Desativado",
+                enabled && access, v -> {
+                    if (!access) {
+                        permission(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+                        return;
+                    }
+                    prefs.edit().putBoolean(key, !enabled).apply();
+                    render();
+                });
+    }
+
     private void render() {
         if (isFinishing() || isDestroyed()) return;
         boolean draw = Settings.canDrawOverlays(this);
@@ -170,7 +185,9 @@ public final class MainActivity extends Activity {
         hero.addView(u.sky(), FILL, u.dp(106));
         hero.addView(u.text("Bolha flutuante", 23, WHITE, true));
         u.gap(hero, 6);
-        TextView desc = u.text(active ? "Arraste a bolha para mover. Toque para ver os apps."
+        TextView desc = u.text(active ? (usage && prefs.getBoolean("clock", true)
+                ? "A bolha mostra o tempo na tela. Toque para ver os apps."
+                : "Arraste a bolha para mover. Toque para ver os apps.")
                 : "Controle seus apps sem sair da tela atual.", 14, MUTED, false);
         desc.setGravity(Gravity.CENTER);
         u.pad(desc, 16, 0);
@@ -190,18 +207,22 @@ public final class MainActivity extends Activity {
         item(list, "Sobre outros apps", "Mantém a bolha visível", draw ? "Permitido" : "Permitir  ›",
                 draw, v -> permission(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
         u.line(list);
-        item(list, "Acesso ao uso", "Mostra os apps das últimas 24 h", usage ? "Permitido" : "Permitir  ›",
+        item(list, "Acesso ao uso", "Permite medir o tempo na tela", usage ? "Permitido" : "Permitir  ›",
                 usage, v -> permission(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         u.line(list);
         item(list, "Parada direta", "Usa o Shizuku para fechar apps", direct ? "Autorizada" :
                 Bridge.online() ? "Autorizar  ›" : "Configurar  ›", direct, this::shizuku);
+        u.line(list);
+        timingOption(list, "clock", "Tempo na bolha", "Duração da sessão atual");
+        u.line(list);
+        timingOption(list, "reminders", "Avisos de tempo", "A cada 20 minutos de uso");
         u.line(list);
         boolean boot = prefs.getBoolean("boot", true);
         item(list, "Iniciar com o celular", "Restaura a bolha se estava ativa", boot ? "Ativado" : "Desativado",
                 boot, v -> { prefs.edit().putBoolean("boot", !boot).apply(); render(); });
         page.addView(list, FILL, WRAP);
         u.gap(page, 15);
-        page.addView(u.text(direct ? "Parar pode descartar alterações não salvas. Apps protegidos abrem nos ajustes do Android."
+        page.addView(u.text(direct ? "Parar pode descartar alterações não salvas. O painel indica quando um app precisa ser gerenciado nos ajustes do Android."
                 : "Sem Shizuku, toque em Ajustes ao lado do app e escolha Forçar parada no Android.", 13, MUTED, false));
         setContentView(scroll);
     }

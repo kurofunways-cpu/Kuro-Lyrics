@@ -43,7 +43,7 @@ def view(label, click=False, timeout=25):
                     print("Encontrado", label, x, y, x2, y2, flush=True)
                     if click:
                         tap((x+x2)//2, (y+y2)//2)
-                    return
+                    return value
     raise AssertionError((label, seen))
 
 
@@ -87,9 +87,18 @@ def test():
     shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
     open_panel()
     view("Recentes")
+    before = view("Em uso · ")
+    time.sleep(2)
+    after = view("Em uso · ")
+    assert before != after, (before, after)
+    print("Contador no HUD", before, after, flush=True)
     view("Abrir ajustes de Teste Orbit")
     view("Fechar painel", click=True)
-    print("Bolha e recentes OK", flush=True)
+    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    open_panel()
+    view("Última sessão · ")
+    view("Fechar painel", click=True)
+    print("Bolha, recentes e sessão encerrada OK", flush=True)
 
     sp.run(["adb", "install", os.environ["RUNNER_TEMP"] + "/shizuku.apk"], check=True)
     shell("monkey", "-p", MANAGER, "1")
@@ -112,6 +121,22 @@ def test():
     assert "stopped=true" in shell("dumpsys", "package", DEMO)
     assert shell("pidof", PACKAGE)
     print("Parada confirmada pelo Android. Orbit continua em execução.", flush=True)
+    view("Fechar painel", click=True)
+
+    # AOSP ships the clock as a launcher app in the system image.
+    clock = "com.android.deskclock"
+    assert "package:" + clock in shell("pm", "list", "packages", "-s", clock)
+    shell("monkey", "-p", clock, "-c", "android.intent.category.LAUNCHER", "1")
+    time.sleep(3)
+    assert shell("pidof", clock)
+    open_panel()
+    view("Na memória")
+    view("Forçar parada de Clock", click=True)
+    time.sleep(2)
+    assert not shell("pidof " + clock + " || true")
+    assert "stopped=true" in shell("dumpsys", "package", clock)
+    assert shell("pidof", PACKAGE)
+    print("Parada do app pré-instalado confirmada.", flush=True)
 
 
 if __name__ == "__main__":

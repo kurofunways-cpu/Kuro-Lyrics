@@ -45,10 +45,12 @@ public class PolicyTest {
     @Test(expected = IllegalStateException.class) public void rejectsUnknownFormat() {
         Policy.processes("USER\nu0_a12\n", 0);
     }
-    @Test public void usesPortugueseElapsedTime() {
-        assertEquals("Agora há pouco", Policy.relative(1, 0));
-        assertEquals("Há 59 min", Policy.relative(0, 3599999L));
-        assertEquals("Há 1 h", Policy.relative(0, 3600000L));
+    @Test public void acceptsBundledAppsButKeepsCoreComponentsProtected() {
+        assertTrue(allows("com.android.deskclock", 10087));
+        assertTrue(allows("com.google.android.youtube", 10111));
+        assertFalse(allows("com.android.systemui", 10111));
+        assertFalse(allows("com.android.settings", 10111));
+        assertFalse(allows("com.android.permissioncontroller", 10111));
     }
     @Test public void clampsMovementToWindow() {
         assertEquals(0, Policy.clamp(-90, 0, 200), 0);

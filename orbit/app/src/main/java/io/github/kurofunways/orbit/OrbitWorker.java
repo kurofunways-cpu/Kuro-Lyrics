@@ -43,14 +43,14 @@ public final class OrbitWorker extends IOrbit.Stub {
         }
     }
 
-    private static Map<String, Integer> userApps(int user) {
-        return Policy.installed(read(CMD, "package", "list", "packages", "-3", "-U",
+    private static Map<String, Integer> installedApps(int user) {
+        return Policy.installed(read(CMD, "package", "list", "packages", "-U",
                 "--user", String.valueOf(user)));
     }
 
     private synchronized int caller() {
         int uid = Binder.getCallingUid();
-        if (owner == -1 && Policy.unique(userApps(uid / Policy.RANGE), BuildConfig.APPLICATION_ID, uid))
+        if (owner == -1 && Policy.unique(installedApps(uid / Policy.RANGE), BuildConfig.APPLICATION_ID, uid))
             owner = uid;
         if (uid != owner) throw new SecurityException();
         return uid;
@@ -65,7 +65,7 @@ public final class OrbitWorker extends IOrbit.Stub {
         int client = caller();
         int user = client / Policy.RANGE;
         if (!Policy.target(pkg, uid, client, BuildConfig.APPLICATION_ID)
-                || !Policy.unique(userApps(user), pkg, uid)
+                || !Policy.unique(installedApps(user), pkg, uid)
                 || Arrays.binarySearch(processUids(), uid) < 0) return false;
         String output = read(CMD, "activity", "force-stop", "--user", String.valueOf(user), pkg);
         return output.trim().isEmpty() && Arrays.binarySearch(processUids(), uid) < 0;
