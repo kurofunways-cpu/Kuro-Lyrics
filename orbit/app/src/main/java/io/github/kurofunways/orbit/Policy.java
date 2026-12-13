@@ -1,0 +1,63 @@
+package io.github.kurofunways.orbit;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class Policy {
+    static final String MANAGER = "moe.shizuku.privileged.api";
+    static final int RANGE = 100000;
+    private static final Pattern PACKAGE = Pattern.compile("[a-zA-Z]\\w*(?:\\.[a-zA-Z]\\w*)+");
+    private static final Pattern ENTRY = Pattern.compile("package:(\\S+)\\s+uid:(\\d+)(?:\\s.*)?");
+
+    static boolean target(String pkg, int uid, int caller, String self) {
+        return pkg != null && pkg.length() <= 255 && PACKAGE.matcher(pkg).matches()
+                && !self.equals(pkg) && !MANAGER.equals(pkg) && uid != caller
+                && uid / RANGE == caller / RANGE && uid % RANGE >= 10000 && uid % RANGE <= 19999;
+    }
+
+    static Map<String, Integer> installed(String output) {
+        Map<String, Integer> result = new HashMap<>();
+        for (String line : output.split("\n")) {
+            Matcher m = ENTRY.matcher(line.trim());
+            if (m.matches()) result.put(m.group(1), Integer.valueOf(m.group(2)));
+        }
+        return result;
+    }
+
+    static boolean unique(Map<String, Integer> apps, String name, int uid) {
+        if (!Integer.valueOf(uid).equals(apps.get(name))) return false;
+        int n = 0;
+        for (int id : apps.values()) if (id == uid) n++;
+        return n == 1;
+    }
+
+    static int[] processes(String text, int user) {
+        TreeSet<Integer> ids = new TreeSet<>();
+        boolean valid = false;
+        for (String line : text.split("\n")) {
+            try {
+                int uid = Integer.parseInt(line.trim());
+                valid = true;
+                if (uid / RANGE == user && uid % RANGE >= 10000 && uid % RANGE <= 19999) ids.add(uid);
+            } catch (NumberFormatException ignored) { /* heading */ }
+        }
+        if (!valid) throw new IllegalStateException("Formato de processos incompatível");
+        return ids.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    static float clamp(float value, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, value));
+    }
+
+    static String relative(long last, long now) {
+        long minutes = Math.max(0, now - last) / 60000;
+        if (minutes == 0) return "Agora há pouco";
+        if (minutes < 60) return "Há " + minutes + " min";
+        return "Há " + minutes / 60 + " h";
+    }
+
+    private Policy() {}
+}

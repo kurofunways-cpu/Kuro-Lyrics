@@ -1,0 +1,11 @@
+.gradle/
+.idea/
+build/
+*.iml
+local.properties
+*.jks
+*.keystore
+*.p12
+*.apk
+*.idsig
+!Kuro-Orbit.apk

@@ -1,0 +1,123 @@
+"""Exercise the distributed APK and a disposable target inside CI's empty AVD."""
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+BASE = Path(__file__).resolve().parents[1]
+PACKAGE = "io.github.kurofunways.orbit"
+MANAGER = "moe.shizuku.privileged.api"
+DEMO = "dev.test.orbitfixture"
+SDK = Path(os.environ["ANDROID_HOME"])
+TOOLS = SDK / "build-tools/35.0.0"
+
+
+def shell(*args):
+    return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
+
+
+def tap(x, y):
+    shell("input", "tap", str(x), str(y))
+
+
+def view(label, click=False, timeout=25):
+    deadline = time.monotonic() + timeout
+    seen = []
+    while time.monotonic() < deadline:
+        time.sleep(0.6)
+        dump = shell("uiautomator", "dump", "/sdcard/orbit-ui.xml")
+        if "dumped" not in dump:
+            continue
+        tree = ET.fromstring(shell("cat", "/sdcard/orbit-ui.xml"))
+        seen = []
+        for element in tree.iter("node"):
+            for field in ("text", "content-desc"):
+                value = element.get(field, "")
+                if value:
+                    seen.append(value)
+                if value.casefold().startswith(label.casefold()):
+                    x, y, x2, y2 = map(int, re.findall(r"\d+", element.get("bounds")))
+                    print("Encontrado", label, x, y, x2, y2, flush=True)
+                    if click:
+                        tap((x+x2)//2, (y+y2)//2)
+                    return
+    raise AssertionError((label, seen))
+
+
+def open_panel():
+    windows = shell("dumpsys", "window", "windows")
+    section = re.search(r"Window #\d+ Window\{[^}]* Kuro Orbit\}:(.*?)(?:Window #|$)", windows, re.S)
+    frame = re.search(r"mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", section[1]) if section else None
+    if frame:
+        x, y, x2, y2 = map(int, frame.groups())
+        tap((x+x2)//2, (y+y2)//2)
+    else:
+        tap(656, 590)
+
+
+def build_fixture(path):
+    apk = path / "test.apk"
+    key = path / "temporary.p12"
+    sp.run([TOOLS / "aapt2", "link", "-I", SDK / "platforms/android-35/android.jar",
+            "--manifest", BASE / "tests/AndroidManifest.xml", "-o", apk], check=True)
+    sp.run(["keytool", "-genkeypair", "-keystore", key, "-storepass", "android",
+            "-alias", "fixture", "-dname", "CN=Disposable", "-keyalg", "RSA"], check=True)
+    sp.run([TOOLS / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android",
+            "--v4-signing-enabled", "false", apk], check=True)
+    sp.run(["adb", "install", str(apk)], check=True)
+
+
+def test():
+    assert os.environ.get("GITHUB_ACTIONS") == "true" and shell("getprop", "ro.kernel.qemu") == "1"
+    shell("wm", "size", "720x1440")
+    shell("wm", "density", "320")
+    shell("wm", "dismiss-keyguard")
+    with tempfile.TemporaryDirectory() as work:
+        build_fixture(Path(work))
+    sp.run(["adb", "install", BASE / "Kuro-Orbit.apk"], check=True)
+    for op in ["SYSTEM_ALERT_WINDOW", "GET_USAGE_STATS"]:
+        shell("appops", "set", PACKAGE, op, "allow")
+    shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
+    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    view("Ativar bolha", click=True)
+    view("Desativar bolha")
+    shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
+    open_panel()
+    view("Recentes")
+    view("Abrir ajustes de Teste Orbit")
+    view("Fechar painel", click=True)
+    print("Bolha e recentes OK", flush=True)
+
+    sp.run(["adb", "install", os.environ["RUNNER_TEMP"] + "/shizuku.apk"], check=True)
+    shell("monkey", "-p", MANAGER, "1")
+    time.sleep(2)
+    base = shell("pm", "path", MANAGER).splitlines()[0].removeprefix("package:")
+    starter = str(Path(base).parent / "lib/x86_64/libshizuku.so")
+    print(shell(starter), flush=True)
+    time.sleep(3)
+    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    view("Autorizar", click=True)
+    view("Allow all the time", click=True)
+    view("Autorizada")
+    shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
+    assert shell("pidof", DEMO)
+    open_panel()
+    view("Na memória")
+    view("Forçar parada de Teste Orbit", click=True)
+    time.sleep(2)
+    assert not shell("pidof " + DEMO + " || true")
+    assert "stopped=true" in shell("dumpsys", "package", DEMO)
+    assert shell("pidof", PACKAGE)
+    print("Parada confirmada pelo Android. Orbit continua em execução.", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        test()
+    except Exception:
+        sp.run(["adb", "logcat", "-d", "-t", "1500", "AndroidRuntime:E", "Shizuku:D", "ActivityTaskManager:I", "*:S"])
+        sp.run(["adb", "shell", "dumpsys", "window", "windows"], stdout=open(os.environ["RUNNER_TEMP"] + "/windows.txt", "w"))
+        raise

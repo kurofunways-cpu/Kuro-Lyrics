@@ -1,0 +1,59 @@
+name: Kuro Orbit • Android
+on:
+  push:
+    branches: [kuro-orbit]
+    paths:
+      - 'orbit/**'
+      - '.github/workflows/orbit.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: orbit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Compilar e executar testes
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+      - name: Validar pacote para instalação
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          sha256sum -c Kuro-Orbit.apk.sha256
+          "$sdk/apksigner" verify --verbose --print-certs Kuro-Orbit.apk
+          "$sdk/zipalign" -c 4 Kuro-Orbit.apk
+          "$sdk/aapt" dump badging Kuro-Orbit.apk > "$RUNNER_TEMP/package-info"
+          grep -F "package: name='io.github.kurofunways.orbit'" "$RUNNER_TEMP/package-info"
+          if grep -Fq 'application-debuggable' "$RUNNER_TEMP/package-info"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kuro-Orbit
+          path: |
+            orbit/Kuro-Orbit.apk
+            orbit/Kuro-Orbit.apk.sha256
+          if-no-files-found: error
+      - name: Preparar emulador descartável
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          curl -fLsS --retry 2 -o "$RUNNER_TEMP/shizuku.apk" https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk
+          echo "6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f  $RUNNER_TEMP/shizuku.apk" | sha256sum -c -
+      - name: Testar bolha, histórico e parada no Android 11
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: python3 "$GITHUB_WORKSPACE/orbit/tests/smoke.py"
