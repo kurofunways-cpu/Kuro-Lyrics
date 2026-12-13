@@ -17,7 +17,7 @@ final class MusicImport {
         for(int i=0;i<5;i++){
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(18000);
-            c.setRequestProperty("User-Agent","KuroLyrics/0.24 (local music import)");
+            c.setRequestProperty("User-Agent","KuroLyrics (local music import)");
             int code=c.getResponseCode();
             if(code>=300&&code<400){String next=c.getHeaderField("Location");c.disconnect();if(next==null)throw new IOException("Redirecionamento inválido.");url=MusicLink.https(new URL(url,next).toString()).toURL();continue;}
             if(code!=200){c.disconnect();throw new IOException("Servidor retornou HTTP "+code);}
@@ -101,7 +101,14 @@ final class MusicImport {
             File done=tmp;tmp=null;return done;
         }finally{c.disconnect();if(tmp!=null)tmp.delete();}
     }
-    static Result fetch(android.content.Context context,File dir,String link,String title,String artist,String direct,String key,String videoId,AudioDownload.Progress progress)throws Exception{
+    interface Download { File audio(File dir,String id)throws Exception; }
+    static String message(Throwable t){
+        String s=t.getMessage();
+        if(s==null)return t.getClass().getSimpleName();
+        s=s.replaceAll("https?://\\S+","[URL]").replaceAll("[\r\n]+"," ");
+        return s.length()>240?s.substring(0,240):s;
+    }
+    static Result fetch(File dir,String link,String title,String artist,String direct,String key,String videoId,Download download)throws Exception{
         MusicLink m=MusicLink.parse(link,title,artist);String name=m.title+" — "+m.artist;
         String lyrics=null,lyricStatus;AutoTiming timing=new AutoTiming();
         try{LyricChoice choice=words(m,timing);lyrics=choice.best();lyricStatus=lyrics==null?"Letra não encontrada na LRCLIB.":choice.variants()>1?"Letra encontrada: selecionada automaticamente entre "+choice.variants()+" versões. Confira antes de marcar.":"Letra encontrada na LRCLIB.";}catch(Exception e){lyricStatus="Busca da letra indisponível: "+e.getMessage();}
@@ -111,7 +118,7 @@ final class MusicImport {
             catch(Exception e){audioStatus="Busca de áudio indisponível: "+e.getMessage();}
         }
         if(address.isEmpty()&&YouTubeLink.valid(videoId)){
-            try{File local=AudioDownload.youtube(context,dir,videoId,progress);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus,local,timing,videoId);}catch(Exception|LinkageError e){audioStatus+=" Download indisponível: "+AudioDownload.message(e);}
+            try{File local=download.audio(dir,videoId);return new Result(m.page,name,lyrics,"Áudio importado. "+lyricStatus,local,timing,videoId);}catch(InterruptedException ex){throw ex;}catch(Exception|LinkageError e){audioStatus+=" Download indisponível: "+message(e);}
         }
         if(address.isEmpty()){
             try{address=archive(m);if(address==null){address="";audioStatus+=" Nenhuma gravação CC0 exata encontrada no Internet Archive.";}else license=" Fonte: Internet Archive, CC0.";}catch(Exception e){address="";audioStatus+=" Busca no Internet Archive indisponível: "+e.getMessage();}

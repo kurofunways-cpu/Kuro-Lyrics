@@ -22,12 +22,6 @@ public final class AudioDownload {
     private static synchronized void initialize(Context context){
         if(!Python.isStarted())Python.start(new AndroidPlatform(context.getApplicationContext()));
     }
-    static String message(Throwable t){
-        String s=t.getMessage();
-        if(s==null)return t.getClass().getSimpleName();
-        s=s.replaceAll("https?://\\S+","[URL]").replaceAll("[\\r\\n]+"," ");
-        return s.length()>240?s.substring(0,240):s;
-    }
     static File youtube(Context context,File dir,String id,Progress progress)throws Exception{
         if(!YouTubeLink.valid(id))throw new IOException("Identificador de vídeo inválido.");
         if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Armazenamento indisponível.");

@@ -1,0 +1,21 @@
+KURO LYRICS • WINDOWS 10/11 x64
+
+1. Extraia a pasta inteira e abra Kuro Lyrics.exe. Mantenha app e runtime ao lado dele.
+2. Em Música, abra um arquivo ou informe um link do Letras. Se necessário, inclua o link
+   do YouTube da mesma gravação. Use apenas material autorizado.
+3. Escolha a pasta dos ZIPs em Biblioteca. A análise é opcional. Para usar temas dos
+   versos, clique em Analisar ZIPs. Corrija os rótulos em Categorias.
+4. Em Sincronizar, cole ou importe a letra. F5 toca ou pausa. F6 marca o verso.
+   F7 marca uma pausa. Alt + setas busca pelo intervalo escolhido. Ctrl + S salva LRC.
+5. Confira as marcações e gere o MP4 em Exportar. Sem ZIPs, o áudio usa um degradê.
+   Se abrir um vídeo como origem, a imagem dele é mantida.
+
+A primeira leitura de mídia baixa o motor FFmpeg (31 MB). A análise baixa cerca de
+395 MB e a análise profunda requer também o modelo de ações. Depois da preparação,
+arquivos locais funcionam offline. Serviços online podem recusar reprodução ou download.
+O Player online abre no navegador. Mantenha a aba visível e use os controles do app.
+
+O aplicativo salva um rascunho local, as músicas e a análise em %LOCALAPPDATA%\KuroLyrics.
+Para atualizar, use Atualizar aplicativo e extraia o novo ZIP em outra pasta.
+Os dados não são enviados automaticamente entre aparelhos. Para transferir uma marcação,
+salve o LRC e use a mesma gravação. O Windows antigo 3.33 é independente.

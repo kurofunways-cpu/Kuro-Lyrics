@@ -15,21 +15,14 @@ import java.util.zip.*;
 /** Samples each supported entry independently. Originals are never written. */
 final class SceneIndex {
     static final int MAX_MEDIA=1000;
-    static final long MAX_ENTRY=128L*1024*1024, MAX_READ=8L*1024*1024*1024, MAX_STAGE=2L*1024*1024*1024;
+    static final long MAX_ENTRY=MediaEntry.LIMIT, MAX_READ=8L*1024*1024*1024, MAX_STAGE=2L*1024*1024*1024;
     static final class Report {
         final JSONArray rows=new JSONArray();
         int total, scanned, skipped;
         boolean limited, deep;
         JSONObject json()throws JSONException{return new JSONObject().put("engine","wd-convnext-v3").put("deep",deep).put("rows",rows).put("total",total).put("scanned",scanned).put("skipped",skipped).put("limited",limited);}
     }
-    static int kind(ZipEntry e){
-        if(e.isDirectory())return 0;
-        String s=e.getName().toLowerCase(Locale.ROOT),n=s.substring(s.lastIndexOf('/')+1);
-        if(n.startsWith(".") || s.startsWith("__macosx/"))return 0;
-        if(n.matches(".*\\.(jpg|jpeg|png|webp)$"))return 1;
-        if(n.matches(".*\\.(mp4|m4v|mkv|mov|webm|avi|3gp|ts|mpeg|mpg)$"))return 2;
-        return 0;
-    }
+    static int kind(ZipEntry e){return MediaEntry.kind(e);}
     static void check()throws InterruptedException{if(Thread.currentThread().isInterrupted())throw new InterruptedException();}
     interface Listener {
         void entries(List<String> names);

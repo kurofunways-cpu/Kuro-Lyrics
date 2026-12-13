@@ -1,0 +1,14 @@
+Kuro Lyrics • Windows
+Java runtime: Eclipse Temurin, notices in runtime/legal.
+FlatLaf 3.6.1 • Apache 2.0 • https://github.com/JFormDesigner/FlatLaf
+JSON-java 20250517 • public domain • https://github.com/stleary/JSON-java
+ONNX Runtime 1.22.0 • MIT • https://github.com/microsoft/onnxruntime
+Python 3.11 • PSF • python/LICENSE.txt
+QuickJS-NG 0.16.2 • MIT • python/QuickJS-NG.txt
+yt-dlp • Unlicense • https://github.com/yt-dlp/yt-dlp
+yt-dlp-ejs • https://github.com/yt-dlp/ejs
+certifi • MPL 2.0 • https://github.com/certifi/python-certifi
+Additional notices are in the dependency archives and python/packages.
+FFmpeg 7.1 is downloaded separately from the imageio-ffmpeg 0.6.0 distribution on PyPI.
+https://pypi.org/project/imageio-ffmpeg/0.6.0/ • https://ffmpeg.org/
+Optional models: SmilingWolf/wd-convnext-tagger-v3, torchvision R3D-18 Kinetics-400.

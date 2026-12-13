@@ -1,4 +1,19 @@
-# Kuro Lyrics Android — 0.26
+# Kuro Lyrics 0.27 • Android e Windows
+
+Um projeto para os dois dispositivos. A edição anterior do Windows 3.33 é independente.
+
+- **Android** • Abra **Atualizar aplicativo** ou baixe o [APK assinado](https://github.com/kurofunways-cpu/Kuro-Lyrics/releases/download/android-latest/Kuro-Lyrics-Android.apk).
+- **Windows 10 ou 11 x64** • [Baixe o ZIP](https://github.com/kurofunways-cpu/Kuro-Lyrics/releases/download/android-latest/Kuro-Lyrics-Windows.zip), extraia a pasta inteira e abra **Kuro Lyrics.exe**. Java e Python acompanham o pacote. A primeira leitura de mídia baixa o FFmpeg verificado (31 MB). Consulte o [guia de uso](desktop/LEIA-ME.txt).
+
+Importe uma faixa autorizada ou um arquivo local, escolha a pasta com os ZIPs e marque os versos. O editor usa as mesmas regras de tempos, pausas, LRC, escolha de letra, análise por categoria e planejamento de cenas. A análise opcional usa os mesmos modelos. A montagem aproveita as fotos e os vídeos que couberem na duração. O MP4 usa H.264, AAC e letra incorporada. A disponibilidade de áudio online depende da fonte.
+
+No Windows, a prévia de áudio no editor aceita até 30 minutos. O player online usa uma aba do navegador. O Windows usa FFmpeg e o Android usa Media3, portanto o visual e os formatos aceitos podem variar. Os rascunhos ficam em cada aparelho. O botão de atualização do PC verifica o novo ZIP e abre a pasta para extração. O executável Windows não tem certificado Authenticode.
+
+## Desenvolvimento
+
+A branch android é a linha de desenvolvimento compartilhada. Altere versionCode em app/build.gradle uma vez. desktop/build.py compila as classes comuns diretamente de app/src/main/java e empacota app/src/main/python/audio_import.py. Para compilar o PC use Windows x64, Temurin 21, Python 3.11, CMake e Visual Studio C++. Gere scene_labels.json e action_model.json conforme o fluxo .github/workflows/android.yml e execute `python desktop/build.py` na raiz. O CI valida testes comuns, APK, MP4 real com dois ZIPs, interface e inicialização do pacote Windows. Só publica após validar versão e SHA-256 de ambos os pacotes e assinatura Android. Os arquivos mantêm o endereço android-latest para compatibilidade.
+
+## Histórico Android
 
 Seleção de pasta e busca recursiva de ZIPs, contador e atualização da lista. Android 7.0+. Novo botão **Atualizar aplicativo**: consulta versão pública do GitHub, baixa APK mais recente para cache privado, verifica SHA-256, tamanho, pacote, versão e assinatura instalada e abre instalador do Android. A instalação precisa de autorização do usuário. Internet apenas para atualização sob demanda.
 

@@ -189,7 +189,7 @@ public final class OnlineLyricsActivity extends Activity {
                 }finally{try{retriever.release();}catch(Exception ignored){}}
                 if(originalDuration>0&&Math.abs((long)length-originalDuration)>1500)throw new IOException("Duração diferente do vídeo marcado. O rascunho foi preservado.");
                 LyricTiming.export(timed,length);
-            }catch(Exception|LinkageError ex){error=AudioDownload.message(ex);}
+            }catch(Exception|LinkageError ex){error=MusicImport.message(ex);}
             final File downloaded=file;final String failure=error;final int actual=length;
             runOnUiThread(()->{
                 if(closed||isFinishing()){if(downloaded!=null)downloaded.delete();return;}

@@ -309,7 +309,7 @@ public final class LyricsActivity extends Activity {
         File dir=new File(getFilesDir(),"imported-music");
         importWorker.submit(()->{
             MusicImport.Result result=null;String error=null;
-            try{result=MusicImport.fetch(getApplicationContext(),dir,link,title,artist,audio,key,onlineId,(done,total)->runOnUiThread(()->{if(!isDestroyed()&&importing)status.setText(total>0?"Baixando áudio… "+Math.min(100,done*100/total)+"%":"Baixando áudio…");}));}catch(Exception ex){error=ex.getMessage()==null?"Falha na importação.":ex.getMessage();}
+            try{result=MusicImport.fetch(dir,link,title,artist,audio,key,onlineId,(folder,id)->AudioDownload.youtube(getApplicationContext(),folder,id,(done,total)->runOnUiThread(()->{if(!isDestroyed()&&importing)status.setText(total>0?"Baixando áudio… "+Math.min(100,done*100/total)+"%":"Baixando áudio…");})));}catch(Exception ex){error=ex.getMessage()==null?"Falha na importação.":ex.getMessage();}
             final MusicImport.Result found=result;final String failure=error;
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing()){if(found!=null&&found.file!=null)found.file.delete();return;}

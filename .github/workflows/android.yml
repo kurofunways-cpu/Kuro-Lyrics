@@ -1,4 +1,4 @@
-name: Android APK
+name: Kuro Lyrics · Android + Windows
 
 on:
   push:
@@ -14,10 +14,10 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -176,17 +176,98 @@ jobs:
           path: dist/Kuro-Lyrics-Android.apk
           if-no-files-found: error
           retention-days: 30
-      - name: Publish stable download
-        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/android'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view android-latest >/dev/null 2>&1; then
-            gh release upload android-latest dist/action-r3d18-*.onnx --clobber
-            gh release upload android-latest dist/Kuro-Lyrics-Android.apk dist/version.json --clobber
-          else
-            gh release create android-latest dist/action-r3d18-*.onnx dist/Kuro-Lyrics-Android.apk dist/version.json --target "$GITHUB_SHA" --title "Kuro Lyrics Android" --notes "Versão Android assinada para atualização dentro do aplicativo." --latest=false
-          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shared-model-config
+          path: |
+            app/src/main/assets/scene_labels.json
+            app/src/main/assets/action_model.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.signed == 'true'
+        with:
+          name: Android-release
+          path: |
+            dist/Kuro-Lyrics-Android.apk
+            dist/version.json
+            dist/action-r3d18-*.onnx
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/kuro-signing.p12"
+
+  windows:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Shared-model-config
+          path: app/src/main/assets
+      - name: Test shared core, render real MP4 and package Windows x64
+        run: python -X utf8 desktop/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kuro-Lyrics-Windows
+          path: |
+            dist/Kuro-Lyrics-Windows.zip
+            dist/windows.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [build, windows]
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/android'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-release
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kuro-Lyrics-Windows
+          path: dist
+      - name: Verify paired versions and SHA-256
+        run: |
+          cd dist
+          python - <<'PY'
+          import hashlib, pathlib, json
+          versions=set()
+          for meta, artifact in [('version.json','Kuro-Lyrics-Android.apk'),('windows.json','Kuro-Lyrics-Windows.zip')]:
+              info = json.loads(pathlib.Path(meta).read_text())
+              versions.add(info['versionCode'])
+              with open(artifact,'rb') as f:
+                  assert hashlib.file_digest(f,'sha256').hexdigest()==info['sha256']
+              assert pathlib.Path(artifact).stat().st_size==info['size']
+          assert len(versions)==1
+          print("Both packages verified:", versions)
+          PY
+      - name: Publish stable download
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/android" --jq .object.sha)" = "$GITHUB_SHA"
+          if ! gh release view android-latest >/dev/null 2>&1; then
+            gh release create android-latest --target "$GITHUB_SHA" --title "Kuro Lyrics · Android + Windows" --latest=false
+          fi
+          gh release upload android-latest dist/action-r3d18-*.onnx --clobber
+          gh release upload android-latest dist/Kuro-Lyrics-Android.apk dist/Kuro-Lyrics-Windows.zip --clobber
+          gh release upload android-latest dist/version.json dist/windows.json --clobber
+          gh release edit android-latest --title "Kuro Lyrics · Android + Windows" --notes "Android: use Atualizar aplicativo. Windows x64: extraia o ZIP inteiro e abra Kuro Lyrics.exe. A primeira leitura de mídia no PC requer internet."
+          gh release view android-latest --json assets --jq '.assets[] | [.name,.size] | @tsv'

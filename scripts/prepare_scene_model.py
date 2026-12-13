@@ -66,5 +66,5 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out.min()>=0 and out.max()<=1
     asset=pathlib.Path("app/src/main/assets")
     asset.mkdir(parents=True,exist_ok=True)
-    (asset/"scene_labels.json").write_text(json.dumps({"input":inp.name,"size":h,"outputs":len(rows),"groups":groups},ensure_ascii=False),encoding="utf-8")
+    (asset/"scene_labels.json").write_text(json.dumps({"url":BASE+"model.onnx","sha256":SHA,"input":inp.name,"size":h,"outputs":len(rows),"groups":groups},ensure_ascii=False),encoding="utf-8")
     print("WD ConvNext v3 inference and category mapping validated:",h,len(rows),len(groups))
