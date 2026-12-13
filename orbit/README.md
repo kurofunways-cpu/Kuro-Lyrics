@@ -51,3 +51,11 @@ O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou envia
 O código está na pasta `orbit` da branch `kuro-orbit`. Abra essa pasta no Android Studio ou use JDK 17, SDK 35 e Gradle 8.11.1. Na pasta, execute `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` para gerar uma versão de desenvolvimento. O APK de desenvolvimento usa uma assinatura diferente.
 
 A automação do GitHub executa testes e compilação e confere o hash, o alinhamento e a assinatura do APK distribuído. A assinatura de distribuição é própria do Orbit. Nenhuma chave privada está no repositório. A licença MIT da API Shizuku é incluída no APK.
+
+## Áudio por aplicativo (experimental, código-fonte)
+
+A opção **Áudio por aplicativo** na tela inicial e no painel flutuante consulta as saídas expostas pelo Android, a rota de mídia/vídeo e a permissão de roteamento reportada pelo Shizuku. É um diagnóstico, não um roteador. Preferências por pacote ficam em armazenamento local separado e podem ser apagadas. Não são aplicadas ao som. Não foram adicionadas permissões nem modificadas as operações de parada.
+
+Para testar: conecte a SmartCast, abra a opção e atualize o diagnóstico. Compare antes/depois de conectar a TV. A presença de uma saída ou da permissão MODIFY_AUDIO_ROUTING não prova que o fabricante permite separar o áudio de dois apps. O botão de transmissão do Android é global; a transmissão própria do YouTube é a alternativa se a TV for compatível. Não se usa setCommunicationDevice para mídia, nem captura de áudio para simular roteamento.
+
+Próximo passo técnico: confirmar as rotas reais do dispositivo e os privilégios, avaliar AudioPolicy/AudioMix por UID com registro e limpeza seguros e verificar a separação simultânea YouTube/TV e jogo/celular em aparelho real. Referência: https://android.googlesource.com/platform/frameworks/base/+/HEAD/media/java/android/media/audiopolicy/AudioPolicy.java . O APK de distribuição existente permanece inalterado nesta etapa.

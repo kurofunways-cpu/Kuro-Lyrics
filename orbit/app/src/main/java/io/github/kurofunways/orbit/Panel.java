@@ -96,6 +96,8 @@ final class Panel extends FrameLayout {
         u.grow(bottom, feedback);
         bottom.addView(u.button("Configurar", MINT, CARD, v -> launch(new Intent(c, MainActivity.class))));
         card.addView(bottom);
+        card.addView(u.button("Áudio por aplicativo · experimental", LILAC, CARD,
+                v -> launch(new Intent(c, AudioActivity.class))), FILL, WRAP);
         addView(card, new FrameLayout.LayoutParams(Math.min(u.dp(410), size.x - u.dp(24)),
                 Math.min(u.dp(550), size.y - u.dp(40)), Gravity.CENTER));
         setFocusableInTouchMode(true);

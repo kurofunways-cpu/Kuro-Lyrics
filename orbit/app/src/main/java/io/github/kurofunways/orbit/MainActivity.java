@@ -226,6 +226,9 @@ public final class MainActivity extends Activity {
                     }
                 });
         u.line(list);
+        item(list, "Áudio por aplicativo", "Diagnóstico e preferências experimentais", "Abrir  ›", false,
+                v -> open(new Intent(this, AudioActivity.class)));
+        u.line(list);
         timingOption(list, "clock", "Tempo na bolha", "Duração da sessão atual");
         u.line(list);
         timingOption(list, "reminders", "Avisos de tempo", "A cada 20 minutos de uso");
