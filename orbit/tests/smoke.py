@@ -85,11 +85,13 @@ def test():
     shell("wm", "dismiss-keyguard")
     with tempfile.TemporaryDirectory() as work:
         build_fixture(Path(work))
-    sp.run(["adb", "install", BASE / "Kuro-Orbit.apk"], check=True)
+    sp.run(["adb", "install", BASE / (os.environ.get("ORBIT_TEST_APK") or "Kuro-Orbit.apk")], check=True)
     for op in ["SYSTEM_ALERT_WINDOW", "GET_USAGE_STATS"]:
         shell("appops", "set", PACKAGE, op, "allow")
     shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
     shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    if os.environ.get("ORBIT_TEST_APK"):
+        view("Atualizar app")
     view("Ativar bolha", click=True)
     view("Desativar bolha")
     shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
@@ -116,6 +118,8 @@ def test():
     print(shell(starter), flush=True)
     time.sleep(3)
     shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    if os.environ.get("ORBIT_TEST_APK"):
+        shell("input", "swipe", "360", "1150", "360", "600", "350")
     view("Autorizar", click=True)
     view("Allow all the time", click=True)
     view("Autorizada")

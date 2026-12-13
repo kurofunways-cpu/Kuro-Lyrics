@@ -118,7 +118,7 @@ final class OrbitUpdater {
         message("Baixando atualização…");
         new Thread(() -> {
             File dir = new File(activity.getCacheDir(), "updates");
-            File tmp = new File(dir, "pending.tmp"), apk = new File(dir, "orbit.apk");
+            File tmp = new File(dir, "pending.apk"), apk = new File(dir, "orbit.apk");
             try {
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Pasta indisponível");
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
