@@ -63,3 +63,60 @@ jobs:
           target: default
           disable-animations: true
           script: python3 "$GITHUB_WORKSPACE/orbit/tests/smoke.py"
+  publish-orbit:
+    if: github.ref == 'refs/heads/orbit-audio-experimental'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: orbit-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Assinar e publicar somente com chave configurada
+        env:
+          ORBIT_KEYSTORE_B64: ${{ secrets.ORBIT_KEYSTORE_B64 }}
+          ORBIT_STORE_PASSWORD: ${{ secrets.ORBIT_STORE_PASSWORD }}
+          ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
+          ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ORBIT_KEYSTORE_B64" || -z "$ORBIT_STORE_PASSWORD" || -z "$ORBIT_KEY_ALIAS" || -z "$ORBIT_KEY_PASSWORD" ]]; then
+            echo "::warning::Publicação automática desativada: configure os quatro secrets de assinatura do Orbit."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/orbit-signing.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ORBIT_KEYSTORE_B64" | base64 -d > "$key"
+          chmod 600 "$key"
+          cd orbit
+          gradle --no-daemon :app:assembleRelease
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          code=$(sed -nE 's/^[[:space:]]*versionCode ([0-9]+).*/\1/p' app/build.gradle)
+          version=$(sed -nE "s/^[[:space:]]*versionName '([^']+)'.*/\1/p" app/build.gradle)
+          apk="Kuro-Orbit-$code.apk"
+          "$sdk/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$sdk/apksigner" sign --ks "$key" --ks-key-alias "$ORBIT_KEY_ALIAS" --ks-pass env:ORBIT_STORE_PASSWORD --key-pass env:ORBIT_KEY_PASSWORD --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$sdk/apksigner" verify --verbose "$apk"
+          "$sdk/aapt" dump badging "$apk" | grep -F "package: name='io.github.kurofunways.orbit' versionCode='$code'"
+          hash=$(sha256sum "$apk" | cut -d' ' -f1)
+          jq -n --argjson versionCode "$code" --arg versionName "$version" --arg sha256 "$hash" '{versionCode:$versionCode,versionName:$versionName,sha256:$sha256}' > orbit-version.json
+          if gh release view orbit-latest >/dev/null 2>&1; then
+            old=$(gh release download orbit-latest -p orbit-version.json -O - | jq -r '.versionCode')
+            if (( old >= code )); then echo "Versão já publicada."; exit 0; fi
+            gh release upload orbit-latest "$apk"
+            gh release upload orbit-latest orbit-version.json --clobber
+          else
+            gh release create orbit-latest "$apk" orbit-version.json --target "$GITHUB_SHA" --title "Kuro Orbit" --notes "Versão experimental do Orbit. Instale apenas com assinatura compatível." --prerelease --latest=false
+          fi

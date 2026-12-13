@@ -77,7 +77,7 @@ public final class AudioActivity extends Activity {
             MediaRouter router = getSystemService(MediaRouter.class);
             if (router != null) {
                 MediaRouter.RouteInfo route = router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO);
-                if (route != null && !route.isDefault())
+                if (route != null && route != router.getDefaultRoute())
                     return "Saída atual · " + route.getName();
             }
         } catch (RuntimeException ignored) {}

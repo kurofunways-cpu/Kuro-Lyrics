@@ -177,6 +177,9 @@ public final class MainActivity extends Activity {
         badge.setBackground(u.shape(active ? 0xff16312e : CARD, 30));
         heading.addView(badge);
         page.addView(heading);
+        u.gap(page, 8);
+        page.addView(u.button("Atualizar app · " + BuildConfig.VERSION_NAME, LILAC, CARD,
+                v -> new OrbitUpdater(this).check()));
         u.gap(page, 16);
         LinearLayout hero = u.column();
         hero.setGravity(Gravity.CENTER_HORIZONTAL);

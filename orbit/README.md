@@ -46,7 +46,7 @@ Com o **Shizuku** autorizado e o **Acesso ao uso** liberado, **Manter fechados**
 
 ## Dados e compilação
 
-O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou enviar avisos, o Orbit consulta mudanças de app a cada 2,5 segundos enquanto a bolha estiver ativa com a tela desbloqueada. Com apps monitorados, o serviço também verifica os processos em intervalos de 2,5 a 8 segundos, sem acordar o aparelho. O processamento é local. O aplicativo não pede permissão de internet. Armazena preferências da bolha, sem gravar o histórico ou os nomes dos apps.
+O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou enviar avisos, o Orbit consulta mudanças de app a cada 2,5 segundos enquanto a bolha estiver ativa com a tela desbloqueada. Com apps monitorados, o serviço também verifica os processos em intervalos de 2,5 a 8 segundos, sem acordar o aparelho. O processamento é local. O aplicativo pede internet apenas para consultar e baixar atualizações quando o usuário toca em Atualizar app. Armazena preferências da bolha, sem gravar o histórico ou os nomes dos apps.
 
 O código está na pasta `orbit` da branch `kuro-orbit`. Abra essa pasta no Android Studio ou use JDK 17, SDK 35 e Gradle 8.11.1. Na pasta, execute `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` para gerar uma versão de desenvolvimento. O APK de desenvolvimento usa uma assinatura diferente.
 
@@ -60,3 +60,9 @@ O Android aceitar a política não confirma que o áudio chegou ao destino: test
 
 O APK assinado da versão 1.2 permanece inalterado. A compilação de desenvolvimento usa assinatura diferente. Referência AOSP: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/media/java/android/media/AudioManager.java .
 
+
+## Atualizar pelo aplicativo (1.5+)
+
+Na tela inicial, toque em **Atualizar app**. O Orbit consulta exclusivamente a release orbit-latest, baixa o APK versionado por HTTPS, verifica SHA-256, pacote, versão e assinatura igual à instalada e abre o instalador do Android. A instalação requer confirmação e, na primeira vez, autorização de fontes desconhecidas. Não instala em silêncio.
+
+A publicação ocorre somente após os testes do workflow e exige a chave de distribuição original (ou uma nova chave para migração única). Configure em Settings > Secrets and variables > Actions: ORBIT_KEYSTORE_B64 (arquivo de keystore em base64), ORBIT_STORE_PASSWORD, ORBIT_KEY_ALIAS e ORBIT_KEY_PASSWORD. Nunca publique a chave no Git. APKs debug de runners diferentes não são uma cadeia de atualização confiável. Sem esses secrets, o workflow não publica release assinada e o botão informa que não há versão publicada. A versão debug continua disponível como artefato para testes.
