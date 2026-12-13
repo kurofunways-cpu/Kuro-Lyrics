@@ -25,7 +25,7 @@ final class Bridge implements ServiceConnection {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean bound;
     private boolean closed;
-    IOrbit remote;
+    volatile IOrbit remote;
 
     private final Shizuku.OnBinderReceivedListener received = this::connect;
     private final Shizuku.OnBinderDeadListener lost = this::disconnect;

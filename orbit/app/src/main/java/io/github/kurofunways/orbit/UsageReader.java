@@ -76,6 +76,10 @@ final class UsageReader {
         }
     }
 
+    void stopped(String pkg, long time) {
+        sessions.stopped(pkg, time);
+    }
+
     void screenOff(long time) {
         sessions.interrupt(time);
         lastEvent = Math.max(time, lastEvent);

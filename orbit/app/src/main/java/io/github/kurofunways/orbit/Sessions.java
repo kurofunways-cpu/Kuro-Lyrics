@@ -59,6 +59,11 @@ final class Sessions {
         current = paused = null;
     }
 
+    void stopped(String pkg, long time) {
+        if (current != null && current.pkg.equals(pkg) && current.last <= time) interrupt(time);
+        if (paused != null && paused.pkg.equals(pkg)) paused = null;
+    }
+
     void prune(long now) {
         latest.values().removeIf(e -> !e.active() && e.end <= now - DAY);
     }

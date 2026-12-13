@@ -39,8 +39,9 @@ final class Apps {
             direct = live && block == null;
             reason = live ? block : null;
             last = session == null ? 0 : session.last;
-            activeSince = session != null && session.active() ? session.start : 0;
-            subtitle = session == null ? "Na memória"
+            boolean stopped = !live && (info.flags & ApplicationInfo.FLAG_STOPPED) != 0;
+            activeSince = !stopped && session != null && session.active() ? session.start : 0;
+            subtitle = stopped ? "Parado · só no histórico" : session == null ? "Na memória"
                     : activeSince != 0 ? "Em uso" : "Última sessão · " + Sessions.durationText(session.duration(now));
         }
     }
@@ -77,15 +78,6 @@ final class Apps {
         String[] owners = c.getPackageManager().getPackagesForUid(info.uid);
         if (owners != null && owners.length > 1) return "Processo compartilhado";
         return null;
-    }
-
-    static boolean stop(Context c, IOrbit remote, Row row) {
-        if (remote == null || !row.direct || !Bridge.granted()) return false;
-        try {
-            ApplicationInfo info = c.getPackageManager().getApplicationInfo(row.pkg, 0);
-            return info.uid == row.uid && restriction(info, c, protectedApps(c)) == null
-                    && remote.stopApp(row.pkg, row.uid);
-        } catch (Exception e) { return false; }
     }
 
     static Apps load(Context c, IOrbit remote, UsageReader reader) {

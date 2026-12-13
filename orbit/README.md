@@ -1,10 +1,10 @@
-# Kuro Orbit 1.1
+# Kuro Orbit 1.2
 
 [**Baixar o APK para Android 8 ou superior**](https://github.com/kurofunways-cpu/Kuro-Lyrics/raw/refs/heads/kuro-orbit/orbit/Kuro-Orbit.apk) · [SHA-256](Kuro-Orbit.apk.sha256)
 
 O Orbit instala um app independente do Kuro Lyrics. Toque na bolha para ver seus apps e arraste para mudar a posição. Toque no nome de um app para voltar a ele. Feche o painel com **×** ou toque fora dele.
 
-Se você já usa a versão 1.0, instale o APK por cima dela. A versão 1.1 usa a mesma assinatura.
+Instale a atualização sobre a versão 1.0 ou 1.1. A versão 1.2 usa a mesma assinatura.
 
 ## Começar
 
@@ -27,16 +27,26 @@ Instale o [Shizuku](https://shizuku.rikka.app/download/) e siga o [guia de inici
 
 No Orbit, toque em **Parada direta → Autorizar**. Com o Shizuku 13 ou superior ativo e autorizado, o botão **Parar** tenta encerrar o app selecionado imediatamente. Salve seu trabalho antes de tocar. Forçar a parada pode interromper música, downloads e notificações. Para revogar a autorização, use a lista de apps autorizados no Shizuku.
 
+## Manter fechados
+
+Com o **Shizuku** autorizado e o **Acesso ao uso** liberado, **Manter fechados** vem ativado. Toque em **Parar** ao lado do app desejado. O Orbit verifica se o processo sumiu e se o Android registrou a parada. Se o processo voltar em segundo plano, o Orbit confere duas vezes, consulta o estado atual do app e tenta pará-lo de novo. A detecção pode levar alguns segundos. Funciona com o painel fechado enquanto a bolha estiver ativa.
+
+- A lista de monitoramento só inclui apps que você mandou parar no Orbit. Pode interromper notificações, música, alarmes e downloads desses apps.
+- Abrir o app na tela encerra o monitoramento dele. O Orbit respeita uma nova abertura em primeiro plano mesmo quando ela veio de outro aplicativo.
+- Toque em **Liberar** no painel para encerrar o monitoramento de todos, sem abrir os apps. Você também pode desativar **Manter fechados** na tela inicial.
+- Cada toque em **Parar** permite até três novas tentativas por até 24 horas. O acompanhamento termina se a bolha parar ou as permissões forem perdidas. O Orbit mantém os nomes em memória apenas durante a execução. Não desativa pacotes nem altera a inicialização do sistema.
+- Se o Android não permitir verificar o processo ou não reconhecer o estado, a parada automática é interrompida. Alguns fabricantes podem reiniciar serviços ou suspender o Orbit. A parada feita manualmente em **Ajustes** não inicia o monitoramento.
+
 ## O que aparece no painel
 
 - **Na memória** mostra apps com ícone de inicialização no perfil atual cujo UID tem processo no Android. Inclui processos em cache. Um processo pode estar ocioso e o Android pode reiniciá-lo. Apps com UID compartilhado podem aparecer juntos. O Orbit recusa a parada direta se não consegue identificar um único app.
-- **Recentes** mostra apps que foram para o primeiro plano nas últimas 24 horas, mesmo que já tenham sido fechados. É a alternativa quando não há acesso à lista de processos.
+- **Recentes** mostra apps que foram para o primeiro plano nas últimas 24 horas, mesmo que já tenham sido fechados. A indicação **Parado · só no histórico** aparece quando o Android informa que o pacote está parado. É a alternativa quando não há acesso à lista de processos.
 - O botão **Parar** também funciona para apps comuns pré-instalados com identificador próprio. Componentes essenciais, tela inicial, teclado e telefone padrão, administradores e serviços de acessibilidade ativos continuam com **Ajustes**. O painel indica o motivo. Se o Android não confirmar a parada, tente **Ajustes**. Orbit e Shizuku ficam fora da lista.
 - A bolha usa um serviço em primeiro plano. O Android pode ocultar sobreposições em telas protegidas. O fabricante pode restringir o reinício em segundo plano. Desativar a bolha também desativa seu retorno automático até a próxima ativação.
 
 ## Dados e compilação
 
-O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou enviar avisos, o Orbit consulta mudanças de app a cada 2,5 segundos enquanto a bolha estiver ativa com a tela desbloqueada. O processamento é local. O aplicativo não pede permissão de internet. Armazena preferências da bolha, sem gravar o histórico ou os nomes dos apps.
+O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou enviar avisos, o Orbit consulta mudanças de app a cada 2,5 segundos enquanto a bolha estiver ativa com a tela desbloqueada. Com apps monitorados, o serviço também verifica os processos em intervalos de 2,5 a 8 segundos, sem acordar o aparelho. O processamento é local. O aplicativo não pede permissão de internet. Armazena preferências da bolha, sem gravar o histórico ou os nomes dos apps.
 
 O código está na pasta `orbit` da branch `kuro-orbit`. Abra essa pasta no Android Studio ou use JDK 17, SDK 35 e Gradle 8.11.1. Na pasta, execute `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` para gerar uma versão de desenvolvimento. O APK de desenvolvimento usa uma assinatura diferente.
 

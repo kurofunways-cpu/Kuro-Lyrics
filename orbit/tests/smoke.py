@@ -5,6 +5,7 @@ import re
 import subprocess as sp
 import tempfile
 import time
+import zipfile
 import xml.etree.ElementTree as ET
 
 BASE = Path(__file__).resolve().parents[1]
@@ -63,6 +64,13 @@ def build_fixture(path):
     key = path / "temporary.p12"
     sp.run([TOOLS / "aapt2", "link", "-I", SDK / "platforms/android-35/android.jar",
             "--manifest", BASE / "tests/AndroidManifest.xml", "-o", apk], check=True)
+    platform = SDK / "platforms/android-35/android.jar"
+    sp.run(["javac", "-source", "8", "-target", "8", "-classpath", platform, "-d", path,
+            BASE / "tests/ReturnService.java"], check=True)
+    sp.run([TOOLS / "d8", "--min-api", "26", "--lib", platform, "--output", path,
+            path / "dev/test/orbitfixture/ReturnService.class"], check=True)
+    with zipfile.ZipFile(apk, "a") as out:
+        out.write(path / "classes.dex", "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
     sp.run(["keytool", "-genkeypair", "-keystore", key, "-storepass", "android",
             "-alias", "fixture", "-dname", "CN=Disposable", "-keyalg", "RSA"], check=True)
     sp.run([TOOLS / "apksigner", "sign", "--ks", key, "--ks-pass", "pass:android",
@@ -123,6 +131,30 @@ def test():
     print("Parada confirmada pelo Android. Orbit continua em execução.", flush=True)
     view("Fechar painel", click=True)
 
+    # Boot the fixture's service without starting its activity, with the HUD closed.
+    shell("am", "start-foreground-service", "--include-stopped-packages", "-n", DEMO + "/.ReturnService")
+    time.sleep(1)
+    assert shell("pidof", DEMO)
+    uid = shell("pm", "list", "packages", "-U", DEMO).split("uid:")[-1].strip()
+    print("Retorno em segundo plano", shell("cmd", "activity", "get-uid-state", uid), flush=True)
+    deadline = time.monotonic() + 24
+    while time.monotonic() < deadline and shell("pidof " + DEMO + " || true"):
+        time.sleep(1)
+    assert not shell("pidof " + DEMO + " || true")
+    assert "stopped=true" in shell("dumpsys", "package", DEMO)
+    print("Retorno encerrado automaticamente com painel fechado.", flush=True)
+
+    # A deliberate launch cancels monitoring, including after the user switches away.
+    shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
+    pid = shell("pidof", DEMO)
+    assert pid
+    time.sleep(12)
+    assert shell("pidof", DEMO) == pid
+    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    time.sleep(12)
+    assert "stopped=false" in shell("dumpsys", "package", DEMO)
+    print("Reabertura manual preservada.", flush=True)
+
     # AOSP ships the clock as a launcher app in the system image.
     clock = "com.android.deskclock"
     assert "package:" + clock in shell("pm", "list", "packages", "-s", clock)
@@ -137,6 +169,9 @@ def test():
     assert "stopped=true" in shell("dumpsys", "package", clock)
     assert shell("pidof", PACKAGE)
     print("Parada do app pré-instalado confirmada.", flush=True)
+    view("1 app monitorado", click=True)
+    view("Fechar painel", click=True)
+    print("Monitoramento cancelado pelo painel.", flush=True)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import android.os.*;
 import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import static android.view.WindowManager.LayoutParams.*;
 import static io.github.kurofunways.orbit.Ui.*;
@@ -18,7 +18,7 @@ public final class OrbitService extends Service {
     static volatile boolean running;
     private static final String STOP = "io.github.kurofunways.orbit.STOP";
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final Point screen = new Point();
     private WindowManager wm;
     private SharedPreferences prefs;
@@ -27,12 +27,14 @@ public final class OrbitService extends Service {
     private FrameLayout bubble;
     private Chronometer clock;
     private UsageReader reader;
+    private StopMonitor monitor;
     private long clockStart;
     private int generation;
     private boolean reading;
     private final Runnable tick = this::pollTime;
     private final SharedPreferences.OnSharedPreferenceChangeListener options = (p, key) -> {
         if ("clock".equals(key) || "reminders".equals(key)) restartClock();
+        if ("keepClosed".equals(key) && !p.getBoolean("keepClosed", true)) monitor.clear();
     };
     private WindowManager.LayoutParams position;
     private Panel panel;
@@ -62,8 +64,12 @@ public final class OrbitService extends Service {
         wm = getSystemService(WindowManager.class);
         u = new Ui(this);
         prefs = Startup.prefs(this);
-        bridge = new Bridge(this, () -> { if (panel != null) panel.refresh(); });
+        bridge = new Bridge(this, () -> {
+            if (bridge.remote == null) monitor.clear();
+            if (panel != null) panel.refresh();
+        });
         reader = new UsageReader(this);
+        monitor = new StopMonitor(this, reader, bridge, worker);
         prefs.registerOnSharedPreferenceChangeListener(options);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
@@ -260,7 +266,7 @@ public final class OrbitService extends Service {
         if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
         try {
             bridge.connect();
-            panel = new Panel(this, u, screen, bridge, reader, worker, this::collapse);
+            panel = new Panel(this, u, screen, bridge, reader, monitor, worker, this::collapse);
             WindowManager.LayoutParams p = new WindowManager.LayoutParams(FILL, FILL,
                     TYPE_APPLICATION_OVERLAY, (BuildConfig.DEBUG ? 0 : FLAG_SECURE) | FLAG_ALT_FOCUSABLE_IM, PixelFormat.TRANSLUCENT);
             p.gravity = Gravity.CENTER;
@@ -298,8 +304,9 @@ public final class OrbitService extends Service {
         prefs.edit().putBoolean("running", false).apply();
         collapse();
         remove(bubble);
-        bridge.close();
+        monitor.clear();
         worker.shutdownNow();
+        bridge.close();
         if (watching) getSystemService(AppOpsManager.class).stopWatchingMode(overlay);
         unregisterReceiver(screenEvents);
         ui.removeCallbacksAndMessages(null);

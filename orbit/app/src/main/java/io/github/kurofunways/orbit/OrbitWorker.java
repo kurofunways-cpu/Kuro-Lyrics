@@ -61,14 +61,18 @@ public final class OrbitWorker extends IOrbit.Stub {
         return Policy.processes(read("/system/bin/ps", "-A", "-o", "UID"), user);
     }
 
-    @Override public synchronized boolean stopApp(String pkg, int uid) {
+    @Override public synchronized boolean stopApp(String pkg, int uid, boolean backgroundOnly) {
         int client = caller();
         int user = client / Policy.RANGE;
         if (!Policy.target(pkg, uid, client, BuildConfig.APPLICATION_ID)
                 || !Policy.unique(installedApps(user), pkg, uid)
                 || Arrays.binarySearch(processUids(), uid) < 0) return false;
+        // Recheck immediately before a retry, even if the usage log is delayed.
+        if (backgroundOnly && !RestartRule.background(read(CMD, "activity", "get-uid-state",
+                String.valueOf(uid)))) return false;
         String output = read(CMD, "activity", "force-stop", "--user", String.valueOf(user), pkg);
-        return output.trim().isEmpty() && Arrays.binarySearch(processUids(), uid) < 0;
+        // Only acknowledges the request. StopMonitor verifies the result separately.
+        return output.trim().isEmpty();
     }
 
     @Override public void destroy() { System.exit(0); }

@@ -213,6 +213,19 @@ public final class MainActivity extends Activity {
         item(list, "Parada direta", "Usa o Shizuku para fechar apps", direct ? "Autorizada" :
                 Bridge.online() ? "Autorizar  ›" : "Configurar  ›", direct, this::shizuku);
         u.line(list);
+        boolean keepClosed = prefs.getBoolean("keepClosed", true);
+        item(list, "Manter fechados", !direct ? "Requer a parada direta" : !usage
+                ? "Requer acesso ao uso" : "Repete a parada se o app voltar em segundo plano",
+                !direct ? "Configurar  ›" : !usage ? "Permitir  ›" : keepClosed ? "Ativado" : "Desativado",
+                direct && usage && keepClosed, v -> {
+                    if (!direct) shizuku(v);
+                    else if (!usage) permission(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+                    else {
+                        prefs.edit().putBoolean("keepClosed", !keepClosed).apply();
+                        render();
+                    }
+                });
+        u.line(list);
         timingOption(list, "clock", "Tempo na bolha", "Duração da sessão atual");
         u.line(list);
         timingOption(list, "reminders", "Avisos de tempo", "A cada 20 minutos de uso");
@@ -222,7 +235,7 @@ public final class MainActivity extends Activity {
                 boot, v -> { prefs.edit().putBoolean("boot", !boot).apply(); render(); });
         page.addView(list, FILL, WRAP);
         u.gap(page, 15);
-        page.addView(u.text(direct ? "Parar pode descartar alterações não salvas. O painel indica quando um app precisa ser gerenciado nos ajustes do Android."
+        page.addView(u.text(direct ? "Parar pode interromper avisos e descartar alterações. Com Manter fechados, o Orbit tenta até 3 vezes por até 24 h. Abra o app para liberá-lo."
                 : "Sem Shizuku, toque em Ajustes ao lado do app e escolha Forçar parada no Android.", 13, MUTED, false));
         setContentView(scroll);
     }

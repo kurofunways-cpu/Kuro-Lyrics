@@ -17,6 +17,8 @@ final class Panel extends FrameLayout {
     private final Ui u;
     private final Bridge bridge;
     private final UsageReader usageReader;
+    private final StopMonitor monitor;
+    private final TextView releaseAll;
     private final Runnable dismiss;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker;
@@ -30,11 +32,13 @@ final class Panel extends FrameLayout {
     private int revision;
     private long feedbackUntil;
 
-    Panel(Context c, Ui uiKit, Point size, Bridge link, UsageReader reader, ExecutorService executor, Runnable collapse) {
+    Panel(Context c, Ui uiKit, Point size, Bridge link, UsageReader reader,
+          StopMonitor monitor, ExecutorService executor, Runnable collapse) {
         super(c);
         u = uiKit;
         bridge = link;
         usageReader = reader;
+        this.monitor = monitor;
         worker = executor;
         dismiss = collapse;
         setBackgroundColor(0x9a03050d);
@@ -57,6 +61,13 @@ final class Panel extends FrameLayout {
         card.addView(top);
         description = u.text("Consultando o Android…", 13, MUTED, false);
         card.addView(description);
+        releaseAll = u.button("", MINT, 0xff19322e, v -> {
+            monitor.clear();
+            updateWatching();
+            refresh();
+        });
+        updateWatching();
+        card.addView(releaseAll, FILL, WRAP);
         u.gap(card, 10);
         u.line(card);
         FrameLayout body = new FrameLayout(c);
@@ -143,11 +154,14 @@ final class Panel extends FrameLayout {
                     return;
                 }
                 data = result;
+                updateWatching();
                 title.setText(data.live ? "Na memória" : "Recentes");
-                description.setText(data.live ? (data.usage ? "Inclui apps em cache. Parar pode descartar dados não salvos."
+                description.setText(data.live ? (data.usage ? (Startup.prefs(getContext()).getBoolean("keepClosed", true)
+                        ? "Parar também fecha retornos em segundo plano. Pode interromper avisos."
+                        : "Inclui apps em cache. Parar pode descartar dados não salvos.")
                         : "Ative Acesso ao uso em Configurar para ver o tempo na tela.")
                         : data.error ? "Falha na leitura direta. Confira o Shizuku."
-                        : "Uso nas últimas 24 h. Alguns apps já podem estar fechados.");
+                        : "Histórico de 24 h. Estar nesta lista não significa que o app está aberto.");
                 empty.setText(data.error ? "Confira as permissões em Configurar."
                         : data.live ? "Nenhum outro app encontrado na memória."
                         : data.usage ? "Abra outro app para vê-lo aqui."
@@ -157,6 +171,12 @@ final class Panel extends FrameLayout {
                 schedule(5000);
             });
         });
+    }
+
+    private void updateWatching() {
+        int n = monitor.count();
+        releaseAll.setVisibility(n == 0 ? GONE : VISIBLE);
+        if (n > 0) releaseAll.setText(getResources().getQuantityString(R.plurals.watching, n, n));
     }
 
     private void showCount() {
@@ -177,15 +197,22 @@ final class Panel extends FrameLayout {
         adapter.notifyDataSetChanged();
         IOrbit remote = bridge.remote;
         worker.execute(() -> {
-            boolean ok = Apps.stop(getContext(), remote, row);
+            StopMonitor.Result result = monitor.stop(remote, row);
             ui.post(() -> {
                 if (closed) return;
                 pending = null;
                 feedbackUntil = SystemClock.elapsedRealtime() + 3200;
-                if (ok) data.rows.remove(row);
-                else unconfirmed = row.pkg;
-                feedback.setText(ok ? getResources().getString(R.string.stopped, row.name)
-                        : getResources().getString(R.string.stop_failed));
+                if (result == StopMonitor.Result.STOPPED || result == StopMonitor.Result.ABSENT) {
+                    data.rows.remove(row);
+                    int message = result == StopMonitor.Result.STOPPED ? R.string.stopped : R.string.no_process;
+                    feedback.setText(getResources().getString(message, row.name));
+                } else if (result == StopMonitor.Result.CHECKING) {
+                    feedback.setText(R.string.checking_return);
+                } else {
+                    unconfirmed = row.pkg;
+                    feedback.setText(R.string.stop_failed);
+                }
+                updateWatching();
                 ui.postDelayed(() -> { if (!closed && pending == null && SystemClock.elapsedRealtime() >= feedbackUntil) showCount(); }, 3200);
                 adapter.notifyDataSetChanged();
                 refresh();
@@ -225,6 +252,10 @@ final class Panel extends FrameLayout {
             } else {
                 labels.addView(u.text(app.subtitle, 12, MUTED, false));
             }
+            if (data.live && app.activeSince == 0 && monitor.watching(app.pkg)) {
+                u.gap(labels, 2);
+                labels.addView(u.text("Verificando retorno…", 11, LILAC, false));
+            }
             if (app.reason != null) {
                 u.gap(labels, 2);
                 labels.addView(u.text(app.reason, 11, LILAC, false));
@@ -232,7 +263,11 @@ final class Panel extends FrameLayout {
             u.grow(launch, labels);
             launch.setMinimumHeight(u.dp(48));
             launch.setContentDescription("Abrir " + app.name + ", " + app.subtitle);
-            launch.setOnClickListener(v -> launch(getContext().getPackageManager().getLaunchIntentForPackage(app.pkg)));
+            launch.setOnClickListener(v -> {
+                if (pending != null) return;
+                monitor.release(app.pkg);
+                launch(getContext().getPackageManager().getLaunchIntentForPackage(app.pkg));
+            });
             u.grow(row, launch);
             u.gap(row, 6);
             boolean direct = app.direct && !app.pkg.equals(unconfirmed);
