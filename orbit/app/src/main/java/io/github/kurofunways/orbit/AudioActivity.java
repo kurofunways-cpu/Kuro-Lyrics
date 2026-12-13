@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.media.AudioDeviceInfo;
@@ -22,23 +21,23 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
 import java.util.Map;
 import rikka.shizuku.Shizuku;
 import static io.github.kurofunways.orbit.Ui.*;
 
-// Read-only hardware/permission probe. Preferences are NOT active audio routes.
+// Explicitly applied, temporary per-UID render policies.
 public final class AudioActivity extends Activity {
-    private static final String[] IDS = {"default", "phone", "tv", "bluetooth"};
-    private static final String[] LABELS = {"Padrão do Android", "Alto-falante do celular", "TV / SmartCast", "Bluetooth"};
+
     private static final String ROUTING_PERMISSION = "android.permission.MODIFY_AUDIO_ROUTING";
     private Ui u;
-    private SharedPreferences prefs;
+    private final Map<String, AudioDeviceInfo> choices = new HashMap<>();
+    private boolean submitting;
     private int revision;
 
     @Override protected void onResume() {
         super.onResume();
         u = new Ui(this);
-        prefs = getSharedPreferences("audio_preferences", MODE_PRIVATE);
         render();
     }
 
@@ -51,20 +50,79 @@ public final class AudioActivity extends Activity {
         }
     }
 
-    private static int selected(String value) {
-        for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(value)) return i;
-        return 0;
+    private List<AudioDeviceInfo> outputs() {
+        List<AudioDeviceInfo> found = new ArrayList<>();
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (audio == null) return found;
+        for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
+            if (AudioRoutes.supported(d)) found.add(d);
+        return found;
+    }
+
+    private static String label(AudioDeviceInfo d) {
+        return d.getProductName() + " · tipo " + d.getType() + " · ID " + d.getId();
     }
 
     private void choose(String pkg, String name) {
+        if (submitting) return;
+        List<AudioDeviceInfo> devices = outputs();
+        String[] labels = new String[devices.size() + 1];
+        labels[0] = "Padrão do Android";
+        int selected = 0;
+        for (int i = 0; i < devices.size(); i++) {
+            labels[i + 1] = label(devices.get(i));
+            AudioDeviceInfo old = choices.get(pkg);
+            if (old != null && old.getId() == devices.get(i).getId()) selected = i + 1;
+        }
         new AlertDialog.Builder(this).setTitle(name + " · saída desejada")
-                .setSingleChoiceItems(LABELS, selected(prefs.getString(pkg, "default")), (dialog, index) -> {
-                    if (index == 0) prefs.edit().remove(pkg).apply();
-                    else prefs.edit().putString(pkg, IDS[index]).apply();
+                .setSingleChoiceItems(labels, selected, (dialog, index) -> {
+                    if (index == 0) choices.remove(pkg);
+                    else choices.put(pkg, devices.get(index - 1));
                     dialog.dismiss();
                     render();
                 })
                 .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void submit(boolean reset) {
+        if (submitting) return;
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(this, "Requer Android 11 ou superior.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        int n = choices.size();
+        if (!reset && (n == 0 || n > 32)) {
+            Toast.makeText(this, "Escolha de 1 a 32 apps ou use Restaurar padrão.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] pkgs = reset ? null : new String[n];
+        int[] uids = reset ? null : new int[n], ids = reset ? null : new int[n], types = reset ? null : new int[n];
+        String[] addresses = reset ? null : new String[n];
+        if (!reset) {
+            int i = 0;
+            try {
+                for (Map.Entry<String, AudioDeviceInfo> choice : choices.entrySet()) {
+                    AudioDeviceInfo d = choice.getValue();
+                    pkgs[i] = choice.getKey();
+                    uids[i] = getPackageManager().getApplicationInfo(pkgs[i], 0).uid;
+                    ids[i] = d.getId();
+                    types[i] = d.getType();
+                    addresses[i] = d.getAddress();
+                    i++;
+                }
+            } catch (PackageManager.NameNotFoundException e) {
+                Toast.makeText(this, "Um app foi removido. Reabra esta tela.", Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+        submitting = true;
+        render();
+        OrbitService.submitAudio(pkgs, uids, ids, types, addresses, result -> {
+            submitting = false;
+            if (isFinishing() || isDestroyed()) return;
+            Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+            render();
+        });
     }
 
     private void render() {
@@ -85,7 +143,7 @@ public final class AudioActivity extends Activity {
         u.gap(page, 14);
         page.addView(u.text("Áudio por aplicativo", 23, WHITE, true));
         u.gap(page, 8);
-        page.addView(u.text("Experimental · somente diagnóstico e preferências. O Orbit ainda não altera a saída real dos apps.", 14, LILAC, true));
+        page.addView(u.text("Experimental · tenta registrar rotas reais pelo Shizuku. A compatibilidade depende do Android e da saída. Ative a bolha antes de aplicar.", 14, LILAC, true));
         u.gap(page, 16);
         page.addView(u.text("Saídas identificadas", 18, WHITE, true));
         TextView diagnostic = u.text("Consultando o Android…", 13, MUTED, false);
@@ -110,7 +168,14 @@ public final class AudioActivity extends Activity {
         u.gap(page, 8);
         page.addView(u.text("Se a TV aceitar a transmissão nativa do YouTube, use o botão Transmitir no próprio YouTube, sem espelhar a tela inteira. O Orbit não controla essa sessão.", 13, MUTED, false));
         u.gap(page, 20);
-        page.addView(u.text("Preferências por app (não aplicadas)", 18, WHITE, true));
+        page.addView(u.text("Saída por app · sessão temporária", 18, WHITE, true));
+        u.gap(page, 8);
+        page.addView(u.text(OrbitService.audioStatus, 13, LILAC, true));
+        page.addView(u.button(submitting ? "Aguarde a operação…" : "Aplicar saídas selecionadas", INK, MINT, v -> submit(false)));
+        u.gap(page, 6);
+        page.addView(u.button("Restaurar áudio padrão", WHITE, CARD, v -> submit(true)));
+        u.gap(page, 8);
+        page.addView(u.text("Somente saídas físicas/IP identificadas são selecionáveis. SmartCast virtual pode não funcionar. As escolhas não são reaplicadas após reiniciar.", 13, MUTED, false));
         u.gap(page, 8);
         Map<String, String> apps = new LinkedHashMap<>();
         PackageManager pm = getPackageManager();
@@ -130,15 +195,16 @@ public final class AudioActivity extends Activity {
             LinearLayout row = u.row(), labels = u.column();
             u.pad(row, 12, 10);
             labels.addView(u.text(name, 15, WHITE, true));
-            labels.addView(u.text(LABELS[selected(prefs.getString(pkg, "default"))] + " · preferência", 12, MUTED, false));
+            labels.addView(u.text((choices.containsKey(pkg) ? label(choices.get(pkg)) : "Padrão do Android") + " · escolha", 12, MUTED, false));
             u.grow(row, labels);
             row.addView(u.button("Escolher", LILAC, CARD, v -> choose(pkg, name)));
             page.addView(row, FILL, WRAP);
             u.line(page);
         }
         u.gap(page, 12);
-        page.addView(u.button("Limpar preferências", WHITE, CARD, v -> {
-            prefs.edit().clear().apply();
+        page.addView(u.button("Limpar escolhas (não altera política ativa)", WHITE, CARD, v -> {
+            if (submitting) return;
+            choices.clear();
             render();
         }));
         setContentView(scroll);

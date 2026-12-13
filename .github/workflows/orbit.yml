@@ -1,7 +1,7 @@
 name: Kuro Orbit • Android
 on:
   push:
-    branches: [kuro-orbit]
+    branches: [kuro-orbit, orbit-audio-experimental]
     paths:
       - 'orbit/**'
       - '.github/workflows/orbit.yml'
@@ -26,7 +26,13 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Compilar e executar testes
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/orbit-audio-experimental'
+        with:
+          name: Kuro-Orbit-audio-debug
+          path: orbit/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Validar pacote para instalação
         run: |
           set -euo pipefail

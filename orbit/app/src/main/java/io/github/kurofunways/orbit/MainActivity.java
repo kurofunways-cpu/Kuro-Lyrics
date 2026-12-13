@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
                     }
                 });
         u.line(list);
-        item(list, "Áudio por aplicativo", "Diagnóstico e preferências experimentais", "Abrir  ›", false,
+        item(list, "Áudio por aplicativo", "Roteamento experimental pelo Shizuku", "Abrir  ›", false,
                 v -> open(new Intent(this, AudioActivity.class)));
         u.line(list);
         timingOption(list, "clock", "Tempo na bolha", "Duração da sessão atual");

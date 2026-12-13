@@ -9,10 +9,11 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 // Shizuku starts this binder in a separate, non-daemon process. It accepts
-// only two fixed operations, never an arbitrary command or a profile ID.
+// only fixed operations, never an arbitrary command or a profile ID.
 public final class OrbitWorker extends IOrbit.Stub {
     private static final String CMD = "/system/bin/cmd";
     private int owner = -1;
+    private final AudioRoutes audio = new AudioRoutes();
 
     public OrbitWorker() {}
 
@@ -73,6 +74,33 @@ public final class OrbitWorker extends IOrbit.Stub {
         String output = read(CMD, "activity", "force-stop", "--user", String.valueOf(user), pkg);
         // Only acknowledges the request. StopMonitor verifies the result separately.
         return output.trim().isEmpty();
+    }
+
+    @Override public synchronized String applyAudioRoutes(String[] packages, int[] uids,
+            int[] ids, int[] types, String[] addresses) {
+        int client = caller();
+        if (packages == null || uids == null || ids == null || types == null || addresses == null
+                || packages.length == 0 || packages.length > 32 || packages.length != uids.length
+                || packages.length != ids.length || packages.length != types.length
+                || packages.length != addresses.length) return "Seleção inválida.";
+        Map<String, Integer> installed = installedApps(client / Policy.RANGE);
+        java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        for (int i = 0; i < packages.length; i++) {
+            if (!Policy.target(packages[i], uids[i], client, BuildConfig.APPLICATION_ID)
+                    || !Policy.unique(installed, packages[i], uids[i]) || !seen.add(uids[i])
+                    || ids[i] <= 0 || addresses[i] == null || addresses[i].length() > 512)
+                return "App ou saída inválida; UID compartilhado e apps essenciais não são aceitos.";
+        }
+        long identity = Binder.clearCallingIdentity();
+        try { return audio.apply(uids, ids, types, addresses); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public synchronized boolean clearAudioRoutes() {
+        caller();
+        long identity = Binder.clearCallingIdentity();
+        try { return audio.clear(); }
+        finally { Binder.restoreCallingIdentity(identity); }
     }
 
     @Override public void destroy() { System.exit(0); }
