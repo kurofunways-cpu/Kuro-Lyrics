@@ -17,7 +17,9 @@ import static io.github.kurofunways.orbit.Ui.*;
 public final class OrbitService extends Service {
     static volatile boolean running;
     private static OrbitService instance;
-    static String audioStatus = "Nenhuma política solicitada.";
+    static String audioStatus = "Nenhuma alteração solicitada.";
+    // Main-thread-only session selections; not persisted across restarts.
+    static final java.util.Map<String, android.media.AudioDeviceInfo> audioChoices = new java.util.HashMap<>();
     private final android.media.AudioDeviceCallback audioDevices = new android.media.AudioDeviceCallback() {
         @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] removed) {
             for (android.media.AudioDeviceInfo d : removed) {
@@ -69,7 +71,10 @@ public final class OrbitService extends Service {
             current.ui.post(() -> {
                 if (instance != current || !running) return;
                 current.audioBusy = false;
-                if (reset) current.audioRequested = false;
+                if (reset) {
+                    current.audioRequested = false;
+                    audioChoices.clear();
+                }
                 audioStatus = current.bridge.remote == remote ? message : "Shizuku desconectado; sessão encerrada.";
                 if (done != null) done.accept(audioStatus);
                 if (current.resetPending) {
@@ -131,6 +136,7 @@ public final class OrbitService extends Service {
             if (bridge.remote == null) {
                 monitor.clear();
                 audioRequested = false;
+                audioChoices.clear();
                 audioStatus = "Shizuku desconectado; sessão encerrada.";
             }
             if (panel != null) panel.refresh();
@@ -138,7 +144,8 @@ public final class OrbitService extends Service {
         reader = new UsageReader(this);
         monitor = new StopMonitor(this, reader, bridge, worker);
         instance = this;
-        audioStatus = "Nenhuma política solicitada.";
+        audioChoices.clear();
+        audioStatus = "Nenhuma alteração solicitada.";
         try {
             android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
             if (audio != null) {
@@ -375,6 +382,7 @@ public final class OrbitService extends Service {
     @Override public void onDestroy() {
         running = false;
         instance = null;
+        audioChoices.clear();
         audioStatus = "Sessão encerrada.";
         if (audioWatching) {
             try { getSystemService(android.media.AudioManager.class).unregisterAudioDeviceCallback(audioDevices); }
