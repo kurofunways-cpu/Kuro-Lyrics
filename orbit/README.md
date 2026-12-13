@@ -46,8 +46,27 @@ Com o **Shizuku** autorizado e o **Acesso ao uso** liberado, **Manter fechados**
 
 ## Dados e compilação
 
-O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou enviar avisos, o Orbit consulta mudanças de app a cada 2,5 segundos enquanto a bolha estiver ativa com a tela desbloqueada. Com apps monitorados, o serviço também verifica os processos em intervalos de 2,5 a 8 segundos, sem acordar o aparelho. O processamento é local. O aplicativo não pede permissão de internet. Armazena preferências da bolha, sem gravar o histórico ou os nomes dos apps.
+O painel atualiza a lista a cada cinco segundos. Para exibir o contador ou enviar avisos, o Orbit consulta mudanças de app a cada 2,5 segundos enquanto a bolha estiver ativa com a tela desbloqueada. Com apps monitorados, o serviço também verifica os processos em intervalos de 2,5 a 8 segundos, sem acordar o aparelho. O processamento é local. O aplicativo pede internet apenas para consultar e baixar atualizações quando o usuário toca em Atualizar app. Armazena preferências da bolha, sem gravar o histórico ou os nomes dos apps.
 
 O código está na pasta `orbit` da branch `kuro-orbit`. Abra essa pasta no Android Studio ou use JDK 17, SDK 35 e Gradle 8.11.1. Na pasta, execute `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` para gerar uma versão de desenvolvimento. O APK de desenvolvimento usa uma assinatura diferente.
 
 A automação do GitHub executa testes e compilação e confere o hash, o alinhamento e a assinatura do APK distribuído. A assinatura de distribuição é própria do Orbit. Nenhuma chave privada está no repositório. A licença MIT da API Shizuku é incluída no APK.
+
+## Áudio por aplicativo (experimental, código-fonte)
+
+Ative a bolha, autorize o Shizuku, conecte o dispositivo e abra **Áudio por aplicativo**. Toque na saída ao lado de um app e escolha **Áudio do celular**, outro dispositivo identificado ou **Saída atual**. A troca é solicitada imediatamente, sem botão de aplicar. Se a TV estiver apenas na rota de mídia, deixe o YouTube na saída atual e selecione o alto-falante para o jogo. O nome da TV não significa que ela é um destino AudioPolicy selecionável. O serviço Shizuku tenta registrar uma política de reprodução AudioPolicy com regras de UID e saída física/IP; não captura áudio nem altera foco. Android 11+; APIs internas podem ser bloqueadas pela ROM e a permissão MODIFY_AUDIO_ROUTING é privilegiada. O UID deve pertencer exclusivamente ao app no perfil atual.
+
+O Android aceitar a política não confirma que o áudio chegou ao destino: teste com YouTube e jogo simultâneos. SmartCast pode usar um remote submix virtual incompatível com ROUTE_FLAG_RENDER; nesse caso use o Cast nativo do YouTube se disponível. Não selecione um dispositivo que não corresponda ao destino. A tela lista somente saídas elegíveis para a tentativa; o diagnóstico fica em uma opção avançada. Use **Restaurar todos os apps** para remover a política, ou desative a bolha (o processo Shizuku não é daemon). Quando uma saída é desconectada, o serviço tenta remover a política. Se a limpeza falhar, desative a bolha. Não há aplicação automática após reiniciar nem garantias para Bluetooth LE ou espelhamento de tela. O foco de áudio continua sob controle dos apps/Android.
+
+O APK assinado da versão 1.2 permanece inalterado. A compilação de desenvolvimento usa assinatura diferente. Referência AOSP: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android11-release/media/java/android/media/AudioManager.java .
+
+
+## Atualizar pelo aplicativo (1.5+)
+
+Na tela inicial, toque em **Atualizar app**. O Orbit consulta exclusivamente a release orbit-latest, baixa o APK versionado por HTTPS, verifica SHA-256, pacote, versão e assinatura igual à instalada e abre o instalador do Android. A instalação requer confirmação e, na primeira vez, autorização de fontes desconhecidas. Não instala em silêncio.
+
+A publicação ocorre somente após os testes do workflow e exige a chave de distribuição original (ou uma nova chave para migração única). Configure em Settings > Secrets and variables > Actions: ORBIT_KEYSTORE_B64 (arquivo de keystore em base64), ORBIT_STORE_PASSWORD, ORBIT_KEY_ALIAS e ORBIT_KEY_PASSWORD. Nunca publique a chave no Git. APKs debug de runners diferentes não são uma cadeia de atualização confiável. Sem esses secrets, o workflow não publica release assinada e o botão informa que não há versão publicada. A versão debug continua disponível como artefato para testes.
+
+### Diagnóstico de SmartCast (1.6)
+
+No RedMagic NX769J com Android 16, a Toshiba foi informada como rota de mídia/vídeo, mas não apareceu como dispositivo de saída independente. O teste real relatado pelo usuário manteve o áudio na TV. A versão 1.6 explicita o papel de reprodução na política e acrescenta **Verificar saída do áudio**, que consulta apenas os UIDs selecionados via Shizuku, sem gravar áudio. A interface marca as escolhas como pedidos, não como sucesso. A verificação pode não ter dados ou não refletir redirecionamentos do fabricante. Reinicie a reprodução depois de escolher a saída; se ainda falhar, encerre o espelhamento e use o Cast próprio do YouTube, se compatível. Não há confirmação de que o SmartCast permita separar áudio por app.

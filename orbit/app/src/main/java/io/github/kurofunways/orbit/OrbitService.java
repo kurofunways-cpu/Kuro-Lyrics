@@ -16,6 +16,96 @@ import static io.github.kurofunways.orbit.Ui.*;
 
 public final class OrbitService extends Service {
     static volatile boolean running;
+    private static OrbitService instance;
+    static String audioStatus = "Nenhuma alteração solicitada.";
+    // Main-thread-only session selections; not persisted across restarts.
+    static final java.util.Map<String, android.media.AudioDeviceInfo> audioChoices = new java.util.HashMap<>();
+    private final android.media.AudioDeviceCallback audioDevices = new android.media.AudioDeviceCallback() {
+        @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] removed) {
+            for (android.media.AudioDeviceInfo d : removed) {
+                if (d.isSink() && audioRequested) {
+                    submitAudio(null, null, null, null, null, null);
+                    break;
+                }
+            }
+        }
+    };
+    private boolean audioRequested, audioBusy, audioWatching, resetPending;
+
+    // Called on the main thread. Keep policy alive with the bubble's existing
+    // Shizuku process; a process death also removes its binder-owned policy.
+    static void submitAudio(String[] packages, int[] uids, int[] ids, int[] types,
+            String[] addresses, java.util.function.Consumer<String> done) {
+        OrbitService current = instance;
+        if (current == null || !running || !Bridge.granted()) {
+            if (done != null) done.accept("Ative a bolha e autorize o Shizuku primeiro.");
+            return;
+        }
+        current.bridge.connect();
+        IOrbit remote = current.bridge.remote;
+        if (remote == null) {
+            if (done != null) done.accept("Conexão Shizuku iniciada. Tente novamente.");
+            return;
+        }
+        if (current.audioBusy) {
+            if (packages == null && done == null) current.resetPending = true;
+            else if (done != null) done.accept("Uma operação de áudio já está em andamento.");
+            return;
+        }
+        current.audioBusy = true;
+        if (packages != null) current.audioRequested = true;
+        current.worker.execute(() -> {
+            String result;
+            boolean cleared = false;
+            try {
+                if (packages == null) {
+                    cleared = remote.clearAudioRoutes();
+                    result = cleared ? "Política removida; saída padrão do Android."
+                            : "Falha ao restaurar; desative a bolha.";
+                } else result = remote.applyAudioRoutes(packages, uids, ids, types, addresses);
+            } catch (Exception e) {
+                result = "Falha no serviço de áudio. Desative a bolha se necessário.";
+            }
+            final String message = result;
+            final boolean reset = cleared;
+            current.ui.post(() -> {
+                if (instance != current || !running) return;
+                current.audioBusy = false;
+                if (reset) {
+                    current.audioRequested = false;
+                    audioChoices.clear();
+                }
+                audioStatus = current.bridge.remote == remote ? message : "Shizuku desconectado; sessão encerrada.";
+                if (done != null) done.accept(audioStatus);
+                if (current.resetPending) {
+                    current.resetPending = false;
+                    submitAudio(null, null, null, null, null, null);
+                }
+            });
+        });
+    }
+    static void verifyAudio(java.util.function.Consumer<String> done) {
+        OrbitService current = instance;
+        if (current == null || !running || !Bridge.granted()) {
+            done.accept("Ative a bolha e autorize o Shizuku.");
+            return;
+        }
+        current.bridge.connect();
+        IOrbit remote = current.bridge.remote;
+        if (remote == null || current.audioBusy) {
+            done.accept("Serviço ocupado ou conectando. Tente novamente.");
+            return;
+        }
+        current.worker.execute(() -> {
+            String result;
+            try { result = remote.verifyAudioRoutes(); }
+            catch (Exception e) { result = "Verificação indisponível."; }
+            final String message = result;
+            current.ui.post(() -> done.accept(instance == current && current.bridge.remote == remote
+                    ? message : "Sessão encerrada."));
+        });
+    }
+
     private static final String STOP = "io.github.kurofunways.orbit.STOP";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
@@ -65,11 +155,26 @@ public final class OrbitService extends Service {
         u = new Ui(this);
         prefs = Startup.prefs(this);
         bridge = new Bridge(this, () -> {
-            if (bridge.remote == null) monitor.clear();
+            if (bridge.remote == null) {
+                monitor.clear();
+                audioRequested = false;
+                audioChoices.clear();
+                audioStatus = "Shizuku desconectado; sessão encerrada.";
+            }
             if (panel != null) panel.refresh();
         });
         reader = new UsageReader(this);
         monitor = new StopMonitor(this, reader, bridge, worker);
+        instance = this;
+        audioChoices.clear();
+        audioStatus = "Nenhuma alteração solicitada.";
+        try {
+            android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+            if (audio != null) {
+                audio.registerAudioDeviceCallback(audioDevices, ui);
+                audioWatching = true;
+            }
+        } catch (RuntimeException ignored) { /* device probe optional */ }
         prefs.registerOnSharedPreferenceChangeListener(options);
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
@@ -298,6 +403,13 @@ public final class OrbitService extends Service {
     }
     @Override public void onDestroy() {
         running = false;
+        instance = null;
+        audioChoices.clear();
+        audioStatus = "Sessão encerrada.";
+        if (audioWatching) {
+            try { getSystemService(android.media.AudioManager.class).unregisterAudioDeviceCallback(audioDevices); }
+            catch (RuntimeException ignored) {}
+        }
         generation++;
         prefs.unregisterOnSharedPreferenceChangeListener(options);
         clearClock();
