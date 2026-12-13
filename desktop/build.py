@@ -59,7 +59,7 @@ def java():
     run("javac","-encoding","UTF-8","-cp",cp,"-d",classes,
         *(SHARED / f"{c}.java" for c in CODE), *Path("desktop/src").glob("*.java"))
     run("jar","--create","--file",INPUT/"kuro.jar","--main-class",PKG+".Studio","-C",classes,".")
-    cp += os.pathsep+str(classes)
+    cp += os.pathsep+str(INPUT/"kuro.jar")
     sources = [*Path("tests").glob("*.java"), *Path("desktop/tests").glob("*.java")]
     run("javac","-encoding","UTF-8","-cp",cp,"-d",tests,*sources)
     for src in sources:
