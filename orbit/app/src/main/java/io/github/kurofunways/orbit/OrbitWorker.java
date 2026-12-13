@@ -96,6 +96,13 @@ public final class OrbitWorker extends IOrbit.Stub {
         finally { Binder.restoreCallingIdentity(identity); }
     }
 
+    @Override public synchronized String verifyAudioRoutes() {
+        caller();
+        long identity = Binder.clearCallingIdentity();
+        try { return audio.verify(); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
     @Override public synchronized boolean clearAudioRoutes() {
         caller();
         long identity = Binder.clearCallingIdentity();

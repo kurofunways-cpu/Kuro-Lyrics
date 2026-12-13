@@ -174,9 +174,15 @@ public final class AudioActivity extends Activity {
         header.addView(u.button("Voltar", LILAC, CARD, v -> finish()));
         page.addView(header);
         u.gap(page, 10);
-        page.addView(u.text("Toque na saída ao lado de um app para trocar.", 14, MUTED, false));
+        page.addView(u.text("Toque na saída ao lado de um app para solicitar a troca.", 14, MUTED, false));
         u.gap(page, 6);
         page.addView(u.text(defaultLabel(), 14, MINT, true));
+        if (defaultLabel().startsWith("Saída atual ·") && outputs().stream().allMatch(
+                d -> d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)) {
+            page.addView(u.text("SmartCast pode redirecionar todo o áudio. Se a troca não funcionar, encerre o espelhamento e use Transmitir no YouTube.", 12, MUTED, false));
+            page.addView(u.button("Abrir YouTube", LILAC, CARD,
+                    v -> open(getPackageManager().getLaunchIntentForPackage("com.google.android.youtube"))));
+        }
         if (!OrbitService.running || !Bridge.granted()) {
             u.gap(page, 8);
             page.addView(u.button("Ativar bolha / Shizuku", INK, MINT,
@@ -221,6 +227,22 @@ public final class AudioActivity extends Activity {
         u.gap(page, 12);
         page.addView(u.button("Restaurar todos os apps", WHITE, CARD, v -> submit(new HashMap<>())));
         u.gap(page, 8);
+        page.addView(u.button("Verificar saída do áudio", LILAC, CARD, v -> {
+            OrbitService.verifyAudio(result -> {
+                if (isFinishing() || isDestroyed()) return;
+                StringBuilder names = new StringBuilder();
+                for (String pkg : choices.keySet()) {
+                    try {
+                        android.content.pm.ApplicationInfo app = getPackageManager().getApplicationInfo(pkg, 0);
+                        names.append("\n").append(app.loadLabel(getPackageManager())).append(" = UID ").append(app.uid);
+                    } catch (PackageManager.NameNotFoundException ignored) {}
+                }
+                new AlertDialog.Builder(this).setTitle("Saída reportada")
+                        .setMessage(result + names + "\nSe não mudou, reinicie a reprodução do app e teste novamente. Não é necessário fechar à força.")
+                        .setPositiveButton("Fechar", null).show();
+            });
+        }));
+        u.gap(page, 8);
         page.addView(u.button("Diagnóstico avançado", MUTED, CARD, v -> {
             TextView detail = u.text("Consultando…", 13, WHITE, false);
             u.pad(detail, 16, 16);
@@ -253,7 +275,7 @@ public final class AudioActivity extends Activity {
             u.pad(row, 6, 8);
             u.grow(row, u.text(name, 15, WHITE, true));
             AudioDeviceInfo choice = choices.get(pkg);
-            TextView button = u.button(choice == null ? "Saída atual" : label(choice),
+            TextView button = u.button(choice == null ? "Saída atual" : label(choice) + " (pedido)",
                     choice == null ? LILAC : INK, choice == null ? CARD : MINT, v -> choose(pkg, name));
             button.setMaxWidth(u.dp(180));
             button.setEnabled(!submitting);
@@ -287,6 +309,7 @@ public final class AudioActivity extends Activity {
             }
         } catch (RuntimeException e) { out.append("\nRotas de mídia indisponíveis."); }
         out.append("\nA TV pode não aparecer nessas APIs do fabricante.");
+        out.append("\nÚltimo pedido: ").append(OrbitService.audioStatus);
         try {
             if (!Bridge.granted()) out.append("\nShizuku: não autorizado ou desconectado.");
             else {

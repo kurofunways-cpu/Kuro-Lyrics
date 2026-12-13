@@ -84,6 +84,28 @@ public final class OrbitService extends Service {
             });
         });
     }
+    static void verifyAudio(java.util.function.Consumer<String> done) {
+        OrbitService current = instance;
+        if (current == null || !running || !Bridge.granted()) {
+            done.accept("Ative a bolha e autorize o Shizuku.");
+            return;
+        }
+        current.bridge.connect();
+        IOrbit remote = current.bridge.remote;
+        if (remote == null || current.audioBusy) {
+            done.accept("Serviço ocupado ou conectando. Tente novamente.");
+            return;
+        }
+        current.worker.execute(() -> {
+            String result;
+            try { result = remote.verifyAudioRoutes(); }
+            catch (Exception e) { result = "Verificação indisponível."; }
+            final String message = result;
+            current.ui.post(() -> done.accept(instance == current && current.bridge.remote == remote
+                    ? message : "Sessão encerrada."));
+        });
+    }
+
     private static final String STOP = "io.github.kurofunways.orbit.STOP";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
