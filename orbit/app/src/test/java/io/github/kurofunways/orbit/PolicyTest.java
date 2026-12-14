@@ -48,6 +48,10 @@ public class PolicyTest {
     @Test public void acceptsBundledAppsButKeepsCoreComponentsProtected() {
         assertTrue(allows("com.android.deskclock", 10087));
         assertTrue(allows("com.google.android.youtube", 10111));
+        assertTrue(allows("com.google.android.apps.photos", 10111));
+        assertTrue(allows("com.android.vending", 10111));
+        assertTrue(allows("com.google.android.googlequicksearchbox", 10111));
+        assertFalse(allows("com.google.android.gms", 10111));
         assertFalse(allows("com.android.systemui", 10111));
         assertFalse(allows("com.android.settings", 10111));
         assertFalse(allows("com.android.permissioncontroller", 10111));

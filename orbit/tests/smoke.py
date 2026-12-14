@@ -119,6 +119,16 @@ def test():
     view("Autorizar", click=True)
     view("Allow all the time", click=True)
     view("Autorizada")
+
+    # A service is running, but the activity is still in the past.
+    shell("am", "start-foreground-service", "-n", DEMO + "/.ReturnService")
+    time.sleep(2)
+    open_panel()
+    view("Na memória")
+    view("Abrir Teste Orbit, Serviço ativo, Última sessão · ")
+    view("Fechar painel", click=True)
+    print("O painel distingue serviço ativo de sessão anterior.", flush=True)
+
     shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")
     assert shell("pidof", DEMO)
     open_panel()
@@ -132,17 +142,19 @@ def test():
     view("Fechar painel", click=True)
 
     # Boot the fixture's service without starting its activity, with the HUD closed.
-    shell("am", "start-foreground-service", "--include-stopped-packages", "-n", DEMO + "/.ReturnService")
-    time.sleep(1)
-    assert shell("pidof", DEMO)
-    uid = shell("pm", "list", "packages", "-U", DEMO).split("uid:")[-1].strip()
-    print("Retorno em segundo plano", shell("cmd", "activity", "get-uid-state", uid), flush=True)
-    deadline = time.monotonic() + 24
-    while time.monotonic() < deadline and shell("pidof " + DEMO + " || true"):
+    for delay in (0, 15):
+        time.sleep(delay)
+        shell("am", "start-foreground-service", "--include-stopped-packages", "-n", DEMO + "/.ReturnService")
         time.sleep(1)
-    assert not shell("pidof " + DEMO + " || true")
-    assert "stopped=true" in shell("dumpsys", "package", DEMO)
-    print("Retorno encerrado automaticamente com painel fechado.", flush=True)
+        assert shell("pidof", DEMO)
+        uid = shell("pm", "list", "packages", "-U", DEMO).split("uid:")[-1].strip()
+        print("Retorno em segundo plano", shell("cmd", "activity", "get-uid-state", uid), flush=True)
+        deadline = time.monotonic() + 24
+        while time.monotonic() < deadline and shell("pidof " + DEMO + " || true"):
+            time.sleep(1)
+        assert not shell("pidof " + DEMO + " || true")
+        assert "stopped=true" in shell("dumpsys", "package", DEMO)
+        print("Retorno encerrado automaticamente com painel fechado.", flush=True)
 
     # A deliberate launch cancels monitoring, including after the user switches away.
     shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")

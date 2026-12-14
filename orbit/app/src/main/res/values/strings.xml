@@ -8,7 +8,7 @@
         <item quantity="other">%1$d apps  ·  %2$s</item>
     </plurals>
     <string name="no_process">%1$s está sem processo.</string>
-    <string name="checking_return">Processo detectado. Verificando…</string>
+    <string name="still_present">O processo ainda está na memória.</string>
     <string name="restart_limit">%1$s voltou após 3 tentativas. Confira os ajustes do app.</string>
     <plurals name="watching">
         <item quantity="one">%1$d app monitorado · Liberar</item>

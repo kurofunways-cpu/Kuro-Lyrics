@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
 import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.telecom.TelecomManager;
 import java.text.Collator;
@@ -30,6 +31,7 @@ final class Apps {
         final int uid;
         final boolean direct;
         final long last, activeSince;
+        ProcessState state = ProcessState.OTHER;
 
         Row(ApplicationInfo info, PackageManager pm, boolean live, String block, Sessions.Entry session, long now) {
             pkg = info.packageName;
@@ -41,7 +43,7 @@ final class Apps {
             last = session == null ? 0 : session.last;
             boolean stopped = !live && (info.flags & ApplicationInfo.FLAG_STOPPED) != 0;
             activeSince = !stopped && session != null && session.active() ? session.start : 0;
-            subtitle = stopped ? "Parado · só no histórico" : session == null ? "Na memória"
+            subtitle = stopped ? "Parado · só no histórico" : session == null ? ""
                     : activeSince != 0 ? "Em uso" : "Última sessão · " + Sessions.durationText(session.duration(now));
         }
     }
@@ -80,7 +82,12 @@ final class Apps {
         return null;
     }
 
-    static Apps load(Context c, IOrbit remote, UsageReader reader) {
+    static ProcessState state(IOrbit remote, int uid) {
+        try { return ProcessState.valueOf(remote.processState(uid)); }
+        catch (Exception unavailable) { return ProcessState.UNKNOWN; }
+    }
+
+    static Apps load(Context c, IOrbit remote, UsageReader reader, int first, int visible) {
         Apps result = new Apps();
         int[] uids = null;
         if (remote != null && Bridge.granted()) {
@@ -113,6 +120,16 @@ final class Apps {
                 .thenComparing(r -> !r.direct)
                 .thenComparing(Comparator.comparingLong((Row r) -> r.last).reversed())
                 .thenComparing(r -> r.name, order));
+        // Only query states for the visible part of the list. Never make a slow
+        // device run a package-by-package scan before showing the panel.
+        if (result.live) {
+            long deadline = SystemClock.elapsedRealtime() + 700;
+            int end = Math.min(result.rows.size(), first + Math.max(8, visible + 1));
+            for (int i = first; i < end && SystemClock.elapsedRealtime() < deadline; i++) {
+                Row row = result.rows.get(i);
+                row.state = state(remote, row.uid);
+            }
+        }
         return result;
     }
 }

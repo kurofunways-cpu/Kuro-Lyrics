@@ -77,7 +77,10 @@ final class Panel extends FrameLayout {
         list.setDividerHeight(1);
         list.setAdapter(adapter);
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
-            @Override public void onScrollStateChanged(AbsListView v, int state) { moving = state != SCROLL_STATE_IDLE; }
+            @Override public void onScrollStateChanged(AbsListView v, int state) {
+                moving = state != SCROLL_STATE_IDLE;
+                if (!moving && data.live) schedule(150);
+            }
             @Override public void onScroll(AbsListView v, int first, int count, int total) {}
         });
         body.addView(list, FILL, FILL);
@@ -141,9 +144,11 @@ final class Panel extends FrameLayout {
         bridge.connect();
         IOrbit remote = bridge.remote;
         int version = revision;
+        int first = Math.max(0, list.getFirstVisiblePosition());
+        int visible = list.getChildCount();
         worker.execute(() -> {
             Apps loaded;
-            try { loaded = Apps.load(getContext(), remote, usageReader); }
+            try { loaded = Apps.load(getContext(), remote, usageReader, first, visible); }
             catch (RuntimeException e) { loaded = new Apps(); loaded.error = true; }
             Apps result = loaded;
             ui.post(() -> {
@@ -157,7 +162,7 @@ final class Panel extends FrameLayout {
                 updateWatching();
                 title.setText(data.live ? "Na memória" : "Recentes");
                 description.setText(data.live ? (data.usage ? (Startup.prefs(getContext()).getBoolean("keepClosed", true)
-                        ? "Parar também fecha retornos em segundo plano. Pode interromper avisos."
+                        ? "Em cache, o app pode estar ocioso. Parar pode interromper avisos."
                         : "Inclui apps em cache. Parar pode descartar dados não salvos.")
                         : "Ative Acesso ao uso em Configurar para ver o tempo na tela.")
                         : data.error ? "Falha na leitura direta. Confira o Shizuku."
@@ -206,8 +211,8 @@ final class Panel extends FrameLayout {
                     data.rows.remove(row);
                     int message = result == StopMonitor.Result.STOPPED ? R.string.stopped : R.string.no_process;
                     feedback.setText(getResources().getString(message, row.name));
-                } else if (result == StopMonitor.Result.CHECKING) {
-                    feedback.setText(R.string.checking_return);
+                } else if (result == StopMonitor.Result.PRESENT) {
+                    feedback.setText(R.string.still_present);
                 } else {
                     unconfirmed = row.pkg;
                     feedback.setText(R.string.stop_failed);
@@ -240,7 +245,9 @@ final class Panel extends FrameLayout {
             label.setEllipsize(TextUtils.TruncateAt.END);
             labels.addView(label);
             u.gap(labels, 3);
-            if (app.activeSince != 0) {
+            boolean timing = app.activeSince != 0 && app.state != ProcessState.CACHE;
+            String detail = app.subtitle;
+            if (timing) {
                 Chronometer timer = new Chronometer(getContext());
                 timer.setTextSize(13);
                 timer.setTextColor(MINT);
@@ -249,12 +256,22 @@ final class Panel extends FrameLayout {
                 timer.setBase(SystemClock.elapsedRealtime() - Math.max(0, System.currentTimeMillis() - app.activeSince));
                 timer.start();
                 labels.addView(timer);
+            } else if (data.live) {
+                detail = app.state.label;
+                labels.addView(u.text(detail, 12, app.state == ProcessState.CACHE ? MUTED : MINT, false));
+                if (app.activeSince == 0 && !app.subtitle.isEmpty()) {
+                    detail += ", " + app.subtitle;
+                    u.gap(labels, 2);
+                    labels.addView(u.text(app.subtitle, 11, MUTED, false));
+                }
+                String status = monitor.status(app.pkg);
+                if (status != null) {
+                    detail += ", " + status;
+                    u.gap(labels, 2);
+                    labels.addView(u.text(status, 11, LILAC, false));
+                }
             } else {
-                labels.addView(u.text(app.subtitle, 12, MUTED, false));
-            }
-            if (data.live && app.activeSince == 0 && monitor.watching(app.pkg)) {
-                u.gap(labels, 2);
-                labels.addView(u.text("Verificando retorno…", 11, LILAC, false));
+                labels.addView(u.text(detail, 12, MUTED, false));
             }
             if (app.reason != null) {
                 u.gap(labels, 2);
@@ -262,7 +279,7 @@ final class Panel extends FrameLayout {
             }
             u.grow(launch, labels);
             launch.setMinimumHeight(u.dp(48));
-            launch.setContentDescription("Abrir " + app.name + ", " + app.subtitle);
+            launch.setContentDescription("Abrir " + app.name + ", " + detail);
             launch.setOnClickListener(v -> {
                 if (pending != null) return;
                 monitor.release(app.pkg);

@@ -9,7 +9,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 // Shizuku starts this binder in a separate, non-daemon process. It accepts
-// only two fixed operations, never an arbitrary command or a profile ID.
+// only fixed operations, never an arbitrary command or a profile ID.
 public final class OrbitWorker extends IOrbit.Stub {
     private static final String CMD = "/system/bin/cmd";
     private int owner = -1;
@@ -61,6 +61,13 @@ public final class OrbitWorker extends IOrbit.Stub {
         return Policy.processes(read("/system/bin/ps", "-A", "-o", "UID"), user);
     }
 
+    @Override public String processState(int uid) {
+        int user = caller() / Policy.RANGE;
+        if (uid / Policy.RANGE != user || uid % Policy.RANGE < 10000 || uid % Policy.RANGE > 19999)
+            throw new SecurityException();
+        return ProcessState.parse(read(CMD, "activity", "get-uid-state", String.valueOf(uid))).name();
+    }
+
     @Override public synchronized boolean stopApp(String pkg, int uid, boolean backgroundOnly) {
         int client = caller();
         int user = client / Policy.RANGE;
@@ -68,8 +75,7 @@ public final class OrbitWorker extends IOrbit.Stub {
                 || !Policy.unique(installedApps(user), pkg, uid)
                 || Arrays.binarySearch(processUids(), uid) < 0) return false;
         // Recheck immediately before a retry, even if the usage log is delayed.
-        if (backgroundOnly && !RestartRule.background(read(CMD, "activity", "get-uid-state",
-                String.valueOf(uid)))) return false;
+        if (backgroundOnly && !ProcessState.valueOf(processState(uid)).canRetry()) return false;
         String output = read(CMD, "activity", "force-stop", "--user", String.valueOf(user), pkg);
         // Only acknowledges the request. StopMonitor verifies the result separately.
         return output.trim().isEmpty();

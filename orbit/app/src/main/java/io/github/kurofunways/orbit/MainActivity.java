@@ -215,7 +215,7 @@ public final class MainActivity extends Activity {
         u.line(list);
         boolean keepClosed = prefs.getBoolean("keepClosed", true);
         item(list, "Manter fechados", !direct ? "Requer a parada direta" : !usage
-                ? "Requer acesso ao uso" : "Repete a parada se o app voltar em segundo plano",
+                ? "Requer acesso ao uso" : "Tenta parar serviços que voltarem. Ignora o cache.",
                 !direct ? "Configurar  ›" : !usage ? "Permitir  ›" : keepClosed ? "Ativado" : "Desativado",
                 direct && usage && keepClosed, v -> {
                     if (!direct) shizuku(v);

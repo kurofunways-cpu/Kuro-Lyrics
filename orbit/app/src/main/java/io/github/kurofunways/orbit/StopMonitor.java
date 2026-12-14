@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
 // Owned by the bubble, not by an individual panel. All reads and retries are
 // serialized with the HUD's process and usage queries. UI cancellation is immediate.
 final class StopMonitor {
-    enum Result { STOPPED, ABSENT, CHECKING, FAILED }
+    enum Result { STOPPED, ABSENT, PRESENT, FAILED }
 
     private final Context context;
     private final PackageManager pm;
@@ -40,7 +40,12 @@ final class StopMonitor {
     }
 
     int count() { return rules.size(); }
-    boolean watching(String pkg) { return rules.containsKey(pkg); }
+    String status(String pkg) {
+        RestartRule rule = rules.get(pkg);
+        if (rule == null) return null;
+        int n = rule.attempts();
+        return n == 0 ? "Monitorado" : "Monitorado · tentativas " + n + "/" + RestartRule.MAX_ATTEMPTS;
+    }
     void release(String pkg) { rules.remove(pkg); }
     void clear() {
         generation.incrementAndGet();
@@ -80,7 +85,7 @@ final class StopMonitor {
                 if (generation.get() != version) rules.remove(row.pkg, rule);
                 schedule(2500);
             }
-            if (present) return watching(row.pkg) ? Result.CHECKING : Result.FAILED;
+            if (present) return rules.containsKey(row.pkg) ? Result.PRESENT : Result.FAILED;
             return stopped ? Result.STOPPED : Result.ABSENT;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -109,6 +114,10 @@ final class StopMonitor {
                 boolean present = Arrays.binarySearch(uids, rule.uid) >= 0;
                 RestartRule.Decision action = rule.observe(now, SystemClock.elapsedRealtime(),
                         sessions.get(rule.pkg), present);
+                if (action == RestartRule.Decision.INSPECT) {
+                    ProcessState state = Apps.state(remote, rule.uid);
+                    action = rule.inspect(SystemClock.elapsedRealtime(), state);
+                }
                 switch (action) {
                     case RELEASE:
                         rules.remove(rule.pkg, rule);
@@ -128,7 +137,7 @@ final class StopMonitor {
             return;
         }
         boolean confirming = false;
-        for (RestartRule rule : rules.values()) confirming |= rule.checking();
+        for (RestartRule rule : rules.values()) confirming |= rule.checking(SystemClock.elapsedRealtime());
         schedule(confirming ? 2500 : 8000);
     }
 
@@ -143,12 +152,20 @@ final class StopMonitor {
             long now = System.currentTimeMillis();
             Sessions latest = reader.read(now);
             if (latest == null || rule.released(now, SystemClock.elapsedRealtime(), latest.get(rule.pkg))
-                    || bridge.remote != remote || !enabled() || rules.get(rule.pkg) != rule
-                    || !remote.stopApp(rule.pkg, rule.uid, true)) {
+                    || bridge.remote != remote || !enabled() || rules.get(rule.pkg) != rule) {
                 rules.remove(rule.pkg, rule);
-            } else {
-                reader.stopped(rule.pkg, now);
+                return;
             }
+            // The final state guard may refuse if the app changed since inspection.
+            // Acknowledgement alone does not mean the process actually went away.
+            if (remote.stopApp(rule.pkg, rule.uid, true)) {
+                Thread.sleep(450);
+                if (Arrays.binarySearch(remote.processUids(), rule.uid) < 0)
+                    reader.stopped(rule.pkg, now);
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            rules.remove(rule.pkg, rule);
         } catch (Exception e) { rules.remove(rule.pkg, rule); }
     }
 

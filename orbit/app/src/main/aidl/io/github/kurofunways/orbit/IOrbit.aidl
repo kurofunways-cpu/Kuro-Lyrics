@@ -5,4 +5,5 @@ interface IOrbit {
     void destroy() = 16777114;
     int[] processUids() = 1;
     boolean stopApp(String packageName, int expectedUid, boolean backgroundOnly) = 2;
+    String processState(int uid) = 3;
 }
