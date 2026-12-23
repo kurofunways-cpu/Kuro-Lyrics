@@ -1,4 +1,4 @@
-# Kuro Lyrics 0.27 • Android e Windows
+# Kuro Lyrics 0.28 • Android e Windows
 
 Um projeto para os dois dispositivos. A edição anterior do Windows 3.33 é independente.
 
@@ -100,3 +100,6 @@ Selecione a pasta de ZIPs na tela inicial. Ao gerar um MP4 com uma música, esco
 Na exportação de uma música, a pasta selecionada e as subpastas entram automaticamente. O app considera fotos JPG, PNG e WebP e vídeos compatíveis de todos os ZIPs acessíveis. Cada mídia utilizável aparece antes de repetir quando cabe na duração escolhida. Se houver mais arquivos que segundos, escolha cortes rápidos (mínimo 34 ms por cena, pode causar flashes) ou seleção suave (mínimo 1 s por cena). Se a capacidade for menor que a coleção, entra uma seleção. Arquivos corrompidos, sem suporte, acima de 128 MiB ou sem espaço para cache podem ficar de fora. O resumo mostra o uso efetivo.
 
 Use **Analisar ZIPs** antes de gerar para aproveitar os temas reconhecidos pela IA. A montagem cruza palavras dos versos com categorias e tempos já salvos, respeitando correções manuais. Sem análise, alterna os pacotes. A associação por palavras é aproximada. A trilha da música e o relógio da letra continuam independentes dos cortes. Se a origem já é vídeo, a imagem original é preservada.
+
+## 0.28 — tarefas longas continuam fora da tela
+Análise de ZIP, geração e gravação do MP4, importação de música e exclusão de clipe agora rodam com um serviço em primeiro plano, notificação de progresso e CPU mantida ativa. Dá para apagar a tela ou usar outro app enquanto a tarefa roda. O serviço termina junto com a tarefa. Fechar o app pelos recentes ainda cancela a tarefa. Mudar para o tema escuro, dividir a tela ou alterar a fonte não recria mais as telas de análise e geração. Falta de memória em um arquivo pula esse arquivo em vez de descartar o resto. Se o Android encerrar o app no meio de uma tarefa, a próxima abertura informa o motivo registrado pelo sistema (Android 11+). O fabricante ainda pode limitar apps em segundo plano. Sem mudança no Windows.

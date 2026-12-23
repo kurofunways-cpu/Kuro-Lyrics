@@ -187,7 +187,9 @@ public final class ClipActivity extends Activity {
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeFile(media.getPath(),opts);
         opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>2048)opts.inSampleSize*=2;
         opts.inJustDecodeBounds=false;
-        Bitmap bitmap=BitmapFactory.decodeFile(media.getPath(),opts);
+        Bitmap bitmap=null;
+        try{bitmap=BitmapFactory.decodeFile(media.getPath(),opts);}
+        catch(OutOfMemoryError ex){status.setText("Memória insuficiente para abrir a imagem.");return;}
         if(bitmap==null){status.setText("Imagem incompatível");return;}
         ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(bitmap);stage.addView(image,new FrameLayout.LayoutParams(-1,-1));
         status.setText("Deslize para trocar de clipe.");

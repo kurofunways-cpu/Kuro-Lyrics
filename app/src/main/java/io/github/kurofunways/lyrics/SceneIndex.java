@@ -108,7 +108,7 @@ final class SceneIndex {
                     if(report.rows.length()>before)report.scanned++;else report.skipped++;
                 }catch(InterruptedException ex){throw ex;}
                 catch(ai.onnxruntime.OrtException ex){throw ex;}
-                catch(Exception ex){report.skipped++;}
+                catch(Exception|OutOfMemoryError ex){report.skipped++;} // One heavy file must not discard the others.
                 finally{temp.delete();}
                 JSONArray published=new JSONArray();
                 for(int j=before;j<report.rows.length();j++)published.put(report.rows.getJSONObject(j));

@@ -36,6 +36,9 @@ public final class AnalysisActivity extends Activity {
     private final Set<String> knownEntries=new LinkedHashSet<>();
     private ArrayAdapter<JSONObject> cardAdapter;
     private String playbackId;
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private boolean visible,liveDirty,liveQueued;
+    private final Runnable liveRefresh=()->{liveQueued=false;if(visible&&liveDirty&&!isDestroyed())refreshRows();};
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -106,12 +109,17 @@ public final class AnalysisActivity extends Activity {
         catch(Exception ex){throw new IllegalStateException(ex);}
     }
     private static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);f.delete();}
-    private void post(String s){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())status.setText(s);});}
+    private void post(String s){WorkService.update(this,s,-1);runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())status.setText(s);});}
+    // Rebuilding the whole list for every clip is expensive in large ZIPs and useless off screen.
+    private void refreshSoon(){liveDirty=true;if(visible&&!liveQueued){liveQueued=true;ui.postDelayed(liveRefresh,1200);}}
+    @Override protected void onResume(){super.onResume();visible=true;WorkService.dismissReady(this);if(liveDirty)refreshSoon();}
+    @Override protected void onPause(){visible=false;super.onPause();}
     private void begin(boolean deep){
         if(busy){cancelling=true;Thread thread=analysisThread;if(thread!=null)thread.interrupt();start.setEnabled(false);status.setText("Cancelando...");return;}
         if(editing||!deleteQueue.isEmpty())return;
         busy=true;cancelling=false;start.setText("Cancelar análise");deepButton.setEnabled(false);
         final String savedManual=manual.toString();
+        WorkService.askNotifications(this);WorkService.begin(this,this,"Análise de cenas");
         Context context=getApplicationContext();
         task=worker.submit(()->{
             analysisThread=Thread.currentThread();
@@ -143,13 +151,17 @@ public final class AnalysisActivity extends Activity {
                 if(!staged.renameTo(directory)){old.renameTo(directory);throw new IOException("Não foi possível salvar índice");}
                 delete(old);staged=null;
             }catch(InterruptedException ex){failure="Análise cancelada. Resultados anteriores preservados.";}
+            catch(OutOfMemoryError ex){failure="Memória insuficiente. Resultados anteriores preservados. Feche outros aplicativos e tente de novo.";}
             catch(Exception|LinkageError ex){failure=Thread.currentThread().isInterrupted()?"Análise cancelada.":("Falha: "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage()));}
             finally{
                 if(staged!=null)delete(staged);
                 analysisThread=null;
                 Thread.interrupted();
                 final String message=failure;
-                runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()){
+                WorkService.end(this,this);
+                runOnUiThread(()->{
+                    if(!visible&&!isFinishing()&&!isDestroyed())WorkService.ready(this,message==null?"Análise concluída":"Análise encerrada",message==null?"Toque para ver as cenas.":message);
+                    if(!isDestroyed()&&!isFinishing()){
                     busy=false;cancelling=false;liveDirectory=null;load();
                     if(message!=null)status.setText(message);
                     updateControls();drainDeletes();
@@ -191,7 +203,7 @@ public final class AnalysisActivity extends Activity {
             }else next.put(row);
         }
         if(!inserted)appendLive(next,name,result);
-        rows=next;refreshRows();
+        rows=next;refreshSoon();
     }
     private void appendLive(JSONArray next,String name,JSONArray result){
         if(result.length()==0){next.put(placeholder(name,"Sem prévia"));return;}
@@ -218,6 +230,7 @@ public final class AnalysisActivity extends Activity {
         ensureKnownRows("Sem prévia");refreshRows();
     }
     private void refreshRows(){
+        liveDirty=false;
         String selected=currentFilter;
         TreeMap<String,Set<String>> counts=new TreeMap<>();
         Map<String,Map<String,JSONObject>> grouped=groupedRows();
@@ -355,6 +368,9 @@ public final class AnalysisActivity extends Activity {
         Uri original=document;
         File previous=directory;
         editing=true;updateControls();
+        // Rewriting a ZIP continues after this screen closes, so it has its own token.
+        Object editToken=new Object();
+        WorkService.begin(this,editToken,"Exclusão de clipe");
         worker.submit(()->{
             ArchiveEdit.Result outcome=null;String error=null;boolean indexOkay=true;
             try{
@@ -362,7 +378,8 @@ public final class AnalysisActivity extends Activity {
                 outcome=ArchiveEdit.remove(getApplicationContext(),original,Uri.parse(parent),removed);
                 try{updateDeletedIndex(previous,outcome.uri,removed);}
                 catch(Exception ex){indexOkay=false;}
-            }catch(Exception ex){error=ex.getMessage()==null?"Falha ao excluir":ex.getMessage();}
+            }catch(Exception|OutOfMemoryError ex){error=ex.getMessage()==null?"Falha ao excluir":ex.getMessage();}
+            finally{WorkService.end(getApplicationContext(),editToken);}
             final ArchiveEdit.Result done=outcome;final String message=error;final boolean saved=indexOkay;
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
@@ -411,5 +428,5 @@ public final class AnalysisActivity extends Activity {
         if(!pending.isEmpty()){Toast.makeText(this,"As exclusões continuam na fila. Você pode navegar ou cancelar a análise.",Toast.LENGTH_SHORT).show();return;}
         super.onBackPressed();
     }
-    @Override protected void onDestroy(){PlaybackSession.close(playbackId);if(editing)worker.shutdown();else{if(task!=null)task.cancel(true);worker.shutdownNow();}super.onDestroy();}
+    @Override protected void onDestroy(){ui.removeCallbacksAndMessages(null);WorkService.end(this,this);PlaybackSession.close(playbackId);if(editing)worker.shutdown();else{if(task!=null)task.cancel(true);worker.shutdownNow();}super.onDestroy();}
 }

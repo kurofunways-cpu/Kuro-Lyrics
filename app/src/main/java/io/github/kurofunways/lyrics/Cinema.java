@@ -162,7 +162,7 @@ final class Cinema {
             covers.execute(() -> {
                 ZipPreview.Result result;
                 try { result=ZipPreview.load(context, document); }
-                catch(RuntimeException ex){result=new ZipPreview.Result(null,"Erro ao gerar prévia");}
+                catch(RuntimeException|OutOfMemoryError ex){result=new ZipPreview.Result(null,"Erro ao gerar prévia");}
                 final ZipPreview.Result outcome=result;
                 ui.post(() -> {
                     if (epoch != generation) {if(outcome.photo!=null)outcome.photo.recycle();return;}

@@ -306,10 +306,12 @@ public final class LyricsActivity extends Activity {
         try{onlineId=youtube.trim().isEmpty()?YouTubeLink.known(link):YouTubeLink.parse(youtube);}catch(Exception ex){status.setText("Link do YouTube inválido.");return;}
         persist();importing=true;importButton.setEnabled(false);chooseVideo.setEnabled(false);
         status.setText("Buscando música e letra…");
+        WorkService.begin(this,this,"Importação da música");
         File dir=new File(getFilesDir(),"imported-music");
         importWorker.submit(()->{
             MusicImport.Result result=null;String error=null;
             try{result=MusicImport.fetch(dir,link,title,artist,audio,key,onlineId,(folder,id)->AudioDownload.youtube(getApplicationContext(),folder,id,(done,total)->runOnUiThread(()->{if(!isDestroyed()&&importing)status.setText(total>0?"Baixando áudio… "+Math.min(100,done*100/total)+"%":"Baixando áudio…");})));}catch(Exception ex){error=ex.getMessage()==null?"Falha na importação.":ex.getMessage();}
+            WorkService.end(this,this);
             final MusicImport.Result found=result;final String failure=error;
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing()){if(found!=null&&found.file!=null)found.file.delete();return;}
@@ -586,5 +588,5 @@ public final class LyricsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out){
         persist();if(source!=null)out.putString("source",source.toString());out.putInt("position",selecting?oldPosition:now());out.putInt("step",step);out.putString("pendingExport",pendingExport);super.onSaveInstanceState(out);
     }
-    @Override protected void onDestroy(){generation++;handler.removeCallbacks(tick);importWorker.shutdownNow();if(video!=null)video.stopPlayback();if(importedFile!=null)importedFile.delete();super.onDestroy();}
+    @Override protected void onDestroy(){WorkService.end(this,this);generation++;handler.removeCallbacks(tick);importWorker.shutdownNow();if(video!=null)video.stopPlayback();if(importedFile!=null)importedFile.delete();super.onDestroy();}
 }

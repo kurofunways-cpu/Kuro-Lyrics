@@ -39,7 +39,7 @@ public final class RenderActivity extends Activity {
     private TextView status,details;
     private ProgressBar progress;
     private Button save,back;
-    private boolean running,complete,copying;
+    private boolean running,complete,copying,resumed;
     private volatile boolean closed;
     private Future<?> task;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -82,6 +82,7 @@ public final class RenderActivity extends Activity {
         back=Cinema.button(this,"Cancelar e voltar",false);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(48));bp.topMargin=dp(8);root.addView(back,bp);back.setOnClickListener(v->onBackPressed());
         if(source==null||lyrics==null||duration<=0){fail("Projeto incompleto.");return;}
         running=true;getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WorkService.askNotifications(this);WorkService.begin(this,this,"Geração do vídeo");
         try{
             // A previous process may have been killed without cleanup. Only old private staging files.
             File dir=new File(getCacheDir(),"lyric-render");if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Cache indisponível.");
@@ -97,7 +98,7 @@ public final class RenderActivity extends Activity {
                 RenderTimeline timeline=new RenderTimeline(lyrics,Math.min(info.duration,(long)duration));
                 if(info.video)runOnUiThread(()->{if(!closed)startExport(info,timeline);});
                 else findBackground(info,timeline);
-            }catch(Exception ex){runOnUiThread(()->{if(!closed)fail(message(ex));});}
+            }catch(Exception|OutOfMemoryError ex){runOnUiThread(()->{if(!closed)fail(message(ex));});}
             finally{if(closed&&background!=null)background.delete();}
         });
     }
@@ -117,7 +118,7 @@ public final class RenderActivity extends Activity {
             return;
         }
         Montage collection=new Montage(this,background.getParentFile(),
-            message->runOnUiThread(()->{if(!closed)status.setText(message);}));
+            message->runOnUiThread(()->{if(!closed){status.setText(message);WorkService.update(this,message,-1);}}));
         try{
             collection.scan(tree,library);
             runOnUiThread(()->{
@@ -139,7 +140,7 @@ public final class RenderActivity extends Activity {
                     .setOnCancelListener(d->finish()).show();
             });
         }catch(InterruptedException ex){throw ex;}
-        catch(Exception ex){runOnUiThread(()->{if(!closed)fail(message(ex));});}
+        catch(Exception|OutOfMemoryError ex){runOnUiThread(()->{if(!closed)fail(message(ex));});}
     }
     private long playable(File file)throws Exception{
         Info meta=inspect(Uri.fromFile(file));
@@ -175,7 +176,7 @@ public final class RenderActivity extends Activity {
                     backdrop=collection.summary();
                     startExport(info,timeline);
                 });
-            }catch(Exception ex){
+            }catch(Exception|OutOfMemoryError ex){
                 collection.close();
                 runOnUiThread(()->{if(!closed)fail(message(ex));});
             }
@@ -254,7 +255,10 @@ public final class RenderActivity extends Activity {
                         if(r.videoFrameCount<=0||r.videoMimeType==null||(info.audio&&r.audioMimeType==null)||!temp.isFile()||temp.length()==0){
                             fail("O arquivo gerado não contém todas as faixas esperadas.");return;
                         }
-                        running=false;complete=true;transformer=null;handler.removeCallbacks(poll);progress.setIndeterminate(false);progress.setProgress(100);
+                        running=false;complete=true;transformer=null;handler.removeCallbacks(poll);
+                        WorkService.end(RenderActivity.this,RenderActivity.this);
+                        if(!resumed)WorkService.ready(RenderActivity.this,"Vídeo pronto","Toque para escolher onde salvar.");
+                        progress.setIndeterminate(false);progress.setProgress(100);
                         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                         status.setText("Vídeo pronto! Escolha onde salvar.");
                         details.setText((montage==null?"":backdrop+"\n")+r.width+" × "+r.height+" · MP4 · "+android.text.format.Formatter.formatFileSize(RenderActivity.this,temp.length()));
@@ -263,7 +267,7 @@ public final class RenderActivity extends Activity {
                     @Override public void onError(Composition c,ExportResult r,ExportException ex){if(!closed)fail("Falha ao gerar: "+message(ex));}
                 }).build();
             details.setText(info.video?"Vídeo original + letra sincronizada":backdrop);
-            status.setText("Renderizando… mantenha o aplicativo aberto.");
+            status.setText("Renderizando… você pode usar outros aplicativos.");
             transformer.start(composition.build(),temp.getAbsolutePath());handler.post(poll);
         }catch(Exception|LinkageError ex){fail(message(ex));}
     }
@@ -274,13 +278,15 @@ public final class RenderActivity extends Activity {
             if(transformer.getProgress(holder)==Transformer.PROGRESS_STATE_AVAILABLE){
                 progress.setIndeterminate(false);progress.setProgress(holder.progress);
                 status.setText("Renderizando… "+holder.progress+"%");
+                WorkService.update(RenderActivity.this,"Renderizando… "+holder.progress+"%",holder.progress);
             }
             handler.postDelayed(this,350);
         }
     };
-    private static String message(Throwable ex){String m=ex.getMessage();return m==null?ex.getClass().getSimpleName():m;}
+    private static String message(Throwable ex){if(ex instanceof OutOfMemoryError)return "Memória insuficiente. Feche outros aplicativos e tente de novo.";String m=ex.getMessage();return m==null?ex.getClass().getSimpleName():m;}
     private void fail(String error){
-        running=false;complete=false;handler.removeCallbacks(poll);
+        if(running&&!resumed)WorkService.ready(this,"O vídeo não foi gerado",error);
+        running=false;complete=false;handler.removeCallbacks(poll);WorkService.end(this,this);
         if(transformer!=null){try{transformer.cancel();}catch(Exception ignored){}transformer=null;}
         if(temp!=null)temp.delete();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progress.setIndeterminate(false);progress.setProgress(0);status.setText(error);save.setEnabled(false);back.setText("Voltar à letra");
@@ -297,6 +303,7 @@ public final class RenderActivity extends Activity {
         Uri destination=data.getData();
         if(destination.equals(source)){status.setText("Escolha outro destino para preservar o original.");return;}
         copying=true;save.setEnabled(false);back.setEnabled(false);status.setText("Salvando MP4…");progress.setIndeterminate(true);
+        WorkService.begin(this,this,"Gravação do vídeo");
         task=worker.submit(()->{
             String error=null;
             try(InputStream in=new FileInputStream(temp);OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
@@ -304,6 +311,7 @@ public final class RenderActivity extends Activity {
                 long total=ClipCopy.copy(in,out,temp.length());if(total!=temp.length())throw new IOException("Cópia incompleta.");
             }catch(Exception ex){error=message(ex);}
             final String result=error;
+            WorkService.end(this,this);
             runOnUiThread(()->{if(closed)return;copying=false;progress.setIndeterminate(false);progress.setProgress(100);back.setEnabled(true);save.setEnabled(true);
                 if(result==null){status.setText("MP4 salvo com sucesso.");save.setText("Salvar outra cópia");}
                 else status.setText("Falha ao salvar. Tente outro destino. "+result);
@@ -311,9 +319,11 @@ public final class RenderActivity extends Activity {
             if(closed&&temp!=null)temp.delete();
         });
     }
+    @Override protected void onResume(){super.onResume();resumed=true;WorkService.dismissReady(this);}
+    @Override protected void onPause(){resumed=false;super.onPause();}
     @Override public void onBackPressed(){if(!copying)finish();}
     @Override protected void onDestroy(){
-        closed=true;handler.removeCallbacks(poll);
+        closed=true;handler.removeCallbacks(poll);WorkService.end(this,this);
         if(transformer!=null){try{transformer.cancel();}catch(Exception ignored){}transformer=null;}
         if(task!=null)task.cancel(true);worker.shutdownNow();
         if(!copying&&temp!=null)temp.delete();if(background!=null)background.delete();

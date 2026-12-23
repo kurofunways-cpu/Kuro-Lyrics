@@ -155,6 +155,9 @@ public final class MainActivity extends Activity {
         addLabel(root, footer, 7, 0);
         String saved = getPreferences(MODE_PRIVATE).getString("folder", null);
         if (saved != null) { folder = Uri.parse(saved); scan(); }
+        String interrupted = WorkService.interrupted(this);
+        if (interrupted != null) new android.app.AlertDialog.Builder(this).setTitle("Tarefa interrompida")
+            .setMessage(interrupted + " Inicie de novo quando quiser.").setPositiveButton("Entendi", null).show();
     }
 
     private void chooseArchiveForAnalysis(){

@@ -173,6 +173,7 @@ public final class OnlineLyricsActivity extends Activity {
         downloading=true;enable(ready);
         status.setText("Preparando download…");
         transfer.setText("Baixando…");
+        WorkService.begin(this,this,"Importação da música");
         downloadTask=worker.submit(()->{
             File file=null;String error=null;int length=0;
             try{
@@ -190,6 +191,7 @@ public final class OnlineLyricsActivity extends Activity {
                 if(originalDuration>0&&Math.abs((long)length-originalDuration)>1500)throw new IOException("Duração diferente do vídeo marcado. O rascunho foi preservado.");
                 LyricTiming.export(timed,length);
             }catch(Exception|LinkageError ex){error=MusicImport.message(ex);}
+            WorkService.end(this,this);
             final File downloaded=file;final String failure=error;final int actual=length;
             runOnUiThread(()->{
                 if(closed||isFinishing()){if(downloaded!=null)downloaded.delete();return;}
@@ -227,5 +229,5 @@ public final class OnlineLyricsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state){persist();state.putString("pending",pending);super.onSaveInstanceState(state);}
     @Override protected void onResume(){super.onResume();foreground=true;if(web!=null){web.onResume();handler.post(tick);}launchRender();}
     @Override protected void onPause(){foreground=false;handler.removeCallbacks(tick);js("player.pauseVideo()");if(web!=null)web.onPause();persist();super.onPause();}
-    @Override protected void onDestroy(){closed=true;handler.removeCallbacks(tick);if(downloadTask!=null)downloadTask.cancel(true);worker.shutdownNow();if(readyAudio!=null)readyAudio.delete();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){closed=true;WorkService.end(this,this);handler.removeCallbacks(tick);if(downloadTask!=null)downloadTask.cancel(true);worker.shutdownNow();if(readyAudio!=null)readyAudio.delete();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }
