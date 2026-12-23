@@ -74,6 +74,19 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean unrestricted() {
+        return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    // Staying on is the purpose of the bubble, and the user starts this from its own screen.
+    @android.annotation.SuppressLint("BatteryLife")
+    private void battery() {
+        prefs.edit().putBoolean("askedBattery", true).apply();
+        if (!open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())))
+                && !open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)))
+            tip("Nos ajustes de bateria do celular, deixe o Kuro Orbit sem restrição.");
+    }
+
     private void next() {
         if (!Settings.canDrawOverlays(this)) {
             permission(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
@@ -82,11 +95,16 @@ public final class MainActivity extends Activity {
             askedUsage = true;
             permission(Settings.ACTION_USAGE_ACCESS_SETTINGS);
         } else {
-            setup = false;
             if (!Apps.hasUsage(this) && !Bridge.granted()) {
+                setup = false;
                 tip("Libere o acesso ao uso ou conecte o Shizuku para listar apps.");
                 return;
             }
+            if (!unrestricted() && !prefs.getBoolean("askedBattery", false)) {
+                battery();
+                return;
+            }
+            setup = false;
             if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("notified", false)
                     && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 prefs.edit().putBoolean("notified", true).apply();
@@ -99,6 +117,7 @@ public final class MainActivity extends Activity {
     private void toggle(View ignored) {
         if (OrbitService.running) {
             prefs.edit().putBoolean("enabled", false).apply();
+            Revive.cancel(this);
             stopService(new Intent(this, OrbitService.class));
         } else {
             setup = true;
@@ -207,6 +226,13 @@ public final class MainActivity extends Activity {
         item(list, "Sobre outros apps", "Mantém a bolha visível", draw ? "Permitido" : "Permitir  ›",
                 draw, v -> permission(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
         u.line(list);
+        boolean free = unrestricted();
+        item(list, "Ficar sempre aberto", "Evita que a economia de bateria feche a bolha", free ? "Permitido" : "Permitir  ›",
+                free, v -> {
+                    if (free) open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    else battery();
+                });
+        u.line(list);
         item(list, "Acesso ao uso", "Permite medir o tempo na tela", usage ? "Permitido" : "Permitir  ›",
                 usage, v -> permission(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         u.line(list);
@@ -237,6 +263,11 @@ public final class MainActivity extends Activity {
         u.gap(page, 15);
         page.addView(u.text(direct ? "Parar pode interromper avisos e descartar alterações. Com Manter fechados, o Orbit tenta até 3 vezes por até 24 h. Abra o app para liberá-lo."
                 : "Sem Shizuku, toque em Ajustes ao lado do app e escolha Forçar parada no Android.", 13, MUTED, false));
+        String exit = LastExit.describe(this);
+        if (exit != null) {
+            u.gap(page, 12);
+            page.addView(u.text("Último fechamento: " + exit + ".", 12, MUTED, false));
+        }
         setContentView(scroll);
     }
 }

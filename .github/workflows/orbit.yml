@@ -1,7 +1,7 @@
 name: Kuro Orbit • Android
 on:
   push:
-    branches: [kuro-orbit]
+    branches: [kuro-orbit, orbit-1.4]
     paths:
       - 'orbit/**'
       - '.github/workflows/orbit.yml'
@@ -10,7 +10,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: orbit
@@ -26,7 +26,7 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Compilar e executar testes
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebug
       - name: Validar pacote para instalação
         run: |
           set -euo pipefail
@@ -50,6 +50,8 @@ jobs:
           curl -fLsS --retry 2 -o "$RUNNER_TEMP/shizuku.apk" https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk
           echo "6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f  $RUNNER_TEMP/shizuku.apk" | sha256sum -c -
       - name: Testar bolha, histórico e parada no Android 11
+        env:
+          ORBIT_TEST_APK: ${{ github.workspace }}/orbit/app/build/outputs/apk/debug/app-debug.apk
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 30
@@ -57,3 +59,13 @@ jobs:
           target: default
           disable-animations: true
           script: python3 "$GITHUB_WORKSPACE/orbit/tests/smoke.py"
+      - name: Testar permanência no Android 15
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: |
+            python3 "$GITHUB_WORKSPACE/orbit/tests/stay.py" "$GITHUB_WORKSPACE/orbit/Kuro-Orbit.apk" report
+            python3 "$GITHUB_WORKSPACE/orbit/tests/stay.py" "$GITHUB_WORKSPACE/orbit/app/build/outputs/apk/debug/app-debug.apk"

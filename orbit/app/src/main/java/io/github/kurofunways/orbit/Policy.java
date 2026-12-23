@@ -52,6 +52,12 @@ final class Policy {
         return Math.max(lo, Math.min(hi, value));
     }
 
+    // Android only reconsiders a refused foreground request some seconds later, so keep
+    // trying: 1, 2, 4… up to 60 seconds. Paused by the system while the device sleeps.
+    static long retryDelay(int failures) {
+        return Math.min(60_000L, 1000L << Math.min(6, Math.max(0, failures)));
+    }
+
     static boolean core(String pkg) {
         switch (pkg) {
             case "com.android.settings":

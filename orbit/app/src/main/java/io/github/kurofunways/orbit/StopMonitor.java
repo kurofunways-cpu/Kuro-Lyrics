@@ -95,8 +95,10 @@ final class StopMonitor {
 
     private void schedule(long ms) {
         if (scheduled || rules.isEmpty() || worker.isShutdown()) return;
-        scheduled = true;
-        worker.schedule(this::check, ms, TimeUnit.MILLISECONDS);
+        try {
+            worker.schedule(this::check, ms, TimeUnit.MILLISECONDS);
+            scheduled = true;
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { /* Bubble was turned off. */ }
     }
 
     private void check() {
