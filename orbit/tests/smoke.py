@@ -85,7 +85,9 @@ def test():
     shell("wm", "dismiss-keyguard")
     with tempfile.TemporaryDirectory() as work:
         build_fixture(Path(work))
-    sp.run(["adb", "install", BASE / "Kuro-Orbit.apk"], check=True)
+    sp.run(["adb", "install", os.environ.get("ORBIT_TEST_APK") or BASE / "Kuro-Orbit.apk"], check=True)
+    # Skips the battery question, which stay.py covers.
+    shell("dumpsys", "deviceidle", "whitelist", "+" + PACKAGE)
     for op in ["SYSTEM_ALERT_WINDOW", "GET_USAGE_STATS"]:
         shell("appops", "set", PACKAGE, op, "allow")
     shell("am", "start", "-W", "-n", DEMO + "/android.app.Activity")

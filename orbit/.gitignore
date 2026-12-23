@@ -9,3 +9,4 @@ local.properties
 *.apk
 *.idsig
 !Kuro-Orbit.apk
+!Kuro-Orbit-1.4.apk

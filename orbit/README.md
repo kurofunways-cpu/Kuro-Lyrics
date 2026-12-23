@@ -1,10 +1,20 @@
-# Kuro Orbit 1.3
+# Kuro Orbit 1.4
 
-[**Baixar o APK para Android 8 ou superior**](https://github.com/kurofunways-cpu/Kuro-Lyrics/raw/refs/heads/kuro-orbit/orbit/Kuro-Orbit.apk) · [SHA-256](Kuro-Orbit.apk.sha256)
+[**Baixar o APK para Android 8 ou superior**](https://github.com/kurofunways-cpu/Kuro-Lyrics/raw/refs/heads/kuro-orbit/orbit/Kuro-Orbit-1.4.apk) · [SHA-256](Kuro-Orbit-1.4.apk.sha256)
 
 O Orbit instala um app independente do Kuro Lyrics. Toque na bolha para ver seus apps e arraste para mudar a posição. Toque no nome de um app para voltar a ele. Feche o painel com **×** ou toque fora dele.
 
-Instale a versão 1.3 sobre a 1.0, 1.1 ou 1.2. A assinatura continua a mesma.
+**A versão 1.4 tem uma assinatura nova. Desinstale a versão anterior uma vez antes de instalar.** Depois, permita de novo a exibição sobre outros apps, o acesso ao uso e o Shizuku. A chave das versões 1.0 a 1.3 não estava disponível para esta atualização. O [APK 1.3](Kuro-Orbit.apk) continua aqui.
+
+## Ficar sempre aberto
+
+- Só você desliga a bolha: pela tela inicial do Orbit ou pela notificação. Uma falha passageira não a desativa mais.
+- Se a permissão de exibição sumir por um momento, a bolha fica em pausa e volta quando a permissão voltar.
+- Se um gerenciador do celular parar o Orbit sem o Android reiniciá-lo, uma verificação a cada 15 minutos traz a bolha de volta. Uma parada forçada nos ajustes do Android cancela essa verificação.
+- Aceite **Ficar sempre aberto** para tirar o Orbit da economia de bateria. Alguns fabricantes têm uma lista própria de início automático que o Orbit não consegue alterar.
+- **Último fechamento**, no fim da tela inicial, mostra a hora e o motivo registrados pelo Android 11 ou superior.
+
+`tests/stay.py` reproduz essas situações no Android 15 emulado. Na 1.3, a bolha não voltava depois de uma parada pelo gerenciador nem depois de a permissão sumir e voltar. Falta confirmar em aparelhos reais.
 
 ## Começar
 

@@ -41,9 +41,11 @@ public final class OrbitService extends Service {
     private boolean right;
     private float fraction;
     private int size;
-    private boolean watching;
-    private final AppOpsManager.OnOpChangedListener overlay = (op, pkg) ->
-            ui.post(() -> { if (!Settings.canDrawOverlays(this)) disable(); });
+    private boolean watching, foreground, paused;
+    private int failures;
+    private final Runnable check = this::health;
+    // A missing permission pauses the bubble. Only the user turns it off.
+    private final AppOpsManager.OnOpChangedListener overlay = (op, pkg) -> ui.post(this::recheck);
     private final BroadcastReceiver screenEvents = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) {
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
@@ -53,7 +55,10 @@ public final class OrbitService extends Service {
                 clearClock();
                 long now = System.currentTimeMillis();
                 worker.execute(() -> reader.screenOff(now));
-            } else restartClock();
+            } else {
+                recheck();
+                restartClock();
+            }
         }
     };
 
@@ -76,6 +81,11 @@ public final class OrbitService extends Service {
         filter.addAction(Intent.ACTION_USER_PRESENT);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenEvents, filter, RECEIVER_NOT_EXPORTED);
         else registerReceiver(screenEvents, filter);
+        try {
+            getSystemService(AppOpsManager.class).startWatchingMode(
+                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, getPackageName(), overlay);
+            watching = true;
+        } catch (RuntimeException ignored) { /* health() also checks the permission. */ }
     }
 
     private Notification notification() {
@@ -88,40 +98,68 @@ public final class OrbitService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, OrbitService.class)
                 .setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, channel).setSmallIcon(R.drawable.status)
-                .setContentTitle("Bolha ativa").setContentText("Toque para configurar o Kuro Orbit")
+                .setContentTitle(paused ? "Bolha em pausa" : "Bolha ativa")
+                .setContentText(paused ? "Permita Sobre outros apps para ela voltar"
+                        : "Toque para configurar o Kuro Orbit")
                 .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(settings)
                 .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null,
                         "Desativar", stop).build()).build();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
-        if ((intent != null && STOP.equals(intent.getAction())) || !Settings.canDrawOverlays(this)
-                || (intent == null && !prefs.getBoolean("enabled", false))) {
-            disable();
+        if (intent != null && STOP.equals(intent.getAction())) {
+            prefs.edit().putBoolean("enabled", false).apply();
+            stopSelf();
             return START_NOT_STICKY;
         }
-        try {
-            startForeground(29, notification());
-            if (bubble == null) {
-                makeBubble();
-                getSystemService(AppOpsManager.class).startWatchingMode(
-                        AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, getPackageName(), overlay);
-                watching = true;
-            }
-            running = true;
-            restartClock();
-            prefs.edit().putBoolean("enabled", true).putBoolean("running", true).apply();
-            return START_STICKY;
-        } catch (RuntimeException e) {
-            Toast.makeText(this, "O Android não permitiu exibir a bolha.", Toast.LENGTH_LONG).show();
-            disable();
+        if (intent == null && !prefs.getBoolean("enabled", false)) {
+            stopSelf();
             return START_NOT_STICKY;
         }
+        running = true;
+        prefs.edit().putBoolean("enabled", true).putBoolean("running", true).apply();
+        Revive.schedule(this);
+        // A start request must be answered with startForeground(), even on a repeated start.
+        foreground = false;
+        recheck();
+        restartClock();
+        return START_STICKY;
     }
 
-    private void disable() {
-        prefs.edit().putBoolean("enabled", false).apply();
-        stopSelf();
+    private void recheck() {
+        failures = 0;
+        health();
+    }
+
+    // Puts back whatever is missing: the bubble, the foreground state or both. The bubble
+    // goes first because Android 15 only accepts a background request with it visible.
+    // A refusal can be temporary, so it never turns the bubble off.
+    private void health() {
+        ui.removeCallbacks(check);
+        if (!running) return;
+        boolean allowed = Settings.canDrawOverlays(this);
+        if (!allowed) hideBubble();
+        else if (bubble == null) {
+            try { makeBubble(); }
+            catch (RuntimeException e) { hideBubble(); }
+        }
+        if (!foreground || paused == allowed) {
+            paused = !allowed;
+            try {
+                startForeground(29, notification());
+                foreground = true;
+            } catch (RuntimeException e) { foreground = false; }
+        }
+        if (foreground && bubble != null) failures = 0;
+        else ui.postDelayed(check, Policy.retryDelay(failures++));
+    }
+
+    private void hideBubble() {
+        collapse();
+        clearClock();
+        remove(bubble);
+        bubble = null;
+        clock = null;
     }
 
     // Drag invokes performClick() for taps. Coordinates are physical screen pixels.
@@ -189,11 +227,11 @@ public final class OrbitService extends Service {
         reading = true;
         int version = generation;
         worker.execute(() -> {
-            UsageReader.Display display = reader.display(System.currentTimeMillis(), alerts);
+            UsageReader.Display display = measure(alerts);
             ui.post(() -> {
                 reading = false;
                 if (!running || version != generation || !unlocked()) return;
-                if (display == null || !visible) clearClock();
+                if (display == null || !visible || clock == null) clearClock();
                 else if (clockStart != display.start) {
                     clockStart = display.start;
                     clock.setBase(SystemClock.elapsedRealtime() -
@@ -208,6 +246,12 @@ public final class OrbitService extends Service {
         });
     }
 
+    // One failed reading must not stop the clock for good.
+    private UsageReader.Display measure(boolean alerts) {
+        try { return reader.display(System.currentTimeMillis(), alerts); }
+        catch (RuntimeException e) { return null; }
+    }
+
     private int travel() { return Math.max(1, screen.y - size - u.dp(36)); }
     private void place() {
         wm.getDefaultDisplay().getSize(screen);
@@ -216,8 +260,12 @@ public final class OrbitService extends Service {
         if (bubble.isAttachedToWindow()) updatePosition();
     }
     private void updatePosition() {
+        if (bubble == null) return;
         try { wm.updateViewLayout(bubble, position); }
-        catch (RuntimeException e) { disable(); }
+        catch (RuntimeException e) {
+            hideBubble();
+            ui.post(check);
+        }
     }
 
     private final class Drag implements View.OnTouchListener {
@@ -263,7 +311,7 @@ public final class OrbitService extends Service {
     }
 
     private void expand() {
-        if (panel != null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+        if (panel != null || bubble == null || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
         try {
             bridge.connect();
             panel = new Panel(this, u, screen, bridge, reader, monitor, worker, this::collapse);
@@ -282,7 +330,7 @@ public final class OrbitService extends Service {
 
     private void remove(View view) {
         if (view == null) return;
-        try { wm.removeViewImmediate(view); } catch (IllegalArgumentException ignored) {}
+        try { wm.removeViewImmediate(view); } catch (RuntimeException ignored) {}
     }
     private void collapse() {
         if (panel == null) return;
@@ -299,6 +347,7 @@ public final class OrbitService extends Service {
     @Override public void onDestroy() {
         running = false;
         generation++;
+        if (!prefs.getBoolean("enabled", false)) Revive.cancel(this);
         prefs.unregisterOnSharedPreferenceChangeListener(options);
         clearClock();
         prefs.edit().putBoolean("running", false).apply();

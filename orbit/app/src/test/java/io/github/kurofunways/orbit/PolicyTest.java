@@ -61,4 +61,19 @@ public class PolicyTest {
         assertEquals(80, Policy.clamp(80, 0, 200), 0);
         assertEquals(200, Policy.clamp(500, 0, 200), 0);
     }
+    @Test public void keepsRetryingWithoutHurry() {
+        long total = 0;
+        for (int i = 0; i < 5; i++) total += Policy.retryDelay(i);
+        assertEquals(1000, Policy.retryDelay(0));
+        // Android reconsiders a refused request after ten seconds.
+        assertTrue(total > 10_000);
+        assertEquals(60_000, Policy.retryDelay(6));
+        assertEquals(60_000, Policy.retryDelay(Integer.MAX_VALUE));
+    }
+    @Test public void explainsOnlyUnexpectedExits() {
+        assertNull(LastExit.reason(16));
+        assertNull(LastExit.reason(1));
+        assertEquals("o Android precisou de memória", LastExit.reason(3));
+        assertNotNull(LastExit.reason(99));
+    }
 }
