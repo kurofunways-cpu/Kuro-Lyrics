@@ -6,6 +6,13 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.graphics.PixelFormat;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.View;
+import android.view.WindowManager;
+import static android.view.WindowManager.LayoutParams.*;
 
 // Some devices kill the process without restarting the service. While the bubble is
 // meant to be on, check now and then and bring it back. Turning it off cancels this.
@@ -27,9 +34,30 @@ public final class Revive extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters params) {
-        if (!Startup.prefs(this).getBoolean("enabled", false)) cancel(this);
-        else if (!OrbitService.running) Startup.start(this);
-        return false;
+        if (!Startup.prefs(this).getBoolean("enabled", false)) {
+            cancel(this);
+            return false;
+        }
+        if (OrbitService.running || !Settings.canDrawOverlays(this) || Startup.start(this)) return false;
+        return startVisible(params);
+    }
+
+    // Android 15 refuses a background start unless a window of the app is already visible
+    // over the others. Show one transparent pixel, ask again and remove it.
+    private boolean startVisible(JobParameters params) {
+        WindowManager wm = getSystemService(WindowManager.class);
+        View pixel = new View(this);
+        try {
+            wm.addView(pixel, new WindowManager.LayoutParams(1, 1, TYPE_APPLICATION_OVERLAY,
+                    FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT));
+        } catch (RuntimeException e) { return false; }
+        Handler ui = new Handler(Looper.getMainLooper());
+        ui.postDelayed(() -> Startup.start(this), 800);
+        ui.postDelayed(() -> {
+            try { wm.removeViewImmediate(pixel); } catch (RuntimeException ignored) {}
+            jobFinished(params, false);
+        }, 4000);
+        return true;
     }
     @Override public boolean onStopJob(JobParameters params) { return false; }
 }

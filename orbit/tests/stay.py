@@ -70,9 +70,12 @@ def activate():
     shell(f"am start -W -n {PACKAGE}/.MainActivity")
     assert tap("Ativar bolha"), "Botão de ativar não encontrado"
     # The battery question is optional. Refuse it: the harder case is without the exemption.
-    if "RequestIgnoreBatteryOptimizations" in shell("dumpsys activity activities | grep -i ResumedActivity"):
-        assert tap("Deny") or tap("Don"), "Pergunta de bateria sem botão"
-    assert wait(lambda: bubble() and foreground(), 25) is not None, "A bolha não abriu"
+    def opened():
+        if "RequestIgnoreBattery" in shell("dumpsys activity activities | grep -i ResumedActivity"):
+            assert tap("Deny") or tap("Don"), "Pergunta de bateria sem botão"
+            print("Pergunta de bateria recusada", flush=True)
+        return bubble() and foreground()
+    assert wait(opened, 40) is not None, "A bolha não abriu"
     shell("input keyevent KEYCODE_HOME")
 
 
@@ -110,6 +113,21 @@ def main(apk):
             print(shell("logcat -d -t 400 | grep -iE 'orbit|ForegroundService' | tail -8"), flush=True)
             break
 
+    # Task managers stop the app without letting Android restart the service. The periodic
+    # check is forced here instead of waiting 15 minutes, with and without the exemption.
+    for exempt in (False, True):
+        if not (bubble() and foreground()):
+            activate()
+        time.sleep(35)
+        if exempt:
+            shell(f"dumpsys deviceidle whitelist +{PACKAGE}")
+        shell(f"am stop-app {PACKAGE}")
+        time.sleep(3)
+        print("Parado pelo gerenciador, processo:", shell(f"pidof {PACKAGE}") or "nenhum", flush=True)
+        print(shell(f"cmd jobscheduler run -f {PACKAGE} 41"), flush=True)
+        back("parado sem reinício, bateria " + ("liberada" if exempt else "limitada"), 60)
+    shell(f"dumpsys deviceidle whitelist -{PACKAGE}")
+
     if not (bubble() and foreground()):
         activate()
     shell(f"appops set {PACKAGE} SYSTEM_ALERT_WINDOW ignore")
@@ -129,20 +147,23 @@ def main(apk):
     back("sono profundo", 40)
 
     # A growing process is the first one Android closes.
-    readings = []
+    readings, opened = [], 0
     for n in range(121):
         frame = re.search(r"Window #\d+ Window\{\S+ \S+ Kuro Orbit\}:.*?frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                           shell("dumpsys window windows"), re.S)
         if frame:
             x, y, x2, y2 = map(int, frame.groups())
-            shell(f"input tap {(x + x2) // 2} {(y + y2) // 2}; sleep 0.5; input tap 8 {y2 + 400 if y2 < 900 else 60}; sleep 0.2")
+            shell(f"input tap {(x + x2) // 2} {(y + y2) // 2}; sleep 0.5")
+            opened += "Painel Kuro Orbit" in shell("dumpsys window windows")
+            shell("input tap 4 300; sleep 0.2")  # Outside the card, which always leaves a margin.
         if n in (20, 70, 120):
             shell("am send-trim-memory " + PACKAGE + " RUNNING_LOW")
             time.sleep(4)
             readings.append(memory())
-    print("Memória após 20, 70 e 120 aberturas do painel (KB):", readings, flush=True)
+    print("Memória após 20, 70 e 120 ciclos (KB):", readings, "painel aberto", opened, "vezes", flush=True)
     result("memória estável", readings[2] - readings[1] < 6000, f"{readings[2] - readings[1]:+} KB")
-    back("120 aberturas do painel", 10)
+    result("painel abriu e fechou", opened > 100, f"{opened} vezes")
+    back("depois do painel", 10)
 
     # Turning it off is the user's choice and must be respected.
     shell(f"am start -W -n {PACKAGE}/.MainActivity")
@@ -163,7 +184,7 @@ if __name__ == "__main__":
         main(sys.argv[1])
     except Exception as error:
         if not REPORT:
-            print(shell("logcat -d -t 300 | grep -iE 'AndroidRuntime|orbit' | tail -40"), flush=True)
+            print(shell("logcat -d -t 600 | grep -E 'FATAL|ForegroundService|rofunways.orbit: |Exception' | tail -30"), flush=True)
             raise
         print("Interrompido:", repr(error), flush=True)
     if failed and not REPORT:
