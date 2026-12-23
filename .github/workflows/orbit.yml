@@ -44,6 +44,11 @@ jobs:
             orbit/Kuro-Orbit.apk
             orbit/Kuro-Orbit.apk.sha256
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kuro-Orbit-sem-assinatura
+          path: orbit/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - name: Preparar emulador descartável
         run: |
           sudo chown "$(id -u)" /dev/kvm
@@ -69,3 +74,20 @@ jobs:
           script: |
             python3 "$GITHUB_WORKSPACE/orbit/tests/stay.py" "$GITHUB_WORKSPACE/orbit/Kuro-Orbit.apk" report
             python3 "$GITHUB_WORKSPACE/orbit/tests/stay.py" "$GITHUB_WORKSPACE/orbit/app/build/outputs/apk/debug/app-debug.apk"
+  # Temporário: entrega a compilação testada para receber a assinatura.
+  handoff:
+    if: github.ref == 'refs/heads/orbit-1.4'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kuro-Orbit-sem-assinatura
+      - run: |
+          gh release view orbit-teste >/dev/null 2>&1 || gh release create orbit-teste --target "$GITHUB_SHA" --prerelease --latest=false --title "Orbit • compilação de teste" --notes "Temporário e sem assinatura. Não instala no celular."
+          gh release upload orbit-teste app-release-unsigned.apk --clobber
